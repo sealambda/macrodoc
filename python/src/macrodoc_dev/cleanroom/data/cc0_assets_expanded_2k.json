@@ -1,0 +1,642 @@
+{
+  "schema_version": 1,
+  "resolution": "2k",
+  "source": "Poly Haven (https://polyhaven.com)",
+  "license_policy": "CC0-1.0 only",
+  "hdris": [
+    {
+      "id": "small_empty_room_3",
+      "relpath": "hdris/small_empty_room_3_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/small_empty_room_3_2k.hdr",
+      "md5": "0404409b925a4c7b9921c3ef261380df",
+      "sha256": "a3e9a896471c74bd8008203f4ca917b584c1cf79bafaadd88fd0236a6f7f4357",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "hospital_room",
+      "relpath": "hdris/hospital_room_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/hospital_room_2k.hdr",
+      "md5": "ad5478c7018508b5c47b54e8b0e1354a",
+      "sha256": "49ec7b400fe397007515120f6c8b41026d0fc85da772a7d1bb53c41de881c059",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "modern_buildings_2",
+      "relpath": "hdris/modern_buildings_2_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/modern_buildings_2_2k.hdr",
+      "md5": "e8a67f0a03787ab178ec1c55643c658e",
+      "sha256": "c2b47a5512dea864210a5a24bf1ee54e3bceb5ce89c69fcfd73a70d7ad6eb01d",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "peppermint_powerplant_2",
+      "relpath": "hdris/peppermint_powerplant_2_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/peppermint_powerplant_2_2k.hdr",
+      "md5": "70d0a243fb6d7b98b35fa48ed3804ff6",
+      "sha256": "c508e4eadb3baa0a89500b05fa9fe4e8f704092be4ef5e249aaf1fdfed2b34fe",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "studio_small_08",
+      "relpath": "hdris/studio_small_08_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/studio_small_08_2k.hdr",
+      "md5": "18571cc63a24b0b7b9e9e7c909b3e8ee",
+      "sha256": "6e677b7421f4a14f0844dece04243c4ab3f4bf1a05bf4bb79e29368b3ecc7746",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "studio_small_09",
+      "relpath": "hdris/studio_small_09_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/studio_small_09_2k.hdr",
+      "md5": "b056fea247bc84b81d2e0987d44c87d8",
+      "sha256": "36724313c0fc66dab126ff90f081b85a0b1ef47be65eda1417bd20b033f0573f",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "indoor_pool",
+      "relpath": "hdris/indoor_pool_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/indoor_pool_2k.hdr",
+      "md5": "acf0b5200b9c7eb66f79c0d96e567047",
+      "sha256": "6318b6937f5831d3449e247affa39af0831b8f5e1fca120200e960bf486eadd0",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "artist_workshop",
+      "relpath": "hdris/artist_workshop_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/artist_workshop_2k.hdr",
+      "md5": "a8ae489db50601b645bda82c0eb2510a",
+      "sha256": "09e871a2f2bb34395a6c21c9bea78b0e5d9cd3abff4d6da47c547da373342159",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "empty_warehouse_01",
+      "relpath": "hdris/empty_warehouse_01_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/empty_warehouse_01_2k.hdr",
+      "md5": "bc3fa539601289d2a176b5e8d3be1740",
+      "sha256": "9734d30c83fe480a2a7c7521b7bdb816d869c2468d45d3794bde729d6181f830",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "entrance_hall",
+      "relpath": "hdris/entrance_hall_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/entrance_hall_2k.hdr",
+      "md5": "afa92bd8f1aa4d0b362020e80c1fa49c",
+      "sha256": "4408e7e747af46fe1980c4a7c5b1b96e511819bc40021356eae3e3420a9520cc",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "hotel_room",
+      "relpath": "hdris/hotel_room_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/hotel_room_2k.hdr",
+      "md5": "c9c57b1e904f6003a30d08074a807125",
+      "sha256": "14fdf682ee084d8ad68c77b47031e473fd89413c8b99cb988366c6ac1afb3918",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "art_studio",
+      "relpath": "hdris/art_studio_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/art_studio_2k.hdr",
+      "md5": "7c9f6977565228f92e17c6b990c3d915",
+      "sha256": "a8c1f405a5853e073760544dcf299864dd4b1300816a3e57739dfe745ee25a1a",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "music_hall_01",
+      "relpath": "hdris/music_hall_01_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/music_hall_01_2k.hdr",
+      "md5": "30d3574875c0ba15c46c07e78cccacae",
+      "sha256": "5a073442c6863dadd116405a443190ee834196815ff14923af89a4720e79f0e0",
+      "spdx": "CC0-1.0"
+    },
+    {
+      "id": "rooitou_park",
+      "relpath": "hdris/rooitou_park_2k.hdr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/rooitou_park_2k.hdr",
+      "md5": "56cbcf65f66a7168bb643fb1ca807a83",
+      "sha256": "9543b866207bd3d0fbe825c7fda2f72f8b70fa9e73ab287036f0dd92debbb51b",
+      "spdx": "CC0-1.0"
+    }
+  ],
+  "textures": [
+    {
+      "id": "plaster_grey_04",
+      "category": "light_plaster",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/plaster_grey_04/plaster_grey_04_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plaster_grey_04/plaster_grey_04_diff_2k.jpg",
+          "0cd020dc1e3bb4511d76176a7e2487ec",
+          "f8fd4a4263dc257060f34021bd537d968cc04b38b332f29ddd516f1fdd5ec201"
+        ],
+        "rough": [
+          "textures/plaster_grey_04/plaster_grey_04_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plaster_grey_04/plaster_grey_04_rough_2k.jpg",
+          "11caa54cca2926a8a1c87abf28dfc31a",
+          "8c7ecda523877e06f3f0e67cd7cefe4cf999972d9ef46d1ddc28cf3a16a8c35d"
+        ],
+        "nor_gl": [
+          "textures/plaster_grey_04/plaster_grey_04_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plaster_grey_04/plaster_grey_04_nor_gl_2k.jpg",
+          "462753965205d0a23f43eb971553b1bf",
+          "25a501bd78e1b55d62bebe2f9fd5ff77ed796a66e092b2efbd5339e4bee15f0a"
+        ]
+      }
+    },
+    {
+      "id": "painted_plaster_wall",
+      "category": "white_painted_wall",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/painted_plaster_wall/painted_plaster_wall_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_plaster_wall/painted_plaster_wall_diff_2k.jpg",
+          "32f4f4e5ded7d20e55e337004d0d9691",
+          "6fd812ed8dd5be1873c29aeef38ce9bf1fb30a22c6d4b3a12db725e98c26a1be"
+        ],
+        "rough": [
+          "textures/painted_plaster_wall/painted_plaster_wall_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_plaster_wall/painted_plaster_wall_rough_2k.jpg",
+          "7cdd5fbbe56f7becb757fc5b52d11d28",
+          "35aad595469533cc3b7cc209cc6c7e065d660211f02c867f4492d3b371b1fee1"
+        ],
+        "nor_gl": [
+          "textures/painted_plaster_wall/painted_plaster_wall_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/painted_plaster_wall/painted_plaster_wall_nor_gl_2k.jpg",
+          "18faf9f7949aefdb3ae7cef7195cba04",
+          "2d601a46ed5ce2af866741c53cafa3cba472620c272e633b6484d4de16a80eb1"
+        ]
+      }
+    },
+    {
+      "id": "beige_wall_001",
+      "category": "offwhite_desk",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/beige_wall_001/beige_wall_001_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/beige_wall_001/beige_wall_001_diff_2k.jpg",
+          "c927ac1136767f1df758ae064f50a2d1",
+          "222d4d2e7d5c425c97e5a66790852388cec7706714d773f769fba6bfe08cea4e"
+        ],
+        "rough": [
+          "textures/beige_wall_001/beige_wall_001_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/beige_wall_001/beige_wall_001_rough_2k.jpg",
+          "6c2a7eb786d436459c231e9d230fb3cc",
+          "a76e2307d8ec47d1be1d4710851fc4545db7aecfa176333738a6756358b64767"
+        ],
+        "nor_gl": [
+          "textures/beige_wall_001/beige_wall_001_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/beige_wall_001/beige_wall_001_nor_gl_2k.jpg",
+          "127b2f5f2f8c2e57b1f08b263c0690bd",
+          "7f5cbecd6766f44034f3b78b4addb1559e12bdd5a77501bd418a736609e7cedc"
+        ]
+      }
+    },
+    {
+      "id": "white_rough_plaster",
+      "category": "white_matte_counter",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/white_rough_plaster/white_rough_plaster_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_rough_plaster/white_rough_plaster_diff_2k.jpg",
+          "e58c989d3b5452588a31b1d249d4e7e9",
+          "4fb1f54ac26b28b23c8f8efa708d3062684fe6122e3f001b18bcd268027fcb17"
+        ],
+        "rough": [
+          "textures/white_rough_plaster/white_rough_plaster_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_rough_plaster/white_rough_plaster_rough_2k.jpg",
+          "12d208765696d1d8c7b2c0a9409ff22c",
+          "eb3983e5c8688efe58f311446e681fd27624fdd1bc5d0e60b617b408d6488125"
+        ],
+        "nor_gl": [
+          "textures/white_rough_plaster/white_rough_plaster_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_rough_plaster/white_rough_plaster_nor_gl_2k.jpg",
+          "06e3caf5a222e7d0fa88917fe34a0575",
+          "75668cb16a244c3647e78fd3dd4601616a15bf59e90bb090655b19a8095da71c"
+        ]
+      }
+    },
+    {
+      "id": "concrete_wall_008",
+      "category": "pale_concrete",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/concrete_wall_008/concrete_wall_008_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_diff_2k.jpg",
+          "9e834dad5c07a3ba452a2ad0f1454c9f",
+          "a3eb7b24c5cf6f113ec9b3be8ab1715360ef3cbf4b1699979414e44341f54846"
+        ],
+        "rough": [
+          "textures/concrete_wall_008/concrete_wall_008_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_rough_2k.jpg",
+          "8b4997c293727d89322a7dbe30ae34ae",
+          "f88aab6f11e0cbe3d366a2beb4ea1e50468e8e31da32bf1ea4a098b3be2f984e"
+        ],
+        "nor_gl": [
+          "textures/concrete_wall_008/concrete_wall_008_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/concrete_wall_008/concrete_wall_008_nor_gl_2k.jpg",
+          "deca87f9fa074c7f041d23178f74ec95",
+          "58ce9b818772d37fe16e1154ea0278f3ab423ed34073357e786ef44f9ceef052"
+        ]
+      }
+    },
+    {
+      "id": "fabric_pattern_07",
+      "category": "light_tablecloth",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/fabric_pattern_07/fabric_pattern_07_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fabric_pattern_07/fabric_pattern_07_col_1_2k.jpg",
+          "ad5b3f69e889a6890d6413ea1568ff25",
+          "1f4941638b890d4535b1078067be8a831ca302d1e696ed959b4e4512de893cba"
+        ],
+        "rough": [
+          "textures/fabric_pattern_07/fabric_pattern_07_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fabric_pattern_07/fabric_pattern_07_rough_2k.jpg",
+          "96906a97616405b0e664b9d18638d4f9",
+          "be3e311614ee6f31d4cb4a774ed678b7a64189d3e1a55ad71033142185da270a"
+        ],
+        "nor_gl": [
+          "textures/fabric_pattern_07/fabric_pattern_07_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fabric_pattern_07/fabric_pattern_07_nor_gl_2k.jpg",
+          "bf1eb2488da43265bd49e42778b6ae51",
+          "84f15ee5f6b63e7e224051a22426c751cc1fe15a794efd001ebfdb5f84828602"
+        ]
+      }
+    },
+    {
+      "id": "beige_wall_002",
+      "category": "cream_desk",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/beige_wall_002/beige_wall_002_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/beige_wall_002/beige_wall_002_diff_2k.jpg",
+          "2a28be17ac77d1d0edc0d6f59d0c2b6a",
+          "c91c7797cdb130353a49d0569a1d0ff18368d5ac23a0e639b751e7c14fef34ed"
+        ],
+        "rough": [
+          "textures/beige_wall_002/beige_wall_002_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/beige_wall_002/beige_wall_002_rough_2k.jpg",
+          "62f3634209834dfe1770a2de2ae0b64b",
+          "145aacd404119ffe01373248a61831abab91a35a80ec9cd102f27e8dc85ea94b"
+        ],
+        "nor_gl": [
+          "textures/beige_wall_002/beige_wall_002_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/beige_wall_002/beige_wall_002_nor_gl_2k.jpg",
+          "4b57a70dda94f3ab1ecf6c506ebc1190",
+          "e3bb84503013f6b6bd914cd9ca70b5c98faf14d2cd71167a380dd5a20e8e92cf"
+        ]
+      }
+    },
+    {
+      "id": "leather_white",
+      "category": "white_leather_mat",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/leather_white/leather_white_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_white/leather_white_diff_2k.jpg",
+          "1292cc2c6b26508dc242a4a12220d4a9",
+          "5b2d3f7c2f6f10ea65a644353a9f4e0ce87a6737e09b4cb38c1e1ad3257c86a4"
+        ],
+        "rough": [
+          "textures/leather_white/leather_white_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_white/leather_white_rough_2k.jpg",
+          "a7d8b078f1511523d56f88ee6682cc0e",
+          "ccf43d38aadaf2b16bf10b587c082a81928cf63f028bd59d061181fb7967af8c"
+        ],
+        "nor_gl": [
+          "textures/leather_white/leather_white_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_white/leather_white_nor_gl_2k.jpg",
+          "c45c0fac221ee5ffc2aa7eabde7bb79b",
+          "f06e81389faf7c4bef47b8ed5a5c433b6e3b7d0ac77e4090f65ed9d964a589f6"
+        ]
+      }
+    },
+    {
+      "id": "white_stucco",
+      "category": "white_stucco_surface",
+      "is_white_negative": true,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/white_stucco/white_stucco_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_stucco/white_stucco_diff_2k.jpg",
+          "9f8369b068a4fee870f4f2f19a6cb66f",
+          "a1cf9063e72d82306c5f3330cfaa56ed75ee365dc6a6eb875cde125395dbe4ea"
+        ],
+        "rough": [
+          "textures/white_stucco/white_stucco_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_stucco/white_stucco_rough_2k.jpg",
+          "bc891db382a77a74c17d81dfa6c9af73",
+          "6c2aea6bd796d46c926066e48378563366661fffa255df2e82913eae68c1e2f8"
+        ],
+        "nor_gl": [
+          "textures/white_stucco/white_stucco_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/white_stucco/white_stucco_nor_gl_2k.jpg",
+          "aded1a765eca8ced74d4b8d1b6367818",
+          "d11eae11d09af20a1bd4e1262b1d35ad4259451a19651307a7fa8f6c0cadfc59"
+        ]
+      }
+    },
+    {
+      "id": "oak_veneer_01",
+      "category": "oak_desk",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/oak_veneer_01/oak_veneer_01_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_veneer_01/oak_veneer_01_diff_2k.jpg",
+          "0ad13b8daf8dc00318a437f56e54c484",
+          "0718c2e1a209afe6138ccb41d70e1a18cd825d1e73db33ad7cf80806fa9ce5a4"
+        ],
+        "rough": [
+          "textures/oak_veneer_01/oak_veneer_01_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_veneer_01/oak_veneer_01_rough_2k.jpg",
+          "cacab0148320161ceced18ae909e3ada",
+          "5c81718ee172299c44e0754fadbe652758b6feed05a8fd88be6efff5aa70ca1e"
+        ],
+        "nor_gl": [
+          "textures/oak_veneer_01/oak_veneer_01_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/oak_veneer_01/oak_veneer_01_nor_gl_2k.jpg",
+          "a6b8dd99a4407aa5dd24d5eee25492d3",
+          "e74a9d3ddcd86473a21815a28464f4dac4ceb8f86e7f170226dede8ed70d8eb9"
+        ]
+      }
+    },
+    {
+      "id": "dark_wood",
+      "category": "espresso_wood",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/dark_wood/dark_wood_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dark_wood/dark_wood_diff_2k.jpg",
+          "f6e205a05ff7f1b45c675795b18ea0f5",
+          "ff811f97ab46f1148f2753451fd9d64abf0ab9101e85922ed9f45fc3595a3cf2"
+        ],
+        "rough": [
+          "textures/dark_wood/dark_wood_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dark_wood/dark_wood_rough_2k.jpg",
+          "e270e270d5feb0281bce7a49e801a64b",
+          "09eb42a24aeadcd5dd04d19f89d8df4116fd9cdbd405d0dab17e263b54ece133"
+        ],
+        "nor_gl": [
+          "textures/dark_wood/dark_wood_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/dark_wood/dark_wood_nor_gl_2k.jpg",
+          "0b47748d5559eb91c1fe19b9394ef95f",
+          "624c7262c726cbc7da8ad02941dc6c95dec104fdc20e2804560ea112814b1d5d"
+        ]
+      }
+    },
+    {
+      "id": "wood_planks",
+      "category": "rustic_wood",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/wood_planks/wood_planks_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_planks/wood_planks_diff_2k.jpg",
+          "29f2d08d585433fb54034a0e8fa79adc",
+          "caa1e71809521050fe0753ee7c17aa2faf32055fe53aff013415bc459dd23ea7"
+        ],
+        "rough": [
+          "textures/wood_planks/wood_planks_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_planks/wood_planks_rough_2k.jpg",
+          "461754cb0181e562be384e2acc2fc8d2",
+          "56e3bafda8dfbeb8730b10d59c7541e983cff43b5b74f58d6d2c437f2b9455a1"
+        ],
+        "nor_gl": [
+          "textures/wood_planks/wood_planks_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/wood_planks/wood_planks_nor_gl_2k.jpg",
+          "61c0a752deaa8fda789a31e4fc1427d8",
+          "908d0fe05d5abd963f2e518776bbff0db9617d3ccbb09e5e8503290572caaf27"
+        ]
+      }
+    },
+    {
+      "id": "plywood",
+      "category": "plywood_bench",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/plywood/plywood_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plywood/plywood_diff_2k.jpg",
+          "ce20176e90b0984ca7dec366832e8198",
+          "050a15a796413b91c9cd5ca026dd3c4df83746bb1103ae14ae91503577dead8c"
+        ],
+        "rough": [
+          "textures/plywood/plywood_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plywood/plywood_rough_2k.jpg",
+          "e2a088861afd9580f3695ee0c25abf46",
+          "bfd6947bca45a306f8c29add227c5eb9c7903d0cf1e72ce114483eb75305aa74"
+        ],
+        "nor_gl": [
+          "textures/plywood/plywood_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/plywood/plywood_nor_gl_2k.jpg",
+          "ed5dbe559ec897ff2c744fca23f98152",
+          "2391dbe49aaecd6584d12731d4470bf91ba33b5c7f05c78ec5900fcae28f0310"
+        ]
+      }
+    },
+    {
+      "id": "denim_fabric",
+      "category": "patterned_cloth",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/denim_fabric/denim_fabric_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric/denim_fabric_diff_2k.jpg",
+          "5d84c58b94a3094ea1edff88f4ed39d0",
+          "164fdc3adbae7eab65171b05fb43aac5e3945615cb905b37b48049b2630c56d2"
+        ],
+        "rough": [
+          "textures/denim_fabric/denim_fabric_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric/denim_fabric_rough_2k.jpg",
+          "b857cc1a739a05e02f402ed587fc362f",
+          "883d2767fb6e97b956eebf8137de75d8f2470a3a2d0e98be620bdd3e727f20fd"
+        ],
+        "nor_gl": [
+          "textures/denim_fabric/denim_fabric_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/denim_fabric/denim_fabric_nor_gl_2k.jpg",
+          "147f1a6f1eaa07d54b79377141ef7b33",
+          "832028890fa552e6ee758d8c63f09fccf5de01d83032affac404ddd3fa214d20"
+        ]
+      }
+    },
+    {
+      "id": "leather_red_02",
+      "category": "desk_blotter",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/leather_red_02/leather_red_02_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_red_02/leather_red_02_coll1_2k.jpg",
+          "b027e31de9b4a08114e1e1a706810d2c",
+          "a900630e541991b7ee63aab820f425610fbf2db32f7ae6c63b6ef4fc2325ab60"
+        ],
+        "rough": [
+          "textures/leather_red_02/leather_red_02_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_red_02/leather_red_02_rough_2k.jpg",
+          "8da56e36883e3b81f5e440e0ae03054a",
+          "0dd604b493aef28488a7f8a4c86846c1ec7313c16bd5198a9deec8a7f880b43d"
+        ],
+        "nor_gl": [
+          "textures/leather_red_02/leather_red_02_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/leather_red_02/leather_red_02_nor_gl_2k.jpg",
+          "3e2a6f51a9eaee92ad7c7fdb4602b07b",
+          "be8e0525fe6cc7d0215d4fc81f2761a2f8485f85baad3bcd4b9bcdeb843ea925"
+        ]
+      }
+    },
+    {
+      "id": "brown_leather",
+      "category": "leather_mat",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/brown_leather/brown_leather_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_leather/brown_leather_albedo_2k.jpg",
+          "1bd381c43817743a2affdd1ce2d193c7",
+          "b0de2403a31efa31e501b0028c0bd8e504d5bd6318f4a5ce90c550c3067f96d8"
+        ],
+        "rough": [
+          "textures/brown_leather/brown_leather_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_leather/brown_leather_rough_2k.jpg",
+          "95b48a5c95b02d87dadee46c26f1cfb5",
+          "8a47afca2630310849034fe40ca9497db0956c67c0d933e6efd49d3cd2befe83"
+        ],
+        "nor_gl": [
+          "textures/brown_leather/brown_leather_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/brown_leather/brown_leather_nor_gl_2k.jpg",
+          "6e86bbaf5e995c4154b76a1e4b0f4f1c",
+          "3386277290af50b4d464dc9a9f195bbf8dd6f137b9ae0274552397d2f0135c98"
+        ]
+      }
+    },
+    {
+      "id": "asphalt_02",
+      "category": "dark_matte_surface",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/asphalt_02/asphalt_02_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_diff_2k.jpg",
+          "336af399fd98a39ab986d8b3bf73b4ff",
+          "28f5ba8690553f192c0e5e1a5ff40f34765b4b93f4cc7059b1a3e9c795b6c28c"
+        ],
+        "rough": [
+          "textures/asphalt_02/asphalt_02_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_rough_2k.jpg",
+          "6fe669ab38640ef2009d6a28d1ad5ee9",
+          "b9a516b61b7040a9245ac206642d5f767ad9589a0169c4a1668221429e8a998c"
+        ],
+        "nor_gl": [
+          "textures/asphalt_02/asphalt_02_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/asphalt_02/asphalt_02_nor_gl_2k.jpg",
+          "77ebd1cc0b020ccaa1c6b58f103d1f75",
+          "ffe49db71a0fd34c1e259625df66a302a237597d6ef655307987ec4e45bc6f21"
+        ]
+      }
+    },
+    {
+      "id": "corrugated_iron",
+      "category": "metal_workbench",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/corrugated_iron/corrugated_iron_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron/corrugated_iron_diff_2k.jpg",
+          "fb7cfe9f978589b8e3d1155a859fed46",
+          "d904c2f294c0c8f0f198e115517fcdd6fc3a314d28c10e69881eac2890f028df"
+        ],
+        "rough": [
+          "textures/corrugated_iron/corrugated_iron_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron/corrugated_iron_rough_2k.jpg",
+          "6fcc1bf5e31dc809bdcfc0b933c11ade",
+          "5da4c3d958657b404e1d5ab1284662fe2000fabc8025030c805a5e1906f2f2b2"
+        ],
+        "nor_gl": [
+          "textures/corrugated_iron/corrugated_iron_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/corrugated_iron/corrugated_iron_nor_gl_2k.jpg",
+          "ba7b8088897242f5df20ab6fb1fe4124",
+          "86a2c9e5111ef0354961c355f863868e9705f4ff2f5e3e46220ac1e1425fd892"
+        ]
+      }
+    },
+    {
+      "id": "green_metal_rust",
+      "category": "painted_metal_desk",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/green_metal_rust/green_metal_rust_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/green_metal_rust/green_metal_rust_diff_2k.jpg",
+          "fed1afb0e3b6f5a5710cee229fd54897",
+          "727515554ffb6410be82d3625a2837fe46612cb186ec391f77c50bd52c4d7ab2"
+        ],
+        "rough": [
+          "textures/green_metal_rust/green_metal_rust_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/green_metal_rust/green_metal_rust_rough_2k.jpg",
+          "eb6e02797c6edc1d99683ccc145e3521",
+          "0a691b35df773ab86dbbc86b787f8efaa81497780820abec0832b1e7aac309a6"
+        ],
+        "nor_gl": [
+          "textures/green_metal_rust/green_metal_rust_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/green_metal_rust/green_metal_rust_nor_gl_2k.jpg",
+          "379dfb43f495a44569674717e974b920",
+          "45ec5d256c91ccf4a87dd4c4a90f6c58b460f3862287f014bfde432055ece239"
+        ]
+      }
+    },
+    {
+      "id": "fine_grained_wood",
+      "category": "cherry_wood_desk",
+      "is_white_negative": false,
+      "spdx": "CC0-1.0",
+      "maps": {
+        "diff": [
+          "textures/fine_grained_wood/fine_grained_wood_diff_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fine_grained_wood/fine_grained_wood_col_2k.jpg",
+          "cfbfbf2cc0e0633af9b959a0e6e17182",
+          "d97b1ab2c5206ac43bc0c42f21878da14f4d02497fd21396399406c03f3755a9"
+        ],
+        "rough": [
+          "textures/fine_grained_wood/fine_grained_wood_rough_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fine_grained_wood/fine_grained_wood_rough_2k.jpg",
+          "1356433f66fe066762c1be121f76738d",
+          "7e8f5fc146ae7accd3b9deb2a173c1cf253707ccdee5070ce16cefd4ee68f1b7"
+        ],
+        "nor_gl": [
+          "textures/fine_grained_wood/fine_grained_wood_nor_gl_2k.jpg",
+          "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/fine_grained_wood/fine_grained_wood_nor_gl_2k.jpg",
+          "24423b733087ca4cefe5833d131a1f62",
+          "c76fcd29434978227db5a35b5b0238da1bee0fb5fa8cdfc6819a76c7ef723f3c"
+        ]
+      }
+    }
+  ]
+}

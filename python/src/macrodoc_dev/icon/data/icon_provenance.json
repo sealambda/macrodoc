@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "pipeline": "Macrodoc-K1-Icon-Cycles-4K-PBR",
+  "license_policy": "CC0-1.0 only for render-time assets",
+  "caliper_reference": {
+    "repository": "https://github.com/getclacking/SA-profile-keys-3D-models",
+    "file": "r3-improved.blend",
+    "spdx": "MIT",
+    "loaded_at_render_time": false,
+    "note": "Parametric SA Row 3 dish and bell-wall proportions only; geometry is generated analytically in render_keycap_aaa.py."
+  },
+  "assets": [
+    {
+      "id": "Plastic013A",
+      "pack": "Plastic013A_4K-PNG",
+      "kind": "ambientcg_pbr_zip",
+      "source": "ambientCG",
+      "spdx": "CC0-1.0",
+      "api_url": "https://ambientCG.com/api/v2/full_json?id=Plastic013A&include=downloadData",
+      "attribute": "4K-PNG",
+      "extract_dir": "pbr/Plastic013A",
+      "archive_sha256": "de56c031ea712b5f06ea86560c34ff3638179f37a569d52c65647e89da266dbb",
+      "archive_bytes": 230194250,
+      "runtime_files": [
+        {
+          "relpath": "pbr/Plastic013A/Plastic013A_4K-PNG_Displacement.png",
+          "sha256": "e1976f449fa00e528f6bff9032eada445c8648ce074f554430a217eb942789fa",
+          "bytes": 30458382
+        },
+        {
+          "relpath": "pbr/Plastic013A/Plastic013A_4K-PNG_Roughness.png",
+          "sha256": "2b92380e6bf2154c36c9040fe00de0e0ef10f2a3f9386c2ded63f315f599e069",
+          "bytes": 9748053
+        }
+      ]
+    },
+    {
+      "id": "Plastic012A",
+      "pack": "Plastic012A_4K-PNG",
+      "kind": "ambientcg_pbr_zip",
+      "source": "ambientCG",
+      "spdx": "CC0-1.0",
+      "api_url": "https://ambientCG.com/api/v2/full_json?id=Plastic012A&include=downloadData",
+      "attribute": "4K-PNG",
+      "extract_dir": "pbr/Plastic012A",
+      "archive_sha256": "ccc2372197cb4a286c2a6c249631535de9da2df550e3e1a16d13ec053e31c5e1",
+      "archive_bytes": 230212854,
+      "runtime_files": [
+        {
+          "relpath": "pbr/Plastic012A/Plastic012A_4K-PNG_Displacement.png",
+          "sha256": "07ee90f0fb0a3b2a13c31972d627348cc6c6858c9cebb85805a3243352756596",
+          "bytes": 30465287
+        },
+        {
+          "relpath": "pbr/Plastic012A/Plastic012A_4K-PNG_Roughness.png",
+          "sha256": "928255bfe7a58139b3e82b7c5ed34a1176eb704994811438250bac1a87a3288c",
+          "bytes": 9639346
+        }
+      ]
+    },
+    {
+      "id": "Rubber004",
+      "pack": "Rubber004_4K-PNG",
+      "kind": "ambientcg_pbr_zip",
+      "source": "ambientCG",
+      "spdx": "CC0-1.0",
+      "api_url": "https://ambientCG.com/api/v2/full_json?id=Rubber004&include=downloadData",
+      "attribute": "4K-PNG",
+      "extract_dir": "pbr/Rubber004",
+      "archive_sha256": "4342addca494745688362c9c5146b2debebf0c65b025867391b5d975f071c5b0",
+      "archive_bytes": 251658304,
+      "runtime_files": [
+        {
+          "relpath": "pbr/Rubber004/Rubber004_4K-PNG_Displacement.png",
+          "sha256": "7673e20a62e427505c4358b3a8d828299998366e3bc3cb16641c8abd310d2889",
+          "bytes": 29114407
+        },
+        {
+          "relpath": "pbr/Rubber004/Rubber004_4K-PNG_Roughness.png",
+          "sha256": "3f0c6bbec12bfe64de8bc60348437bfa9a78cf5d1481f211a033eeb830f8a778",
+          "bytes": 10470719
+        }
+      ]
+    },
+    {
+      "id": "SurfaceImperfections002",
+      "pack": "SurfaceImperfections002_4K-PNG",
+      "kind": "ambientcg_pbr_zip",
+      "source": "ambientCG",
+      "spdx": "CC0-1.0",
+      "api_url": "https://ambientCG.com/api/v2/full_json?id=SurfaceImperfections002&include=downloadData",
+      "attribute": "4K-PNG",
+      "extract_dir": "pbr/SurfaceImperfections002",
+      "archive_sha256": "3b427d0815a667f632e91782b2d7b6b1ba3ee1827302d4b5fe6e062066749c67",
+      "archive_bytes": 211294433,
+      "runtime_files": [
+        {
+          "relpath": "pbr/SurfaceImperfections002/SurfaceImperfections002_4K-PNG_Opacity.png",
+          "sha256": "c49664edab0621328034c5f1702128b598986f0304aa0e1c0bfa34e01c719c40",
+          "bytes": 11095924
+        }
+      ]
+    },
+    {
+      "id": "studio_small_09",
+      "pack": "studio_small_09_4k.exr",
+      "kind": "polyhaven_hdri_exr",
+      "source": "Poly Haven",
+      "spdx": "CC0-1.0",
+      "api_url": "https://api.polyhaven.com/files/studio_small_09",
+      "direct_url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/exr/4k/studio_small_09_4k.exr",
+      "runtime_files": [
+        {
+          "relpath": "hdri/studio_small_09_4k.exr",
+          "sha256": "bbb83755cf731a87373bdd25e28b4a74f58c8c8a02bf348e960635265ffda558",
+          "bytes": 18542321
+        }
+      ]
+    }
+  ]
+}

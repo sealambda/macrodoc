@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: MPL-2.0
+# Unified uv-managed Python package, pytest, Ruff, and ty configuration.
+
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "macrodoc-dev"
+version = "0.1.0"
+description = "Internal clean-room ML, benchmark, icon, service harness, and QA tooling for Macrodoc"
+# Host tooling targets Python >= 3.12 (required by numpy 2.5); Blender 4.5
+# embedded Python 3.11 syntax compatibility is enforced by `tool.ruff.target-version`.
+requires-python = ">=3.12"
+license = "MPL-2.0"
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "numpy>=2.0,<3",
+    "onnx>=1.20,<2",
+    "pillow>=11,<14",
+    "pyyaml>=6.0,<7",
+]
+
+[project.optional-dependencies]
+ml = [
+    "numpy==2.5.5",
+    "onnx==1.23.2",
+    "onnxruntime==1.32.0",
+    "onnxscript==0.7.2",
+    "pillow==13.0.0",
+    "pyyaml==6.0.4",
+    "scipy==1.18.1",
+    "torch==2.15.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0,<10",
+]
+
+[project.scripts]
+macrodoc-dev = "macrodoc_dev.cli:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["python/src"]
+
+[tool.setuptools.package-data]
+"macrodoc_dev.cleanroom" = ["data/*.sha256", "data/*.json"]
+"macrodoc_dev.icon" = ["data/*.sha256", "data/*.json"]
+
+[tool.uv]
+environments = [
+    "sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]
+pythonpath = ["python/src"]
+addopts = ["-q", "-p", "no:cacheprovider"]
+
+[tool.ruff]
+# Keep py311 syntax compatibility because Blender 4.5 / 5.2 embeds Python 3.11.
+target-version = "py311"
+line-length = 100
+src = ["python/src", "python/tests"]
+extend-exclude = [".direnv", "target", "build", "apps"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.ruff.lint]
+select = [
+    "E", # pycodestyle errors
+    "W", # pycodestyle warnings
+    "F", # pyflakes
+    "I", # deterministic isort
+    "UP", # modern Python syntax
+    "B", # flake8-bugbear
+    "SIM", # flake8-simplify
+    "C4", # flake8-comprehensions
+    "RET", # flake8-return
+    "S", # flake8-bandit (OWASP SAST)
+    "BLE", # blind except
+    "TRY", # exception hygiene
+    "PGH", # ban blanket # noqa and # type: ignore
+    "RUF", # unused/invalid noqa (RUF100/RUF102) & Ruff rules
+    "PL", # pylint subset (complexity, args, branches, statements, bugs)
+    "C90", # McCabe cyclomatic complexity
+    "ANN401", # ban typing.Any in explicit annotations where concrete types apply
+    "PERF", # performance antipatterns
+    "PT", # test assertion hygiene
+    "TID251", # banned non-clean-room ML hub APIs
+    "TID252", # enforce absolute imports (required by Blender -P execution)
+]
+ignore = [
+    "E501", # formatter owns line wrapping; long math/log literals stay readable
+    "TRY003", # descriptive exception messages are encouraged
+    "PLR2004", # numeric constants are idiomatic in geometry/ML kernels
+    "S603", # subprocess with argv list (no shell=True) is standard in repo CLI runners
+    "S607", # Nix PATH resolves pinned binaries (git, typst, verapdf, blender)
+]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+known-first-party = ["macrodoc_dev"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.pylint]
+max-args = 7
+max-branches = 12
+max-returns = 6
+max-statements = 60
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"torchvision.models".msg = "Clean-room invariant (AGENTS.md §5): pretrained weights are forbidden; train from random init."
+"torch.hub".msg = "Clean-room invariant (AGENTS.md §5): remote pretrained model hubs are forbidden."
+"timm".msg = "Clean-room invariant (AGENTS.md §5): pretrained model hubs are forbidden."
+"transformers".msg = "Clean-room invariant (AGENTS.md §5): pretrained model hubs are forbidden."
+"huggingface_hub".msg = "Clean-room invariant (AGENTS.md §5): unpinned hub downloads are forbidden."
+"mpfb".msg = "AGPL-3.0 MakeHuman/MPFB assets and code are strictly banned."
+
+[tool.ruff.lint.per-file-ignores]
+"python/tests/test_*.py" = ["S101"]
+"python/src/macrodoc_dev/verify/verify_sensor_tensor_parity.py" = ["S101"]
+
+[tool.ty.environment]
+# Pinned to the Nix devShell / ml-venv interpreter (NumPy 2.5 stubs require >= 3.12);
+# syntax compatibility with Blender 4.5 (Python 3.11) is enforced by `tool.ruff.target-version`.
+python-version = "3.14"
+root = ["./python/src", "./python/tests"]
+extra-paths = ["python/typings"]
+
+[tool.ty.src]
+include = ["python/src", "python/tests"]
+
+[tool.ty.terminal]
+error-on-warning = true
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false
+
+[tool.ty.rules]
+unused-ignore-comment = "error"
+unknown-rule-in-ignore-comment = "error"
