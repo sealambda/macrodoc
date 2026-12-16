@@ -1,0 +1,40 @@
+Categories:
+  - Office
+  - System
+License: MPL-2.0
+SourceCode: https://github.com/sealambda/macrodoc
+IssueTracker: https://github.com/sealambda/macrodoc/issues
+
+AutoName: Macrodoc
+RepoType: git
+Repo: https://github.com/sealambda/macrodoc.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 10000
+    commit: v1.0.0
+    subdir: apps/android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y clang cmake ninja-build pkg-config curl
+    srclibs:
+      - rustup@1.28.1
+    prebuild:
+      - $$rustup$$/rustup-init.sh -y --default-toolchain none
+      - source $HOME/.cargo/env && rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android
+      - source $HOME/.cargo/env && cargo fetch --locked --manifest-path ../../../Cargo.toml
+      - ../../../packaging/fdroid/fetch-verified-onnxruntime-deps.sh --verify-sha256 ../../../packaging/fdroid/ort-deps.sha256 --out /build/ort-cmake-deps
+      - ./gradlew --refresh-dependencies assembleRelease
+      - ../../../packaging/fdroid/fetch-verified-core-cv-models.sh --verify-sha256 ../../../packaging/fdroid/core-cv-models.sha256
+    build:
+      - export PATH="$HOME/.cargo/bin:$PATH"
+      - export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+      - export onnxruntime_CMAKE_DEPS_MIRROR_DIR=/build/ort-cmake-deps
+      - ../../../packaging/fdroid/build-android-reproducible.sh --offline
+    ndk: r30
+
+Binaries: https://github.com/sealambda/macrodoc/releases/download/v%v/macrodoc-v%v-arm64-v8a-release.apk
+AllowedAPKSigningKeys: PENDING_OFFLINE_HSM_RELEASE_CERT_SHA256
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$

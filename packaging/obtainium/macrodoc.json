@@ -1,0 +1,13 @@
+{
+  "apps": [
+    {
+      "id": "org.macrodoc.app",
+      "url": "https://github.com/sealambda/macrodoc",
+      "author": "sealambda",
+      "name": "Macrodoc",
+      "categories": ["Scanner", "Document Archival", "Privacy"],
+      "additionalSettings": "{\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"filterReleaseTitlesByRegEx\":\"\",\"filterReleaseNotesByRegEx\":\"\",\"verifyLatestTag\":true,\"dontSortReleasesList\":false,\"useLatestAssetDateAsReleaseDate\":false,\"apkFilterRegEx\":\"^macrodoc-v[0-9]+\\\\.[0-9]+\\\\.[0-9]+-arm64-v8a-release\\\\.apk$\",\"invertAPKFilter\":false,\"autoApkFilterByArch\":false,\"trackOnly\":false,\"versionDetection\":true,\"releaseDateAsVersion\":false}"
+    }
+  ],
+  "settings": null
+}

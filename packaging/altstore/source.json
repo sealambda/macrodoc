@@ -1,0 +1,51 @@
+{
+  "name": "Macrodoc FOSS Source",
+  "subtitle": "Archival offline-first document scanner, encrypted vault, and Paperless-ngx / Git inbox sync",
+  "description": "Planned pre-release AltStore PAL & SideStore source for Macrodoc (MPL-2.0, zero cloud telemetry; no binary release published yet). Will publish Macrodoc-Full.ipa (with Share Extension) and Macrodoc-Sideload.ipa (strict 1-App-ID, zero extensions, zero App Groups) at v1.0.0.",
+  "identifier": "org.macrodoc.source",
+  "sourceURL": "https://raw.githubusercontent.com/sealambda/macrodoc/main/packaging/altstore/source.json",
+  "website": "https://github.com/sealambda/macrodoc",
+  "tintColor": "#1B5E20",
+  "featuredApps": ["org.macrodoc.app", "org.macrodoc.app.sideload"],
+  "apps": [
+    {
+      "name": "Macrodoc",
+      "bundleIdentifier": "org.macrodoc.app",
+      "developerName": "sealambda",
+      "subtitle": "Planned Full Edition (Archival Scanner, Vault & Share Extension; pre-release)",
+      "localizedDescription": "Zero-hallucination 3D dewarping, lossless Segment Type 39 JBIG2 PDF/A-2b archival, SQLCipher + FTS5 encrypted vault, Paperless-ngx & stateless Git inbox sync, and <=28 MiB HPKE Share Extension.",
+      "category": "utilities",
+      "tintColor": "#1B5E20",
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups",
+          "keychain-access-groups",
+          "com.apple.developer.kernel.increased-memory-limit"
+        ],
+        "privacy": {
+          "NSCameraUsageDescription": "Macrodoc captures archival document frames directly into volatile encrypted memory.",
+          "NSFaceIDUsageDescription": "Macrodoc uses Face ID to unwrap your Secure Enclave vault key."
+        }
+      }
+    },
+    {
+      "name": "Macrodoc (1-App-ID Sideload)",
+      "bundleIdentifier": "org.macrodoc.app.sideload",
+      "developerName": "sealambda",
+      "subtitle": "Strict 1-App-ID Edition for SideStore & Personal Teams",
+      "localizedDescription": "Single-App-ID edition omitting app extensions and App Groups so Personal Team / SideStore users consume only 1 of 10 rolling App IDs. Supports LSSupportsOpeningDocumentsInPlace, in-app multi-file import, and KEK_recovery + .mdocbackup.",
+      "category": "utilities",
+      "tintColor": "#1B5E20",
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Macrodoc captures archival document frames directly into volatile encrypted memory.",
+          "NSFaceIDUsageDescription": "Macrodoc uses Face ID to unwrap your Secure Enclave vault key."
+        }
+      }
+    }
+  ],
+  "news": []
+}
