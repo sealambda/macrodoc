@@ -229,28 +229,27 @@ pub(crate) fn search_vault(
             .optional()
             .map_err(|e| FfiControlError::Unavailable(format!("snippet query failed: {e}")))?
             .unwrap_or_default();
-        let tags_flat: String = conn
+        let has_review_tag: i64 = conn
             .query_row(
-                "SELECT tags_flat FROM documents WHERE doc_id = ?1",
-                params![hit.doc_id],
+                "SELECT EXISTS(
+                    SELECT 1 FROM document_tags
+                    WHERE doc_id = ?1 AND tag IN (?2, ?3)
+                )",
+                params![hit.doc_id, OCR_REVIEW_NEEDED_TAG, OCR_PENDING_TAG],
                 |r| r.get(0),
             )
-            .optional()
-            .map_err(|e| FfiControlError::Unavailable(format!("tag query failed: {e}")))?
-            .unwrap_or_default();
+            .map_err(|e| FfiControlError::Unavailable(format!("tag query failed: {e}")))?;
         let has_review_field: i64 = conn
             .query_row(
                 "SELECT EXISTS(
                     SELECT 1 FROM extracted_fields
-                    WHERE doc_id = ?1 AND validator_passed IN ('NEEDS_REVIEW', 'NeedsReview')
+                    WHERE doc_id = ?1 AND status = 'NEEDS_REVIEW' AND review_state = 'machine'
                 )",
                 params![hit.doc_id],
                 |r| r.get(0),
             )
             .map_err(|e| FfiControlError::Unavailable(format!("field review query failed: {e}")))?;
-        let needs_review = has_review_field != 0
-            || tags_flat.contains(OCR_REVIEW_NEEDED_TAG)
-            || tags_flat.contains(OCR_PENDING_TAG);
+        let needs_review = has_review_field != 0 || has_review_tag != 0;
 
         out.push(FfiSearchHit {
             doc_id: hit.doc_id,

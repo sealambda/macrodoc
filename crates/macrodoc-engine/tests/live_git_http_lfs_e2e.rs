@@ -3,7 +3,7 @@
 //! Pixel-to-server Git Smart HTTP + Git LFS Batch v1 E2E tests.
 //!
 //! Exercises the complete Macrodoc pipeline from a warped, shadowed, barcode-bearing multi-tile
-//! document (`2048x2560 @ 400 DPI`, `2x3` tiles) through `run_rgb8_pages_pipeline`, `verapdf --flavour 2b`,
+//! document (`2048x2560 @ 400 DPI`, `2x3` tiles) through `run_rgb8_pages_pipeline`, `verapdf --flavour 3u`,
 //! `CasStore`, `open_vault_db`, `OutboxManager::enqueue_and_preseal`, `open_sealed_chunk_stream`,
 //! Smart HTTP `Packfile v2` (`inbox/YYYY/MM/`), `upload_object_lfs_batch_v1`,
 //! `build_rebased_inbox_commit`, `git fsck --full --strict`,
@@ -36,7 +36,7 @@ use macrodoc_imaging::{CaptureProfile, DocUlid, EnhancementParams, PixelFormat, 
 use macrodoc_ml::{ExtractionStatus, validate_gs1_mod10};
 use macrodoc_vault::VaultSessionKeyring;
 use macrodoc_vault::{
-    ArtifactKind, CasStore, NewDocumentRecord, NewPageRecord, VolatileSpool,
+    ArtifactKind, CasStore, DocumentOrigin, NewDocumentRecord, NewPageRecord, VolatileSpool,
     encode_webp_preview_lossless, insert_document_aligned, open_vault_db,
 };
 use reqwest::Client;
@@ -278,10 +278,10 @@ fn remove_dir_if_exists(dir: &Path) {
 #[cfg(test)]
 fn assert_verapdf_2b_compliant(work_dir: &Path, pdf_bytes: &[u8]) {
     let pdf_path = work_dir.join("pipeline_out.pdf");
-    std::fs::write(&pdf_path, pdf_bytes).expect("write pipeline PDF/A-2b for veraPDF");
+    std::fs::write(&pdf_path, pdf_bytes).expect("write pipeline PDF/A-3u for veraPDF");
 
     let out = Command::new("verapdf")
-        .args(["--flavour", "2b"])
+        .args(["--flavour", "3u"])
         .arg(&pdf_path)
         .output()
         .expect("verapdf binary must be available on PATH inside nix develop");
@@ -289,7 +289,7 @@ fn assert_verapdf_2b_compliant(work_dir: &Path, pdf_bytes: &[u8]) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         out.status.success(),
-        "verapdf --flavour 2b exited non-zero ({}):\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        "verapdf --flavour 3u exited non-zero ({}):\nstdout:\n{stdout}\nstderr:\n{stderr}",
         out.status
     );
     assert!(
@@ -436,14 +436,16 @@ fn commit_document_to_vault(
             doc_date: doc_date.to_owned(),
             correspondent_name: None,
             doc_type_name: None,
-            tags_flat: OCR_PENDING_TAG.to_owned(),
+            tags: vec![OCR_PENDING_TAG.to_owned()],
             asn: None,
             pdf_sha256: pdf_commit.sha256.to_hex(),
-            sidecar_sha256: None,
-            extracted_kv_text: String::new(),
+            origin: DocumentOrigin::Scan,
+            has_embedded_af: true,
+            has_digital_sig: false,
+            sync_filename_stem: Some(format!("{doc_date}_git-e2e-scan")),
             pages: vec![NewPageRecord {
                 page_num: 1,
-                preview_sha256: preview_commit.sha256.to_hex(),
+                preview_sha256: Some(preview_commit.sha256.to_hex()),
                 ocr_json_sha256: ocr_commit.sha256.to_hex(),
                 ocr_plain_text: String::new(),
             }],
@@ -496,6 +498,7 @@ async fn commit_cas_and_preseal_outbox(
                 canonical_meta_sha256: &canonical_meta_sha256,
                 deterministic_filename,
                 payload_plaintext: pdf_bytes,
+                sync_meta: None,
                 now_ms,
             },
         )

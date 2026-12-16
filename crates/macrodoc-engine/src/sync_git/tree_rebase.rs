@@ -26,8 +26,6 @@ pub struct InboxLayoutConfig {
     /// Default `false` -> `inbox/YYYY/MM/YYYY-MM-DD_<slug>_<sha256_8>.pdf`.
     /// Opt-in `true` -> flat `inbox/YYYY-MM-DD_<slug>_<sha256_8>.pdf` for mover queues.
     pub flat_inbox: bool,
-    pub emit_json_sidecar: bool,
-    pub emit_markdown_sidecar: bool,
 }
 
 impl InboxLayoutConfig {
