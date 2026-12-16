@@ -379,7 +379,7 @@ fn build_band_chunk_rects(doc_w: u32, band_y: u32, band_h: u32) -> Vec<TileRect>
             y: band_y,
             width: cw,
             height: band_h,
-            halo_px: 12,
+            halo_px: macrodoc_imaging::TILE_HALO_PX,
         });
         x += cw;
     }
@@ -436,7 +436,7 @@ pub(super) fn process_page_direct_band_stream(
             y: band_y,
             width: job.doc_w,
             height: band_h,
-            halo_px: 12,
+            halo_px: macrodoc_imaging::TILE_HALO_PX,
         };
         let outputs = process_chunks_parallel(rt.spool, job, band_rect, chunk_rects)?;
         let bh = band_h as usize;
@@ -551,7 +551,7 @@ pub fn render_aligned_compare_pair_rgba8(
                 y: y_cur,
                 width: out_w,
                 height: band_h,
-                halo_px: 12,
+                halo_px: macrodoc_imaging::TILE_HALO_PX,
             };
             let chunks = build_band_chunk_rects(out_w, y_cur, band_h);
             let dummy_job = PreparedPageJob {

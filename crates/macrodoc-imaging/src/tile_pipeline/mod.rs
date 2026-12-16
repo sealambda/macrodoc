@@ -29,7 +29,7 @@ pub use worker_pool::{register_worker_init_hook, run_parallel_jobs};
 use illumination::{normalize_linear_rgb, sample_illum_linear};
 use resampler::{
     LANCZOS3_LUT, LANCZOS3_UNIT_PHASE, LINEAR_TO_SRGB_U8_LUT, LinearRgbaSource,
-    compute_grid_ref_det, compute_tile_source_bounds_with_origin,
+    PROFILE_A_FLATBED_SRGB_LUT, compute_grid_ref_det, compute_tile_source_bounds_with_origin,
     eval_backward_coord_and_inv_jacobian_with_ref, extract_nv12_window_linear_rgba,
     extract_rgb_window_linear_rgba, gather_lanczos3_rgba, linear_to_srgb_u8_lut,
 };
@@ -241,7 +241,6 @@ fn process_forensic_tile_rgba(
             max_bg_residual: 0.0,
             colored_text_present: false,
             glare_occluded_pixels: 0,
-            finger_moat_violation: false,
         },
     }
 }
@@ -265,11 +264,9 @@ fn gather_mrc_tile_luma(
     let max_doc_u = grid.output_doc_width as i32 - 1;
     let max_doc_v = grid.output_doc_height as i32 - 1;
     let ref_det = compute_grid_ref_det(grid);
-    let gamma_active = params.thermal_gamma > 1.01;
-    let clamped_gamma = params.thermal_gamma.clamp(1.0, 3.2);
     let lanczos_lut = &*LANCZOS3_LUT;
     let phase_lut = &*LANCZOS3_UNIT_PHASE;
-    let lin_to_srgb_lut = &*LINEAR_TO_SRGB_U8_LUT;
+    let flatbed_srgb_lut = &*PROFILE_A_FLATBED_SRGB_LUT;
 
     let mut slot_luma = vec![0.0f32; slot_w * slot_h];
     let mut slot_luma_sq = vec![0.0f32; slot_w * slot_h];
@@ -297,31 +294,30 @@ fn gather_mrc_tile_luma(
                 grid.output_doc_width,
                 grid.output_doc_height,
             );
-            let mut r1 = normalize_linear_rgb(lin1, l_env, params);
-            if gamma_active {
-                r1 = [
-                    r1[0].powf(clamped_gamma),
-                    r1[1].powf(clamped_gamma),
-                    r1[2].powf(clamped_gamma),
-                ];
-            }
-            let lv = 0.2126 * r1[0] + 0.7152 * r1[1] + 0.0722 * r1[2];
+            let r1 = normalize_linear_rgb(lin1, l_env, params);
+            let sr = linear_to_srgb_u8_lut(r1[0], flatbed_srgb_lut);
+            let sg = linear_to_srgb_u8_lut(r1[1], flatbed_srgb_lut);
+            let sb = linear_to_srgb_u8_lut(r1[2], flatbed_srgb_lut);
+            // Tone-mapped perceptual sRGB luma in `[0.0, 1.0]` for Sauvola and residual checks.
+            let lv = (0.2126 * (sr as f32) + 0.7152 * (sg as f32) + 0.0722 * (sb as f32)) / 255.0;
             let idx = row_off + sx;
             slot_luma[idx] = lv;
             slot_luma_sq[idx] = lv * lv;
             if in_y && sx >= halo_u && sx < halo_u + valid_w {
                 let d_idx = d_row + (sx - halo_u);
                 norm_y[d_idx] = lv;
-                let chroma = r1[0].max(r1[1]).max(r1[2]) - r1[0].min(r1[1]).min(r1[2]);
+                let max_s = sr.max(sg).max(sb);
+                let min_s = sr.min(sg).min(sb);
+                let chroma = (max_s - min_s) as f32 / 255.0;
                 if chroma < 0.06 {
                     achromatic_count += 1;
-                } else if chroma >= 0.14 {
+                } else if chroma >= 0.16 {
                     chroma_hi[d_idx] = 1;
                 }
                 let out_off = d_idx * 3;
-                strip_rgb8[out_off] = linear_to_srgb_u8_lut(r1[0], lin_to_srgb_lut);
-                strip_rgb8[out_off + 1] = linear_to_srgb_u8_lut(r1[1], lin_to_srgb_lut);
-                strip_rgb8[out_off + 2] = linear_to_srgb_u8_lut(r1[2], lin_to_srgb_lut);
+                strip_rgb8[out_off] = sr;
+                strip_rgb8[out_off + 1] = sg;
+                strip_rgb8[out_off + 2] = sb;
             }
         }
     }
@@ -366,7 +362,7 @@ fn rescue_punctuation_mask(
         let row = y * valid_w;
         for x in 2..valid_w.saturating_sub(2) {
             let i = row + x;
-            if orig_mask[i] == 1 || norm_y[i] >= 0.65 || (local_bg_y[i] - norm_y[i]) < 0.085 {
+            if orig_mask[i] == 1 || norm_y[i] >= 0.78 || (local_bg_y[i] - norm_y[i]) < 0.12 {
                 continue;
             }
             if has_ink_within_em(&orig_mask, valid_w, valid_h, x, y) {
@@ -395,9 +391,8 @@ fn process_document_tile_rgba(
     let valid_w = rect.width as usize;
     let valid_h = rect.height as usize;
     let valid_total = valid_w * valid_h;
-    // Max neighborhood read across all passes is ±12 px (Sauvola); clamping effective halo to 12
-    // keeps every valid pixel identical while trimming unused border Lanczos taps.
-    let eff_halo = rect.halo_px.min(12);
+    let sauvola_radius = (params.dpi / 20).clamp(12, crate::TILE_HALO_PX) as usize;
+    let eff_halo = rect.halo_px.min(sauvola_radius as u32);
     let halo_u = eff_halo as usize;
     let slot_w = (rect.width + 2 * eff_halo) as usize;
     let slot_h = (rect.height + 2 * eff_halo) as usize;
@@ -412,11 +407,12 @@ fn process_document_tile_rgba(
     } = gather_mrc_tile_luma(source, cam_origin, grid, illum, params, rect, eff_halo);
 
     let (sum_y_grid, sum_y2_grid) =
-        box_sum_2d_pair_separable(&slot_luma, &slot_luma_sq, slot_w, slot_h, 12);
+        box_sum_2d_pair_separable(&slot_luma, &slot_luma_sq, slot_w, slot_h, sauvola_radius);
     drop(slot_luma_sq);
     let max_y_grid = sparse_max_2d_separable(&slot_luma, slot_w, slot_h);
     drop(slot_luma);
-    const INV_SAUVOLA_AREA: f32 = 1.0 / 625.0; // (2*12 + 1)^2
+    let sauvola_side = (2 * sauvola_radius + 1) as f32;
+    let inv_sauvola_area = 1.0 / (sauvola_side * sauvola_side);
 
     let mut strip_mrc_mask = vec![0u8; valid_total];
     let mut local_bg_y = vec![0.0f32; valid_total];
@@ -434,12 +430,12 @@ fn process_document_tile_rgba(
             let luma = norm_y[d_idx];
             local_bg_y[d_idx] = max_y_grid[s_idx];
 
-            let mean = sum_y_grid[s_idx] * INV_SAUVOLA_AREA;
-            let std = (sum_y2_grid[s_idx] * INV_SAUVOLA_AREA - mean * mean)
+            let mean = sum_y_grid[s_idx] * inv_sauvola_area;
+            let std = (sum_y2_grid[s_idx] * inv_sauvola_area - mean * mean)
                 .max(0.0)
                 .sqrt();
-            let thresh = mean * (1.0 + 0.30 * (std / 0.5 - 1.0));
-            let is_dark_interior = luma < 0.18 && mean < 0.25;
+            let thresh = mean * (1.0 + 0.25 * (std / 0.5 - 1.0));
+            let is_dark_interior = luma < 0.30 && mean < 0.42;
             if !(luma < thresh || is_dark_interior) {
                 continue;
             }
@@ -489,7 +485,6 @@ fn process_document_tile_rgba(
         max_bg_residual,
         colored_text_present,
         glare_occluded_pixels: 0,
-        finger_moat_violation: false,
     };
 
     ProcessedTileOutput {

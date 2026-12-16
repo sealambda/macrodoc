@@ -453,16 +453,17 @@ pub fn estimate_page_aspect_and_dims(
     }
 
     // Set output pixel density so neither axis upsamples past resolved source pixels
-    // and clamping to `src_w x src_h` never distorts physical `aspect`.
+    // and clamping to `max(src_w, src_h)` never truncates rotated portrait captures on landscape sensors.
+    let max_dim = src_w.max(src_h).max(32);
     let w_px = top_px.max(bot_px).max(32.0);
     let h_px = left_px.max(right_px).max(32.0);
     let scale = (w_px / aspect)
         .min(h_px)
-        .min((src_w.max(32) as f64) / aspect)
-        .min(src_h.max(32) as f64)
+        .min((max_dim as f64) / aspect)
+        .min(max_dim as f64)
         .max(32.0);
-    let mut doc_w = ((scale * aspect).round() as u32).clamp(32, src_w.max(32));
-    let mut doc_h = (scale.round() as u32).clamp(32, src_h.max(32));
+    let mut doc_w = ((scale * aspect).round() as u32).clamp(32, max_dim);
+    let mut doc_h = (scale.round() as u32).clamp(32, max_dim);
     doc_w &= !1;
     doc_h &= !1;
     (aspect as f32, [doc_w.max(32), doc_h.max(32)])

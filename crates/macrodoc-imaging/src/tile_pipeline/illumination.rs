@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Smooth linear-light morphological illumination envelope estimation and photometric normalization.
+//! Two-stage paper-masked normalized-convolution illumination envelope estimation and photometric
+//! normalization (`Profile A` flatbed paper whitening vs. `Profile B` forensic continuous tone).
 
 use crate::{BackwardDisplacementGrid, CaptureProfile, EnhancementParams, IlluminationGrid};
 
@@ -61,13 +62,205 @@ pub(super) fn normalize_linear_rgb(
     }
 }
 
-fn finish_illumination_envelope(mut env: Vec<f32>, grid_w: u32, grid_h: u32) -> IlluminationGrid {
+#[inline]
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0).max(1e-5)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// O(1)-per-pixel separable sliding box average over a 1-channel `w x h` grid (`2` passes
+/// approximate a Gaussian kernel with `sigma ≈ radius * 0.82`).
+fn box_blur_1ch(src: &[f32], w: usize, h: usize, radius: usize, passes: usize) -> Vec<f32> {
+    let mut cur = src.to_vec();
+    if w == 0 || h == 0 || radius == 0 || passes == 0 {
+        return cur;
+    }
+    let mut tmp = vec![0.0f32; w * h];
+    let r = radius as isize;
+    let wm1 = (w - 1) as isize;
+    let hm1 = (h - 1) as isize;
+    let inv_k = 1.0 / ((2 * radius + 1) as f64);
+
+    for _ in 0..passes {
+        for y in 0..h {
+            let row = y * w;
+            let mut acc = 0.0f64;
+            for dx in -r..=r {
+                acc += cur[row + dx.clamp(0, wm1) as usize] as f64;
+            }
+            tmp[row] = (acc * inv_k) as f32;
+            for x in 1..w {
+                let rem = (x as isize - 1 - r).clamp(0, wm1) as usize;
+                let add = (x + radius).min(w - 1);
+                acc += cur[row + add] as f64 - cur[row + rem] as f64;
+                tmp[row + x] = (acc * inv_k) as f32;
+            }
+        }
+        let mut col = vec![0.0f64; w];
+        for dy in -r..=r {
+            let row = (dy.clamp(0, hm1) as usize) * w;
+            for x in 0..w {
+                col[x] += tmp[row + x] as f64;
+            }
+        }
+        for x in 0..w {
+            cur[x] = (col[x] * inv_k) as f32;
+        }
+        for y in 1..h {
+            let rem_row = ((y as isize - 1 - r).clamp(0, hm1) as usize) * w;
+            let add_row = (y + radius).min(h - 1) * w;
+            let dst_row = y * w;
+            for x in 0..w {
+                col[x] += tmp[add_row + x] as f64 - tmp[rem_row + x] as f64;
+                cur[dst_row + x] = (col[x] * inv_k) as f32;
+            }
+        }
+    }
+    cur
+}
+
+/// Separable sliding max filter over a 1-channel `w x h` grid.
+fn dilate_1ch(src: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
+    if w == 0 || h == 0 || radius == 0 {
+        return src.to_vec();
+    }
+    let mut tmp = vec![0.0f32; w * h];
+    let mut out = vec![0.0f32; w * h];
+    let r = radius as isize;
+    let wm1 = (w - 1) as isize;
+    let hm1 = (h - 1) as isize;
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let mut m = f32::NEG_INFINITY;
+            let xi = x as isize;
+            for dx in -r..=r {
+                m = m.max(src[row + (xi + dx).clamp(0, wm1) as usize]);
+            }
+            tmp[row + x] = m;
+        }
+    }
+    for y in 0..h {
+        let yi = y as isize;
+        for x in 0..w {
+            let mut m = f32::NEG_INFINITY;
+            for dy in -r..=r {
+                m = m.max(tmp[(yi + dy).clamp(0, hm1) as usize * w + x]);
+            }
+            out[y * w + x] = m;
+        }
+    }
+    out
+}
+
+fn rect_mean_rgb(
+    lin_rgb: &[f32],
+    gw: usize,
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    let mut cnt = 0.0f32;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let o = (y * gw + x) * 3;
+            sum[0] += lin_rgb[o];
+            sum[1] += lin_rgb[o + 1];
+            sum[2] += lin_rgb[o + 2];
+            cnt += 1.0;
+        }
+    }
+    let inv = 1.0 / cnt.max(1.0);
+    [sum[0] * inv, sum[1] * inv, sum[2] * inv]
+}
+
+/// Computes a smooth coarse paper envelope (`~gw/4 x gh/4`) via high-quantile cell sampling,
+/// wide dilation (bridging dark logos/barcodes), and 2-pass smoothing, then bilinearly upsamples
+/// back to `(gw, gh)`.
+fn build_coarse_paper_envelope(lin_rgb: &[f32], gw: usize, gh: usize) -> Vec<[f32; 3]> {
+    let cw = (gw / 4).clamp(4, 128).min(gw);
+    let ch = (gh / 4).clamp(4, 128).min(gh);
+    let mut coarse = [
+        vec![0.04f32; cw * ch],
+        vec![0.04f32; cw * ch],
+        vec![0.04f32; cw * ch],
+    ];
+    for cy in 0..ch {
+        let y0 = (cy * gh) / ch;
+        let y1 = (((cy + 1) * gh) / ch).max(y0 + 1).min(gh);
+        let y_mid = (y0 + y1) / 2;
+        for cx in 0..cw {
+            let x0 = (cx * gw) / cw;
+            let x1 = (((cx + 1) * gw) / cw).max(x0 + 1).min(gw);
+            let x_mid = (x0 + x1) / 2;
+            // Average 4 sub-quadrants and pick the 3rd largest (75th-85th percentile): rejects
+            // single-pixel bright noise while staying resilient to dense text inside the cell.
+            let q_rgb = [
+                rect_mean_rgb(lin_rgb, gw, x0, x_mid.max(x0 + 1), y0, y_mid.max(y0 + 1)),
+                rect_mean_rgb(lin_rgb, gw, x_mid.min(x1 - 1), x1, y0, y_mid.max(y0 + 1)),
+                rect_mean_rgb(lin_rgb, gw, x0, x_mid.max(x0 + 1), y_mid.min(y1 - 1), y1),
+                rect_mean_rgb(lin_rgb, gw, x_mid.min(x1 - 1), x1, y_mid.min(y1 - 1), y1),
+            ];
+            let idx = cy * cw + cx;
+            for c in 0..3 {
+                let mut vals = [q_rgb[0][c], q_rgb[1][c], q_rgb[2][c], q_rgb[3][c]];
+                vals.sort_by(f32::total_cmp);
+                coarse[c][idx] = vals[2].max(0.04);
+            }
+        }
+    }
+
+    let r_dil = (cw.max(ch) / 8).clamp(1, 16);
+    let r_blur = (cw.max(ch) / 12).clamp(1, 10);
+    for plane in &mut coarse {
+        let dil = dilate_1ch(plane, cw, ch, r_dil);
+        *plane = box_blur_1ch(&dil, cw, ch, r_blur, 2);
+    }
+
+    let mut upsampled = vec![[0.04f32; 3]; gw * gh];
+    let sx_scale = (cw.saturating_sub(1) as f32) / (gw.saturating_sub(1).max(1) as f32);
+    let sy_scale = (ch.saturating_sub(1) as f32) / (gh.saturating_sub(1).max(1) as f32);
+    for y in 0..gh {
+        let fy_g = y as f32 * sy_scale;
+        let y0 = (fy_g.floor() as usize).min(ch.saturating_sub(1));
+        let y1 = (y0 + 1).min(ch.saturating_sub(1));
+        let fy = fy_g - y0 as f32;
+        for x in 0..gw {
+            let fx_g = x as f32 * sx_scale;
+            let x0 = (fx_g.floor() as usize).min(cw.saturating_sub(1));
+            let x1 = (x0 + 1).min(cw.saturating_sub(1));
+            let fx = fx_g - x0 as f32;
+            let mut rgb = [0.04f32; 3];
+            for c in 0..3 {
+                let v00 = coarse[c][y0 * cw + x0];
+                let v10 = coarse[c][y0 * cw + x1];
+                let v01 = coarse[c][y1 * cw + x0];
+                let v11 = coarse[c][y1 * cw + x1];
+                let v0 = v00 * (1.0 - fx) + v10 * fx;
+                let v1 = v01 * (1.0 - fx) + v11 * fx;
+                rgb[c] = (v0 * (1.0 - fy) + v1 * fy).max(0.04);
+            }
+            upsampled[y * gw + x] = rgb;
+        }
+    }
+    upsampled
+}
+
+/// Estimates the smooth document illumination surface from rectified linear-light RGB using
+/// chroma-aware paper-masked normalized convolution (eliminating shadows and fold shading while
+/// preventing halos around dark ink, solid logos, and colored stamps).
+fn estimate_paper_masked_illumination(
+    lin_rgb: Vec<f32>,
+    grid_w: u32,
+    grid_h: u32,
+) -> IlluminationGrid {
     let gw = grid_w.max(1) as usize;
     let gh = grid_h.max(1) as usize;
-
-    // Stage 2: Separable morphological closing (dilate -> erode) + guided/box smoothing
-    // when the grid is large enough (>= 32 px).
-    if gw < 32 || gh < 32 {
+    let total = gw * gh;
+    if gw < 4 || gh < 4 {
+        let env = lin_rgb.into_iter().map(|v| v.max(0.04)).collect();
         return IlluminationGrid {
             width: grid_w,
             height: grid_h,
@@ -75,108 +268,61 @@ fn finish_illumination_envelope(mut env: Vec<f32>, grid_w: u32, grid_h: u32) -> 
         };
     }
 
-    let radius = (gw / 192).clamp(1, 2) as isize;
-    let mut tmp = vec![0.04f32; gw * gh * 3];
-    let mut dilated = vec![0.04f32; gw * gh * 3];
+    let bg_coarse = build_coarse_paper_envelope(&lin_rgb, gw, gh);
 
-    // Separable dilation (H then V)
-    for y in 0..gh {
-        for x in 0..gw {
-            let mut m = [0.04f32; 3];
-            for dx in -radius..=radius {
-                let xx = (x as isize + dx).clamp(0, gw as isize - 1) as usize;
-                let idx = (y * gw + xx) * 3;
-                m[0] = m[0].max(env[idx]);
-                m[1] = m[1].max(env[idx + 1]);
-                m[2] = m[2].max(env[idx + 2]);
-            }
-            let out = (y * gw + x) * 3;
-            tmp[out..out + 3].copy_from_slice(&m);
-        }
-    }
-    for y in 0..gh {
-        for x in 0..gw {
-            let mut m = [0.04f32; 3];
-            for dy in -radius..=radius {
-                let yy = (y as isize + dy).clamp(0, gh as isize - 1) as usize;
-                let idx = (yy * gw + x) * 3;
-                m[0] = m[0].max(tmp[idx]);
-                m[1] = m[1].max(tmp[idx + 1]);
-                m[2] = m[2].max(tmp[idx + 2]);
-            }
-            let out = (y * gw + x) * 3;
-            dilated[out..out + 3].copy_from_slice(&m);
-        }
-    }
+    let y_lin: Vec<f32> = lin_rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&[r, g, b]| 0.2126 * r + 0.7152 * g + 0.0722 * b)
+        .collect();
+    let r_local = (gw.max(gh) / 48).clamp(2, 10);
+    let local_max_y = dilate_1ch(&y_lin, gw, gh, r_local);
 
-    // Separable erosion (H then V)
-    for y in 0..gh {
-        for x in 0..gw {
-            let mut m = [1.0f32; 3];
-            for dx in -radius..=radius {
-                let xx = (x as isize + dx).clamp(0, gw as isize - 1) as usize;
-                let idx = (y * gw + xx) * 3;
-                m[0] = m[0].min(dilated[idx]);
-                m[1] = m[1].min(dilated[idx + 1]);
-                m[2] = m[2].min(dilated[idx + 2]);
-            }
-            let out = (y * gw + x) * 3;
-            tmp[out..out + 3].copy_from_slice(&m);
-        }
-    }
-    for y in 0..gh {
-        for x in 0..gw {
-            let mut m = [1.0f32; 3];
-            for dy in -radius..=radius {
-                let yy = (y as isize + dy).clamp(0, gh as isize - 1) as usize;
-                let idx = (yy * gw + x) * 3;
-                m[0] = m[0].min(tmp[idx]);
-                m[1] = m[1].min(tmp[idx + 1]);
-                m[2] = m[2].min(tmp[idx + 2]);
-            }
-            let out = (y * gw + x) * 3;
-            env[out] = m[0].max(0.04);
-            env[out + 1] = m[1].max(0.04);
-            env[out + 2] = m[2].max(0.04);
-        }
+    let mut weights = vec![0.0f32; total];
+    let mut w_r = vec![0.0f32; total];
+    let mut w_g = vec![0.0f32; total];
+    let mut w_b = vec![0.0f32; total];
+    for i in 0..total {
+        let o = i * 3;
+        let r = lin_rgb[o];
+        let g = lin_rgb[o + 1];
+        let b = lin_rgb[o + 2];
+        let c = bg_coarse[i];
+        let y_c = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).max(0.04);
+        let rel_local = y_lin[i] / local_max_y[i].max(0.04);
+        let rel_coarse = y_lin[i] / y_c;
+        let max_ch = r.max(g).max(b).max(0.04);
+        let min_ch = r.min(g).min(b);
+        let sat = (max_ch - min_ch) / max_ch;
+
+        let w_local = smoothstep(0.68, 0.88, rel_local);
+        let w_coarse = smoothstep(0.22, 0.45, rel_coarse);
+        let w_chroma = 1.0 - smoothstep(0.22, 0.48, sat);
+        let w = w_local * w_coarse * w_chroma;
+
+        weights[i] = w;
+        w_r[i] = w * r;
+        w_g[i] = w * g;
+        w_b[i] = w * b;
     }
 
-    // Separable 3x3 smoothing pass for smooth harmonic illumination field
-    for y in 0..gh {
-        for x in 0..gw {
-            let mut acc = [0.0f32; 3];
-            let mut wsum = 0.0f32;
-            for (dx, w) in [(-1isize, 1.0f32), (0, 2.0), (1, 1.0)] {
-                let xx = (x as isize + dx).clamp(0, gw as isize - 1) as usize;
-                let idx = (y * gw + xx) * 3;
-                acc[0] += w * env[idx];
-                acc[1] += w * env[idx + 1];
-                acc[2] += w * env[idx + 2];
-                wsum += w;
-            }
-            let out = (y * gw + x) * 3;
-            tmp[out] = acc[0] / wsum;
-            tmp[out + 1] = acc[1] / wsum;
-            tmp[out + 2] = acc[2] / wsum;
-        }
-    }
-    for y in 0..gh {
-        for x in 0..gw {
-            let mut acc = [0.0f32; 3];
-            let mut wsum = 0.0f32;
-            for (dy, w) in [(-1isize, 1.0f32), (0, 2.0), (1, 1.0)] {
-                let yy = (y as isize + dy).clamp(0, gh as isize - 1) as usize;
-                let idx = (yy * gw + x) * 3;
-                acc[0] += w * tmp[idx];
-                acc[1] += w * tmp[idx + 1];
-                acc[2] += w * tmp[idx + 2];
-                wsum += w;
-            }
-            let out = (y * gw + x) * 3;
-            env[out] = (acc[0] / wsum).max(0.04);
-            env[out + 1] = (acc[1] / wsum).max(0.04);
-            env[out + 2] = (acc[2] / wsum).max(0.04);
-        }
+    let r_nc = (gw.max(gh) / 36).clamp(2, 14);
+    let w_blur = box_blur_1ch(&weights, gw, gh, r_nc, 2);
+    let num_r = box_blur_1ch(&w_r, gw, gh, r_nc, 2);
+    let num_g = box_blur_1ch(&w_g, gw, gh, r_nc, 2);
+    let num_b = box_blur_1ch(&w_b, gw, gh, r_nc, 2);
+
+    let mut env = vec![0.04f32; total * 3];
+    for i in 0..total {
+        let wb = w_blur[i];
+        let alpha = (wb / 0.15).clamp(0.0, 1.0);
+        let inv_wb = 1.0 / wb.max(1e-4);
+        let c = bg_coarse[i];
+        let o = i * 3;
+        env[o] = (alpha * (num_r[i] * inv_wb) + (1.0 - alpha) * c[0]).max(0.04);
+        env[o + 1] = (alpha * (num_g[i] * inv_wb) + (1.0 - alpha) * c[1]).max(0.04);
+        env[o + 2] = (alpha * (num_b[i] * inv_wb) + (1.0 - alpha) * c[2]).max(0.04);
     }
 
     IlluminationGrid {
@@ -197,67 +343,63 @@ pub fn build_illumination_grid_for_document(
 ) -> IlluminationGrid {
     let gw = grid_w.max(1) as usize;
     let gh = grid_h.max(1) as usize;
-    let mut env = vec![1.0f32; gw * gh * 3];
     if src.width == 0 || src.height == 0 || src.channels < 3 {
         return IlluminationGrid {
             width: grid_w,
             height: grid_h,
-            rgb_linear: env,
+            rgb_linear: vec![1.0f32; gw * gh * 3],
         };
     }
 
     let doc_max_u = grid.output_doc_width.saturating_sub(1) as f32;
     let doc_max_v = grid.output_doc_height.saturating_sub(1) as f32;
-    let step_u = (doc_max_u / 24.0).max(2.0);
-    let step_v = (doc_max_v / 24.0).max(2.0);
-    let max_sx = src.width as i32 - 1;
-    let max_sy = src.height as i32 - 1;
+    let max_sx = src.width.saturating_sub(1) as f32;
+    let max_sy = src.height.saturating_sub(1) as f32;
+    let sw = src.width as usize;
+    let sh = src.height as usize;
     let srgb_lut = &*SRGB_U8_TO_LINEAR_LUT;
 
+    let mut lin_rgb = vec![0.0f32; gw * gh * 3];
     for gy in 0..gh {
-        let doc_v0 = if gh > 1 {
+        let doc_v = if gh > 1 {
             (gy as f32 / (gh - 1) as f32) * doc_max_v
         } else {
             0.0
         };
         for gx in 0..gw {
-            let doc_u0 = if gw > 1 {
+            let doc_u = if gw > 1 {
                 (gx as f32 / (gw - 1) as f32) * doc_max_u
             } else {
                 0.0
             };
-            let mut max_c = [0.04f32; 3];
-            let mut sum_c = [0.0f32; 3];
-            let mut cnt = 0.0f32;
-            for dy in -2..=2 {
-                let dv = (doc_v0 + dy as f32 * step_v).clamp(0.0, doc_max_v);
-                for dx in -2..=2 {
-                    let du = (doc_u0 + dx as f32 * step_u).clamp(0.0, doc_max_u);
-                    let cam = eval_backward_coord(grid, du, dv);
-                    let xx = (cam[0].round() as i32).clamp(0, max_sx) as usize;
-                    let yy = (cam[1].round() as i32).clamp(0, max_sy) as usize;
-                    let off = (yy * src.width as usize + xx) * src.channels;
-                    let vr = srgb_lut[src.data[off] as usize];
-                    let vg = srgb_lut[src.data[off + 1] as usize];
-                    let vb = srgb_lut[src.data[off + 2] as usize];
-                    max_c[0] = max_c[0].max(vr);
-                    max_c[1] = max_c[1].max(vg);
-                    max_c[2] = max_c[2].max(vb);
-                    sum_c[0] += vr;
-                    sum_c[1] += vg;
-                    sum_c[2] += vb;
-                    cnt += 1.0;
-                }
-            }
-            let out_idx = (gy * gw + gx) * 3;
+            let cam = eval_backward_coord(grid, doc_u, doc_v);
+            let cx = cam[0].clamp(0.0, max_sx);
+            let cy = cam[1].clamp(0.0, max_sy);
+            let x0 = (cx.floor() as usize).min(sw.saturating_sub(1));
+            let y0 = (cy.floor() as usize).min(sh.saturating_sub(1));
+            let x1 = (x0 + 1).min(sw.saturating_sub(1));
+            let y1 = (y0 + 1).min(sh.saturating_sub(1));
+            let fx = cx - x0 as f32;
+            let fy = cy - y0 as f32;
+            let w00 = (1.0 - fx) * (1.0 - fy);
+            let w10 = fx * (1.0 - fy);
+            let w01 = (1.0 - fx) * fy;
+            let w11 = fx * fy;
+            let o00 = (y0 * sw + x0) * src.channels;
+            let o10 = (y0 * sw + x1) * src.channels;
+            let o01 = (y1 * sw + x0) * src.channels;
+            let o11 = (y1 * sw + x1) * src.channels;
+            let dst = (gy * gw + gx) * 3;
             for ch in 0..3 {
-                let mean = sum_c[ch] / cnt.max(1.0);
-                env[out_idx + ch] = (mean * 0.08 + max_c[ch] * 0.92).max(0.04);
+                lin_rgb[dst + ch] = w00 * srgb_lut[src.data[o00 + ch] as usize]
+                    + w10 * srgb_lut[src.data[o10 + ch] as usize]
+                    + w01 * srgb_lut[src.data[o01 + ch] as usize]
+                    + w11 * srgb_lut[src.data[o11 + ch] as usize];
             }
         }
     }
 
-    finish_illumination_envelope(env, grid_w, grid_h)
+    estimate_paper_masked_illumination(lin_rgb, grid_w, grid_h)
 }
 
 /// Builds a smooth `512x384` `IlluminationGrid` directly over an axis-aligned / already-rectified frame.
@@ -268,43 +410,42 @@ pub fn build_illumination_grid(
 ) -> IlluminationGrid {
     let gw = grid_w.max(1) as usize;
     let gh = grid_h.max(1) as usize;
-    let mut env = vec![1.0f32; gw * gh * 3];
-    let step_x = ((src.width / 12) as i32).max(4);
-    let step_y = ((src.height / 12) as i32).max(4);
-    let srgb_lut = &*SRGB_U8_TO_LINEAR_LUT;
+    if src.width == 0 || src.height == 0 || src.channels < 3 {
+        return IlluminationGrid {
+            width: grid_w,
+            height: grid_h,
+            rgb_linear: vec![1.0f32; gw * gh * 3],
+        };
+    }
 
-    // Stage 1: Initial downsampled linear-light high-percentile envelope.
+    let sw = src.width as usize;
+    let sh = src.height as usize;
+    let srgb_lut = &*SRGB_U8_TO_LINEAR_LUT;
+    let mut lin_rgb = vec![0.0f32; gw * gh * 3];
     for gy in 0..gh {
-        let sy0 = ((gy * src.height.saturating_sub(1) as usize) / (gh - 1).max(1)) as i32;
+        let y0 = (gy * sh) / gh;
+        let y1 = (((gy + 1) * sh) / gh).max(y0 + 1).min(sh);
         for gx in 0..gw {
-            let sx0 = ((gx * src.width.saturating_sub(1) as usize) / (gw - 1).max(1)) as i32;
-            let mut max_c = [0.04f32; 3];
-            let mut sum_c = [0.0f32; 3];
+            let x0 = (gx * sw) / gw;
+            let x1 = (((gx + 1) * sw) / gw).max(x0 + 1).min(sw);
+            let mut sum = [0.0f32; 3];
             let mut cnt = 0.0f32;
-            for dy in -2..=2 {
-                let yy = (sy0 + dy * step_y).clamp(0, src.height as i32 - 1) as usize;
-                for dx in -2..=2 {
-                    let xx = (sx0 + dx * step_x).clamp(0, src.width as i32 - 1) as usize;
-                    let off = (yy * src.width as usize + xx) * src.channels;
-                    let vr = srgb_lut[src.data[off] as usize];
-                    let vg = srgb_lut[src.data[off + 1] as usize];
-                    let vb = srgb_lut[src.data[off + 2] as usize];
-                    max_c[0] = max_c[0].max(vr);
-                    max_c[1] = max_c[1].max(vg);
-                    max_c[2] = max_c[2].max(vb);
-                    sum_c[0] += vr;
-                    sum_c[1] += vg;
-                    sum_c[2] += vb;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let off = (y * sw + x) * src.channels;
+                    sum[0] += srgb_lut[src.data[off] as usize];
+                    sum[1] += srgb_lut[src.data[off + 1] as usize];
+                    sum[2] += srgb_lut[src.data[off + 2] as usize];
                     cnt += 1.0;
                 }
             }
-            let out_idx = (gy * gw + gx) * 3;
-            for ch in 0..3 {
-                let mean = sum_c[ch] / cnt.max(1.0);
-                env[out_idx + ch] = (mean * 0.08 + max_c[ch] * 0.92).max(0.04);
-            }
+            let inv = 1.0 / cnt.max(1.0);
+            let dst = (gy * gw + gx) * 3;
+            lin_rgb[dst] = sum[0] * inv;
+            lin_rgb[dst + 1] = sum[1] * inv;
+            lin_rgb[dst + 2] = sum[2] * inv;
         }
     }
 
-    finish_illumination_envelope(env, grid_w, grid_h)
+    estimate_paper_masked_illumination(lin_rgb, grid_w, grid_h)
 }
