@@ -2057,6 +2057,7 @@ dependencies = [
  "macrodoc-imaging",
  "macrodoc-ml",
  "macrodoc-vault",
+ "pdf-writer",
  "rcgen",
  "regex",
  "reqwest",
@@ -2094,6 +2095,7 @@ dependencies = [
  "tokio",
  "uniffi",
  "wiremock",
+ "zeroize",
 ]
 
 [[package]]

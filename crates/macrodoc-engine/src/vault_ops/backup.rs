@@ -2,34 +2,32 @@
 
 //! Streaming `MDOCBAK1` recovery backup export and atomic staged vault restore.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use macrodoc_imaging::sanitize_git_relpath;
 use macrodoc_vault::recovery_backup::{
     BackupCasPath, RecoveryKey, export_encrypted_backup_from_paths, restore_encrypted_backup_to_dir,
 };
-use macrodoc_vault::{VaultSessionKeyring, open_vault_db};
+use macrodoc_vault::{CasStore, VaultSessionKeyring, open_vault_db};
 
 use super::{RestoredBackupMeta, VaultOpError, now_unix_ms, parse_uuid_16};
 
-fn collect_cas_paths_for_backup(
-    cas_root: &Path,
-    prefix: &Path,
-    out: &mut Vec<(String, PathBuf)>,
-) -> Result<(), VaultOpError> {
-    if !cas_root.exists() {
+fn remove_stale_cas_blobs(dir: &Path, keep_paths: &HashSet<PathBuf>) -> Result<(), VaultOpError> {
+    if !dir.exists() {
         return Ok(());
     }
-    for entry in std::fs::read_dir(cas_root)
+    for entry in std::fs::read_dir(dir)
         .map_err(|e| VaultOpError::Unavailable(format!("read cas dir: {e}")))?
     {
         let entry = entry.map_err(|e| VaultOpError::Unavailable(format!("read cas entry: {e}")))?;
         let path = entry.path();
-        let rel = prefix.join(entry.file_name());
         if path.is_dir() {
-            collect_cas_paths_for_backup(&path, &rel, out)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("blob") {
-            out.push((rel.to_string_lossy().replace('\\', "/"), path));
+            remove_stale_cas_blobs(&path, keep_paths)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("blob")
+            && !keep_paths.contains(&path)
+        {
+            std::fs::remove_file(&path).ok();
         }
     }
     Ok(())
@@ -58,23 +56,41 @@ pub fn export_recovery_backup(
     let vault_uuid_hex = format_uuid_hex(&keyring.vault_uuid());
 
     let db_path = vault_root.join("db/macrodoc.sqlite");
+    let mut cas_paths: Vec<(String, PathBuf)> = Vec::new();
     let has_db = if db_path.is_file() {
         let conn = open_vault_db(&db_path, k_db)
             .map_err(|e| VaultOpError::Unavailable(format!("open db for backup: {e}")))?;
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
             .map_err(|e| VaultOpError::Unavailable(format!("wal checkpoint: {e}")))?;
+        let cas = CasStore::new(vault_root)
+            .map_err(|e| VaultOpError::Unavailable(format!("open CAS for backup: {e}")))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT sha256 FROM cas_blobs
+                 WHERE state = 'COMMITTED' AND ref_count > 0
+                 ORDER BY sha256 ASC",
+            )
+            .map_err(|e| VaultOpError::Unavailable(format!("query committed blobs: {e}")))?;
+        let shas: Vec<String> = stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(|e| VaultOpError::Unavailable(format!("map committed blobs: {e}")))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| VaultOpError::Unavailable(format!("collect committed blobs: {e}")))?;
+        for sha in shas {
+            if sha.len() == 64 {
+                let path = cas.blob_path_for_hex(&sha);
+                if path.is_file() {
+                    let rel = format!("sha256/{}/{}/{sha}.blob", &sha[0..2], &sha[2..4]);
+                    cas_paths.push((rel, path));
+                }
+            }
+        }
+        drop(stmt);
         drop(conn);
         true
     } else {
         false
     };
-
-    let mut cas_paths = Vec::new();
-    collect_cas_paths_for_backup(
-        &vault_root.join("cas/sha256"),
-        Path::new("sha256"),
-        &mut cas_paths,
-    )?;
     cas_paths.sort_by(|a, b| a.0.cmp(&b.0));
     let cas_items: Vec<BackupCasPath<'_>> = cas_paths
         .iter()
@@ -146,6 +162,7 @@ pub fn restore_recovery_backup(
         let cas_dir = vault_root.join("cas");
         std::fs::create_dir_all(&cas_dir)
             .map_err(|e| VaultOpError::Unavailable(format!("create cas dir: {e}")))?;
+        let mut installed_targets: HashSet<PathBuf> = HashSet::new();
         for (rel, staged_path) in &restored.staged_cas_files {
             let clean_rel = sanitize_git_relpath(rel)
                 .map_err(|e| VaultOpError::InvalidIdentifier(e.to_string()))?;
@@ -156,7 +173,9 @@ pub fn restore_recovery_backup(
             }
             std::fs::rename(staged_path, &target)
                 .map_err(|e| VaultOpError::Unavailable(format!("install cas blob: {e}")))?;
+            installed_targets.insert(target);
         }
+        remove_stale_cas_blobs(&cas_dir.join("sha256"), &installed_targets)?;
 
         let mut kv = macrodoc_vault::random_bytes_32()
             .map_err(|e| VaultOpError::Unavailable(e.to_string()))?;

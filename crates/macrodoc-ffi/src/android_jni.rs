@@ -65,8 +65,10 @@ pub mod android_exports {
     use std::ffi::{CString, c_void};
     use std::ptr;
 
-    use jni::objects::{JBooleanArray, JByteArray, JClass, JFloatArray, JObject, JString};
-    use jni::sys::{JNIEnv as RawJNIEnv, jfloat, jint, jlong, jobject};
+    use jni::objects::{
+        JBooleanArray, JByteArray, JClass, JFloatArray, JIntArray, JLongArray, JObject, JString,
+    };
+    use jni::sys::{JNIEnv as RawJNIEnv, jarray, jboolean, jfloat, jint, jlong, jobject};
     use jni::{Env, EnvUnowned, Outcome};
 
     use super::{
@@ -79,9 +81,13 @@ pub mod android_exports {
     use crate::frame_plane::{
         MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, macrodoc_engine_create,
         macrodoc_frame_plane_analyze_viewfinder, macrodoc_frame_plane_clear_batch,
-        macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
-        macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_seal_import_fd_hpke,
-        macrodoc_frame_plane_stream_decrypted_pdf_to_fd, macrodoc_frame_plane_submit_still_capture,
+        macrodoc_frame_plane_export_active_batch_pdf_to_fd, macrodoc_frame_plane_get_page_flags,
+        macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
+        macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
+        macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
+        macrodoc_frame_plane_release_page_compare, macrodoc_frame_plane_release_page_thumbnail,
+        macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
+        macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
     };
 
     #[link(name = "android")]
@@ -419,7 +425,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_streamDecryptedPdfToFd<
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_exportActiveBatchPdfToFd<
         'caller,
     >(
         mut unowned_env: EnvUnowned<'caller>,
@@ -439,7 +445,7 @@ pub mod android_exports {
                 };
                 // SAFETY: `engine_ptr` is a valid handle and `c_ulid` is a valid NUL-terminated string.
                 let rc = unsafe {
-                    macrodoc_frame_plane_stream_decrypted_pdf_to_fd(
+                    macrodoc_frame_plane_export_active_batch_pdf_to_fd(
                         engine_ptr as usize as *mut MacrodocEngineHandle,
                         c_ulid.as_ptr(),
                         dest_fd,
@@ -450,6 +456,266 @@ pub mod android_exports {
             .into_outcome()
         {
             Outcome::Ok(rc) => rc,
+            Outcome::Err(_) | Outcome::Panic(_) => -1,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_reorderPages<'caller>(
+        mut unowned_env: EnvUnowned<'caller>,
+        _class: JClass<'caller>,
+        engine_ptr: jlong,
+        batch_session_id: jlong,
+        ordered_handles: JLongArray<'caller>,
+    ) -> jint {
+        match unowned_env
+            .with_env(|env| -> jni::errors::Result<jint> {
+                if engine_ptr == 0 || ordered_handles.is_null() {
+                    return Ok(-1);
+                }
+                let count = ordered_handles.len(env)?;
+                if count == 0 {
+                    return Ok(0);
+                }
+                let mut raw = vec![0i64; count];
+                ordered_handles.get_region(env, 0, &mut raw)?;
+                let handles: Vec<u64> = raw.into_iter().map(|v| v as u64).collect();
+                // SAFETY: `engine_ptr` is a live handle and `handles` holds `handles.len()` elements.
+                let rc = unsafe {
+                    macrodoc_frame_plane_reorder_pages(
+                        engine_ptr as usize as *mut MacrodocEngineHandle,
+                        batch_session_id as u64,
+                        handles.as_ptr(),
+                        handles.len(),
+                    )
+                };
+                Ok(rc)
+            })
+            .into_outcome()
+        {
+            Outcome::Ok(rc) => rc,
+            Outcome::Err(_) | Outcome::Panic(_) => -1,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_getPageFlags<'caller>(
+        _unowned_env: EnvUnowned<'caller>,
+        _class: JClass<'caller>,
+        engine_ptr: jlong,
+        page_handle: jlong,
+    ) -> jint {
+        catch_jni_i32(|| {
+            if engine_ptr == 0 {
+                return -1;
+            }
+            let mut flags = 0u32;
+            // SAFETY: `engine_ptr` is a live handle and `flags` is a valid stack pointer.
+            let rc = unsafe {
+                macrodoc_frame_plane_get_page_flags(
+                    engine_ptr as usize as *mut MacrodocEngineHandle,
+                    page_handle as u64,
+                    &mut flags,
+                )
+            };
+            if rc == 0 { flags as jint } else { rc }
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_setPageBarcodeHint<
+        'caller,
+    >(
+        mut unowned_env: EnvUnowned<'caller>,
+        _class: JClass<'caller>,
+        engine_ptr: jlong,
+        page_handle: jlong,
+        symbology: JString<'caller>,
+        payload: JString<'caller>,
+        has_mandatory_checksum: jboolean,
+        bbox_norm_4: JFloatArray<'caller>,
+    ) -> jint {
+        match unowned_env
+            .with_env(|env| -> jni::errors::Result<jint> {
+                if engine_ptr == 0
+                    || symbology.is_null()
+                    || payload.is_null()
+                    || bbox_norm_4.is_null()
+                    || bbox_norm_4.len(env)? < 4
+                {
+                    return Ok(-2);
+                }
+                let Ok(c_sym) = CString::new(symbology.try_to_string(env)?) else {
+                    return Ok(-2);
+                };
+                let Ok(c_pay) = CString::new(payload.try_to_string(env)?) else {
+                    return Ok(-2);
+                };
+                let mut bbox = [0f32; 4];
+                bbox_norm_4.get_region(env, 0, &mut bbox)?;
+                // SAFETY: `engine_ptr` is live, strings are NUL-terminated, and `bbox` has 4 floats.
+                let rc = unsafe {
+                    macrodoc_frame_plane_set_page_barcode_hint(
+                        engine_ptr as usize as *mut MacrodocEngineHandle,
+                        page_handle as u64,
+                        c_sym.as_ptr(),
+                        c_pay.as_ptr(),
+                        has_mandatory_checksum,
+                        bbox.as_ptr(),
+                    )
+                };
+                Ok(rc)
+            })
+            .into_outcome()
+        {
+            Outcome::Ok(rc) => rc,
+            Outcome::Err(_) | Outcome::Panic(_) => -1,
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_copyPageThumbnailRgba8<
+        'caller,
+    >(
+        mut unowned_env: EnvUnowned<'caller>,
+        _class: JClass<'caller>,
+        engine_ptr: jlong,
+        page_handle: jlong,
+        out_dims_2: JIntArray<'caller>,
+    ) -> jarray {
+        match unowned_env
+            .with_env(|env| -> jni::errors::Result<jarray> {
+                if engine_ptr == 0 || out_dims_2.is_null() || out_dims_2.len(env)? < 2 {
+                    return Ok(JByteArray::null().into_raw());
+                }
+                let eng = engine_ptr as usize as *mut MacrodocEngineHandle;
+                let mut raw_ptr: *const u8 = ptr::null();
+                let mut w = 0u32;
+                let mut h = 0u32;
+                // SAFETY: `eng` and stack out pointers are valid for this call.
+                let rc = unsafe {
+                    macrodoc_frame_plane_map_page_thumbnail_rgba8(
+                        eng,
+                        page_handle as u64,
+                        &mut raw_ptr,
+                        &mut w,
+                        &mut h,
+                    )
+                };
+                if rc != 0 || raw_ptr.is_null() || w == 0 || h == 0 {
+                    return Ok(JByteArray::null().into_raw());
+                }
+                let byte_len = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+                // SAFETY: `raw_ptr` is pinned by `map_page_thumbnail_rgba8` until released below.
+                let slice = unsafe { std::slice::from_raw_parts(raw_ptr, byte_len) };
+                let jarr = env.byte_array_from_slice(slice);
+                // SAFETY: `eng` is live; release immediately after copying into the JVM array.
+                unsafe {
+                    let _ = macrodoc_frame_plane_release_page_thumbnail(eng, page_handle as u64);
+                }
+                let arr = jarr?;
+                out_dims_2.set_region(env, 0, &[w as jint, h as jint])?;
+                Ok(arr.into_raw())
+            })
+            .into_outcome()
+        {
+            Outcome::Ok(arr) => arr,
+            Outcome::Err(_) | Outcome::Panic(_) => JByteArray::null().into_raw(),
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_copyPageCompareRgba8<
+        'caller,
+    >(
+        mut unowned_env: EnvUnowned<'caller>,
+        _class: JClass<'caller>,
+        engine_ptr: jlong,
+        page_handle: jlong,
+        show_original: jboolean,
+        out_dims_2: JIntArray<'caller>,
+    ) -> jarray {
+        match unowned_env
+            .with_env(|env| -> jni::errors::Result<jarray> {
+                if engine_ptr == 0 || out_dims_2.is_null() || out_dims_2.len(env)? < 2 {
+                    return Ok(JByteArray::null().into_raw());
+                }
+                let eng = engine_ptr as usize as *mut MacrodocEngineHandle;
+                let mut raw_ptr: *const u8 = ptr::null();
+                let mut w = 0u32;
+                let mut h = 0u32;
+                // SAFETY: `eng` and stack out pointers are valid for this call.
+                let rc = unsafe {
+                    macrodoc_frame_plane_map_page_compare_rgba8(
+                        eng,
+                        page_handle as u64,
+                        show_original,
+                        &mut raw_ptr,
+                        &mut w,
+                        &mut h,
+                    )
+                };
+                if rc != 0 || raw_ptr.is_null() || w == 0 || h == 0 {
+                    return Ok(JByteArray::null().into_raw());
+                }
+                let byte_len = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+                // SAFETY: `raw_ptr` is pinned by `map_page_compare_rgba8` until released below.
+                let slice = unsafe { std::slice::from_raw_parts(raw_ptr, byte_len) };
+                let jarr = env.byte_array_from_slice(slice);
+                // SAFETY: `eng` is live; release immediately after copying into the JVM array.
+                unsafe {
+                    let _ = macrodoc_frame_plane_release_page_compare(eng, page_handle as u64);
+                }
+                let arr = jarr?;
+                out_dims_2.set_region(env, 0, &[w as jint, h as jint])?;
+                Ok(arr.into_raw())
+            })
+            .into_outcome()
+        {
+            Outcome::Ok(arr) => arr,
+            Outcome::Err(_) | Outcome::Panic(_) => JByteArray::null().into_raw(),
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_ingestImportedRgba8<
+        'caller,
+    >(
+        mut unowned_env: EnvUnowned<'caller>,
+        _class: JClass<'caller>,
+        engine_ptr: jlong,
+        batch_session_id: jlong,
+        rgba8: JByteArray<'caller>,
+        width: jint,
+        height: jint,
+    ) -> jlong {
+        match unowned_env
+            .with_env(|env| -> jni::errors::Result<jlong> {
+                if engine_ptr == 0 || rgba8.is_null() || width <= 0 || height <= 0 {
+                    return Ok(-2);
+                }
+                let pixels = env.convert_byte_array(&rgba8)?;
+                let mut page_handle = 0u64;
+                // SAFETY: `engine_ptr` is live, `pixels` holds `pixels.len()` readable bytes.
+                let rc = unsafe {
+                    macrodoc_frame_plane_ingest_imported_rgba8(
+                        engine_ptr as usize as *mut MacrodocEngineHandle,
+                        batch_session_id as u64,
+                        pixels.as_ptr(),
+                        width as u32,
+                        height as u32,
+                        &mut page_handle,
+                    )
+                };
+                Ok(if rc == 0 {
+                    page_handle as jlong
+                } else {
+                    jlong::from(rc)
+                })
+            })
+            .into_outcome()
+        {
+            Outcome::Ok(v) => v,
             Outcome::Err(_) | Outcome::Panic(_) => -1,
         }
     }
