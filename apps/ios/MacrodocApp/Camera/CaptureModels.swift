@@ -46,6 +46,27 @@ public struct CapturedPageItem: Identifiable, Sendable {
     public var reviewReason: String?
     public var detectedBarcodes: [InertBarcodeResult]
     public var thumbnail: UIImage?
+    public var isImportedImage: Bool
+
+    public init(
+        id: UInt64,
+        pageIndex: Int,
+        profile: DocumentCaptureProfile,
+        needsReview: Bool,
+        reviewReason: String?,
+        detectedBarcodes: [InertBarcodeResult],
+        thumbnail: UIImage?,
+        isImportedImage: Bool = false
+    ) {
+        self.id = id
+        self.pageIndex = pageIndex
+        self.profile = profile
+        self.needsReview = needsReview
+        self.reviewReason = reviewReason
+        self.detectedBarcodes = detectedBarcodes
+        self.thumbnail = thumbnail
+        self.isImportedImage = isImportedImage
+    }
 }
 
 public struct InertBarcodeResult: Identifiable, Sendable {
