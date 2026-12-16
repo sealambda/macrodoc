@@ -74,12 +74,9 @@ macrodoc_run_apple /usr/bin/xcodebuild \
   "LD_RUNPATH_SEARCH_PATHS=\$(inherited) @executable_path/Frameworks" \
   build
 
-echo "=== [3/3] Embed ML Runtimes & Symbol/Packaging Audit ==="
+echo "=== [3/3] Symbol & Packaging Audit ==="
 APP_FULL_DIR="$DD_FULL/Build/Products/Release-iphoneos/Macrodoc.app"
 APP_SIDELOAD_DIR="$DD_SIDELOAD/Build/Products/Release-iphoneos/Macrodoc-Sideload.app"
-mkdir -p "$APP_FULL_DIR/Frameworks" "$APP_SIDELOAD_DIR/Frameworks"
-cp -f "$REPO_ROOT/.direnv/cache/mobile-runtimes/ios/"*.dylib "$APP_FULL_DIR/Frameworks/"
-cp -f "$REPO_ROOT/.direnv/cache/mobile-runtimes/ios/"*.dylib "$APP_SIDELOAD_DIR/Frameworks/"
 
 rm -rf "$APP_FULL_DIR/core-cv" "$APP_SIDELOAD_DIR/core-cv"
 ios_bundle_flags=()
@@ -115,7 +112,8 @@ if macrodoc_run_apple /usr/bin/nm -g "$EXT_FULL" 2> /dev/null | grep -q "macrodo
 fi
 
 for bin in "$APP_FULL" "$EXT_FULL" "$APP_SIDELOAD" \
-  "$APP_FULL_DIR"/Frameworks/*.dylib "$APP_SIDELOAD_DIR"/Frameworks/*.dylib; do
+  "$APP_FULL_DIR/Frameworks/onnxruntime.framework/onnxruntime" \
+  "$APP_SIDELOAD_DIR/Frameworks/onnxruntime.framework/onnxruntime"; do
   test -f "$bin"
   if macrodoc_run_apple /usr/bin/otool -L "$bin" | grep -E "CoreSpotlight|Photos\.framework|PHPhotoLibrary|libssl|libcrypto|libsqlite3"; then
     echo "FAIL: forbidden dynamic library in $bin" >&2

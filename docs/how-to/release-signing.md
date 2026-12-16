@@ -69,7 +69,7 @@ m-hw-ios --scheme Macrodoc-Full
 m-ios-deploy archive
 ```
 
-`m-ios-deploy archive` exports an `IPA` with `Xcode` Cloud-Managed Distribution. Pass `--upload` to submit that `IPA` to `TestFlight` using `xcrun altool` and your least-privilege `App Manager` `.p8` key. Before the first store upload, wrap `libonnxruntime.dylib` in a signed `.framework` bundle inside `Frameworks/` and verify export compliance (`ITSAppUsesNonExemptEncryption`) for bundled cryptography (`rustls`, `aws-lc-rs`, `SQLCipher`, `HPKE`).
+`m-ios-deploy archive` exports an `IPA` with `Xcode` Cloud-Managed Distribution. Pass `--upload` to submit that `IPA` to `TestFlight` using `xcrun altool` and your least-privilege `App Manager` `.p8` key. Before the first store upload, verify export compliance (`ITSAppUsesNonExemptEncryption`) for bundled cryptography (`rustls`, `aws-lc-rs`, `SQLCipher`, `HPKE`).
 
 ## 3. Google Play Two-Key Signing (`PEPK` + Rotatable Upload Key)
 

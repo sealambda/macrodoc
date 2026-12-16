@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0151D2E45F14C9C5A34E83D1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5AACE4193D83B9B7E64D1947 /* PrivacyInfo.xcprivacy */; };
 		095CFD1D4A0EF9724A22FBE6 /* CaptureModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D8CD3581A47E7146B31FAF /* CaptureModels.swift */; };
+		0E55C52961E89AE1BB6FBFFE /* onnxruntime.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6B025C2ADBC629F4C678A4BF /* onnxruntime.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1A3850360B12BF6B4CDAA7DD /* HpkeIngressSealer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */; };
 		27B3FD320B86E9973785B24D /* ModelPacksSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */; };
 		27CD706E35B29C4B6CE4CEE7 /* BatchReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7CE437AD71AA97A1CD6710C /* BatchReviewSheet.swift */; };
@@ -44,6 +45,7 @@
 		D79FC70548330429B03FE0DE /* SqlcipherLinkageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */; };
 		E1AE4A84F38211521D6BC8C0 /* SqlcipherLinkageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */; };
 		E1D2FC1753E7E09C5AFE9126 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */; };
+		E8BFD850187A1992F01B8814 /* onnxruntime.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6B025C2ADBC629F4C678A4BF /* onnxruntime.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		F73D8D4139BA4CD54E8D0573 /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FCF44ABD264A56F52F06BCC /* ScannerView.swift */; };
 /* End PBXBuildFile section */
 
@@ -72,6 +74,28 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
+		028066AAB8E42214D92B0FD9 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				E8BFD850187A1992F01B8814 /* onnxruntime.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		04CC681491FB3A7B564DC97B /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				0E55C52961E89AE1BB6FBFFE /* onnxruntime.framework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		EB83CC3FA3DACCE72F723AB4 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -96,6 +120,7 @@
 		5AACE4193D83B9B7E64D1947 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPacksSection.swift; sourceTree = "<group>"; };
 		652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacrodocApp.swift; sourceTree = "<group>"; };
+		6B025C2ADBC629F4C678A4BF /* onnxruntime.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = onnxruntime.framework; path = "../../.direnv/cache/mobile-runtimes/ios/onnxruntime.framework"; sourceTree = "<group>"; };
 		7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HpkeIngressSealer.swift; sourceTree = "<group>"; };
 		7872D55631CC34E5FD5EBE81 /* SyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsView.swift; sourceTree = "<group>"; };
 		7B807998EDC11F0B96CFAC94 /* Macrodoc-Sideload.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Macrodoc-Sideload.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -126,6 +151,14 @@
 				41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */,
 			);
 			path = UI;
+			sourceTree = "<group>";
+		};
+		5695274F42C1EC679D075E59 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				6B025C2ADBC629F4C678A4BF /* onnxruntime.framework */,
+			);
+			name = Frameworks;
 			sourceTree = "<group>";
 		};
 		72876C8B69FCEEEDB356D8E2 /* swift */ = {
@@ -193,6 +226,7 @@
 				F1D8C88D03A75890BDA19236 /* MacrodocShareExt */,
 				CAB97DBB81A24F5F67557F54 /* MacrodocTests */,
 				72876C8B69FCEEEDB356D8E2 /* swift */,
+				5695274F42C1EC679D075E59 /* Frameworks */,
 				C243163CEE98AFDC0841C4FA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -230,6 +264,7 @@
 			buildPhases = (
 				B324EE563D76DA7473563EAE /* Sources */,
 				1FDFE17F785DBEBB44A315EF /* Resources */,
+				04CC681491FB3A7B564DC97B /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -285,6 +320,7 @@
 				C1E92945571A8EE2FC2F30BC /* Sources */,
 				5A865AEBCCE8B0E80308848B /* Resources */,
 				EB83CC3FA3DACCE72F723AB4 /* Embed Foundation Extensions */,
+				028066AAB8E42214D92B0FD9 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -575,6 +611,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = MacrodocApp/Macrodoc.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../.direnv/cache/mobile-runtimes/ios\"",
+				);
 				INFOPLIST_FILE = MacrodocApp/Info.plist;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -600,6 +640,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "MacrodocApp/Macrodoc-Sideload.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../.direnv/cache/mobile-runtimes/ios\"",
+				);
 				INFOPLIST_FILE = "MacrodocApp/Info-Sideload.plist";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -626,6 +670,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = MacrodocApp/Macrodoc.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../.direnv/cache/mobile-runtimes/ios\"",
+				);
 				INFOPLIST_FILE = MacrodocApp/Info.plist;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -814,6 +862,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "MacrodocApp/Macrodoc-Sideload.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"../../.direnv/cache/mobile-runtimes/ios\"",
+				);
 				INFOPLIST_FILE = "MacrodocApp/Info-Sideload.plist";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
 				LD_RUNPATH_SEARCH_PATHS = (

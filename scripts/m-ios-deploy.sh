@@ -150,7 +150,6 @@ ARCHIVE_BASE="$REPO_ROOT/.direnv/cache/xcode/Archives"
 ARCHIVE_PATH="$ARCHIVE_BASE/Macrodoc.xcarchive"
 EXPORT_DIR="$ARCHIVE_BASE/export"
 SPM_CACHE="${XCODE_SOURCE_PACKAGES_PATH:-$REPO_ROOT/.direnv/cache/xcode/SourcePackages}"
-IOS_RUNTIMES_DIR="${MACRODOC_IOS_RUNTIMES_DIR:-$REPO_ROOT/.direnv/cache/mobile-runtimes/ios}"
 APP_BUNDLE_ID="$BUNDLE_PREFIX"
 if [ "$VARIANT" = "sideload" ]; then
   APP_BUNDLE_ID="${BUNDLE_PREFIX}.sideload"
@@ -182,30 +181,6 @@ asc_auth_flags() {
     fi
     ASC_KEY_CONFIGURED=1
   fi
-}
-
-stage_ios_runtime_dylibs() {
-  local app_dir="$1"
-  local dylibs=()
-  while IFS= read -r -d '' dylib; do
-    dylibs+=("$dylib")
-  done < <(find "$IOS_RUNTIMES_DIR" -maxdepth 1 -type f -name '*.dylib' -print0 2> /dev/null | sort -z)
-
-  if [ "${#dylibs[@]}" -eq 0 ]; then
-    return 0
-  fi
-  run_cmd mkdir -p "$app_dir/Frameworks"
-  run_cmd cp -f "${dylibs[@]}" "$app_dir/Frameworks/"
-
-  # Xcode signed the app before this copy: sign the dylibs with the same identity, then reseal the app.
-  local identity="DRYRUNIDENTITY"
-  if [ "$DRY_RUN" -eq 0 ]; then
-    identity="$(run_apple_clean /usr/bin/codesign -dvv "$app_dir" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)"
-  fi
-  run_cmd run_apple_clean /usr/bin/codesign --force --sign "$identity" "${dylibs[@]/#*\//$app_dir/Frameworks/}"
-  run_cmd run_apple_clean /usr/bin/codesign --force --sign "$identity" \
-    --preserve-metadata=identifier,entitlements,flags "$app_dir"
-  run_cmd run_apple_clean /usr/bin/codesign --verify --deep --strict "$app_dir"
 }
 
 do_build() {
@@ -250,7 +225,6 @@ do_build() {
       "CODE_SIGN_STYLE=Automatic" \
       "LD_RUNPATH_SEARCH_PATHS=\$(inherited) @executable_path/Frameworks" \
       build
-    stage_ios_runtime_dylibs "$APP_FULL_PATH"
     echo "Macrodoc-Full app path: $APP_FULL_PATH (share ext ID: com.sealambda.macrodoc.share)"
   fi
 
@@ -277,7 +251,6 @@ do_build() {
       echo "FAIL: Macrodoc-Sideload must stay strictly 1-App-ID (zero .appex)" >&2
       exit 1
     fi
-    stage_ios_runtime_dylibs "$APP_SIDELOAD_PATH"
     echo "Macrodoc-Sideload app path: $APP_SIDELOAD_PATH (bundle ID: ${BUNDLE_PREFIX}.sideload)"
   fi
 }
