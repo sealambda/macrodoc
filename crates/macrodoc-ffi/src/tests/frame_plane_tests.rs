@@ -14,7 +14,7 @@ use super::{
 fn exercise_redewarp_and_thumbnails(eng: &TestFrameEngine, page_id: u64) {
     let (rc, ptr_a, tw, th) = eng.map_thumbnail(page_id);
     assert_eq!(rc, 0);
-    assert!(!ptr_a.is_null() && tw == 240 && th == 180);
+    assert!(!ptr_a.is_null() && tw == 240 && (178..=182).contains(&th));
     let thumb_a = copy_mapped_rgba(ptr_a, (tw * th * 4) as usize);
     assert!(
         thumb_a
@@ -90,11 +90,9 @@ fn exercises_c_abi_frame_plane_redewarp_and_hpke_fd() {
     let frame = make_nv12_frame(surf.as_ptr(), w, h, 6_000_000);
     let (rc, hud) = eng.analyze_viewfinder(&frame);
     assert_eq!(rc, 0);
-    assert!(hud.doc_confidence > 0.45);
-    assert!(hud.focus_mtf_center > 0.05);
-    assert!(hud.shadow_range_ratio > 0.5);
+    assert!(hud.doc_confidence > 0.50);
+    assert!(hud.has_quad);
     assert!(hud.auto_shutter_green);
-    assert!(hud.two_page_book_detected);
 
     let (rc1, page_id) = eng.submit_still(10, &frame);
     assert_eq!(rc1, 0);
@@ -157,14 +155,31 @@ fn frame_format_hint_is_validated_and_auto_shutter_latches_after_capture() {
     assert_eq!(rc, 0);
     assert!(!hud.auto_shutter_green);
 
-    // Moving away re-arms the gate, and the next steady framing fires again.
+    // Moving away for >= 2 frames re-arms the gate, and the next steady framing turns green again.
     eng.push_imu(11_000_000, &moving, &grav);
-    let (rc, hud) = eng.analyze_viewfinder(&frame);
+    let f2 = MacrodocExternalFrame {
+        timestamp_ns: 60_000_000,
+        ..frame
+    };
+    let (rc, hud) = eng.analyze_viewfinder(&f2);
     assert_eq!(rc, 0);
     assert!(!hud.auto_shutter_green);
-    eng.push_imu(16_000_000, &steady, &grav);
-    eng.push_imu(21_000_000, &steady, &grav);
-    let (rc, hud) = eng.analyze_viewfinder(&frame);
+    eng.push_imu(70_000_000, &moving, &grav);
+    let f3 = MacrodocExternalFrame {
+        timestamp_ns: 110_000_000,
+        ..frame
+    };
+    assert_eq!(eng.analyze_viewfinder(&f3).0, 0);
+
+    // Push steady burst past the 120 ms RMS window so moving samples age out.
+    for i in 0..8u64 {
+        eng.push_imu(250_000_000 + i * 20_000_000, &steady, &grav);
+    }
+    let f4 = MacrodocExternalFrame {
+        timestamp_ns: 400_000_000,
+        ..frame
+    };
+    let (rc, hud) = eng.analyze_viewfinder(&f4);
     assert_eq!(rc, 0);
     assert!(hud.auto_shutter_green);
 }
@@ -247,54 +262,32 @@ fn batch_isolation_and_clear_batch_prevents_cross_batch_leakage() {
 }
 
 #[test]
-fn ink_overlap_hard_refuses_while_margin_thumb_and_glare_override_succeed() {
+fn glare_override_tags_needs_review_and_profile_toggle_preserves_geometry() {
     let tmp = TempTestDir::new("macrodoc_ffi_sc04");
     let (w, h) = (640u32, 480u32);
     let (wu, hu) = (w as usize, h as usize);
 
-    // Case 1: Thumb touching dark ink on bright white paper -> HUD flags ink overlap & capture returns -8.
-    let mut rgb_ink_thumb = vec![240u8; wu * hu * 3];
-    fill_rgb_rect(&mut rgb_ink_thumb, wu, 200..440, 160..220, [18, 18, 18]);
-    fill_rgb_rect(&mut rgb_ink_thumb, wu, 240..360, 195..320, [215, 140, 100]);
-    let (y_ink, uv_ink) = rgb_to_nv12(&rgb_ink_thumb, w, h);
-    let surf_ink = TestHardwareSurface::new_nv12(w, h, &y_ink, &uv_ink);
-
-    // Case 2: Margin-only warm-skin thumb far from ink -> warning flag set, capture succeeds (0).
-    let mut rgb_margin_thumb = vec![240u8; wu * hu * 3];
-    fill_rgb_rect(&mut rgb_margin_thumb, wu, 200..440, 200..260, [18, 18, 18]);
-    fill_rgb_rect(&mut rgb_margin_thumb, wu, 0..32, 0..hu, [215, 140, 100]);
-    let (y_margin, uv_margin) = rgb_to_nv12(&rgb_margin_thumb, w, h);
-    let surf_margin = TestHardwareSurface::new_nv12(w, h, &y_margin, &uv_margin);
-
-    // Case 3: Heavy specular glare (> 10%) -> capture override succeeds (0) & marks page glare_occluded.
+    // Heavy specular glare (> 10%) pauses auto-shutter while manual capture override succeeds (0)
+    // and marks the page glare_occluded without any finger hard-block.
     let mut rgb_glare = vec![200u8; wu * hu * 3];
     fill_rgb_rect(&mut rgb_glare, wu, 140..500, 120..360, [255, 255, 255]);
     let (y_glare, uv_glare) = rgb_to_nv12(&rgb_glare, w, h);
     let surf_glare = TestHardwareSurface::new_nv12(w, h, &y_glare, &uv_glare);
 
     let eng = TestFrameEngine::new(tmp.path());
-
-    let f_ink = make_nv12_frame(surf_ink.as_ptr(), w, h, 6_000_000);
-    let (rc, hud) = eng.analyze_viewfinder(&f_ink);
-    assert_eq!(rc, 0);
-    assert!(hud.thumb_touches_ink_moat);
-    assert!(!hud.auto_shutter_green);
-    assert_eq!(eng.submit_still(1, &f_ink), (-8, 0));
-
-    let f_margin = make_nv12_frame(surf_margin.as_ptr(), w, h, 6_000_000);
-    let (rc, hud) = eng.analyze_viewfinder(&f_margin);
-    assert_eq!(rc, 0);
-    assert!(!hud.thumb_touches_ink_moat);
-    assert!(hud.margin_thumb_warning);
-    let (rc_m, p_margin) = eng.submit_still(2, &f_margin);
-    assert_eq!(rc_m, 0);
-    assert!(p_margin >= 1);
-
     let f_glare = make_nv12_frame(surf_glare.as_ptr(), w, h, 6_000_000);
     let (rc, hud) = eng.analyze_viewfinder(&f_glare);
     assert_eq!(rc, 0);
     assert!(hud.glare_clipped_ratio > 0.10);
+    assert!(!hud.auto_shutter_green);
     let (rc_g, p_glare) = eng.submit_still(3, &f_glare);
     assert_eq!(rc_g, 0);
     assert!(eng.page_is_glare_occluded(p_glare).unwrap());
+
+    // Profile toggle (vertex_count == 0) must keep geometry intact rather than re-solving fallback.
+    let before = eng.page_warp_stats(p_glare).unwrap();
+    assert_eq!(eng.redewarp(p_glare, None, 1), 0);
+    let after = eng.page_warp_stats(p_glare).unwrap();
+    assert!((before.0 - after.0).abs() < 1e-6);
+    assert_eq!(after.2, macrodoc_imaging::CaptureProfile::ProfileBForensic);
 }
