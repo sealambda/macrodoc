@@ -55,7 +55,7 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>MacrodocAppGroupIdentifier</key>
-	<string>group.com.sealambda.macrodoc</string>
+	<string>$(MACRODOC_APP_GROUP)</string>
 	<key>MacrodocBuildVariant</key>
 	<string>full</string>
 	<key>NSCameraUsageDescription</key>
@@ -75,6 +75,13 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

@@ -20,6 +20,39 @@ EXPECTED_APPICON_METADATA: dict[str, str] = {
 }
 
 
+def verify_privacy_manifest(manifest_path: Path) -> None:
+    """Assert `PrivacyInfo.xcprivacy` exists, parses cleanly, and declares zero tracking."""
+    if not manifest_path.is_file():
+        raise ValueError(f"missing App Store PrivacyInfo.xcprivacy at {manifest_path}")
+    with manifest_path.open("rb") as handle:
+        data = plistlib.load(handle)
+    if not isinstance(data, dict):
+        raise TypeError(f"{manifest_path} did not decode to a plist dictionary")
+    if data.get("NSPrivacyTracking") is not False:
+        raise ValueError(f"{manifest_path} must set NSPrivacyTracking=false")
+    if data.get("NSPrivacyTrackingDomains") != []:
+        raise ValueError(f"{manifest_path} must declare empty NSPrivacyTrackingDomains")
+    if data.get("NSPrivacyCollectedDataTypes") != []:
+        raise ValueError(f"{manifest_path} must declare empty NSPrivacyCollectedDataTypes")
+    api_types = data.get("NSPrivacyAccessedAPITypes")
+    if not isinstance(api_types, list) or not api_types:
+        raise ValueError(f"{manifest_path} must declare NSPrivacyAccessedAPITypes")
+
+
+def _verify_core_cv_bundle(app_dir: Path, *, bundle_core_cv: bool) -> None:
+    core_cv_dir = app_dir / "core-cv"
+    if bundle_core_cv:
+        for fname in (
+            "mobilenetv4_docseg_320.onnx",
+            "uvdoc_crease_65x45.onnx",
+            "core-cv-models.sha256",
+        ):
+            if not (core_cv_dir / fname).is_file():
+                raise ValueError(f"missing bundled {core_cv_dir / fname}")
+    elif core_cv_dir.exists():
+        raise ValueError(f"unexpected core-cv bundle in default build at {core_cv_dir}")
+
+
 def verify_ios_bundle_plist(plist_path: Path, *, bundle_core_cv: bool) -> None:
     """Validate built iOS app `Info.plist`, `Assets.car`, `AppIcon`, and optional `core-cv`."""
     if not plist_path.is_file():
@@ -47,17 +80,11 @@ def verify_ios_bundle_plist(plist_path: Path, *, bundle_core_cv: bool) -> None:
             f"{plist_path} CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName="
             f"{icon_name!r} (expected 'AppIcon')"
         )
-    core_cv_dir = app_dir / "core-cv"
-    if bundle_core_cv:
-        for fname in (
-            "mobilenetv4_docseg_320.onnx",
-            "uvdoc_crease_65x45.onnx",
-            "core-cv-models.sha256",
-        ):
-            if not (core_cv_dir / fname).is_file():
-                raise ValueError(f"missing bundled {core_cv_dir / fname}")
-    elif core_cv_dir.exists():
-        raise ValueError(f"unexpected core-cv bundle in default build at {core_cv_dir}")
+    verify_privacy_manifest(app_dir / "PrivacyInfo.xcprivacy")
+    share_ext_dir = app_dir / "PlugIns" / "MacrodocShareExt.appex"
+    if share_ext_dir.is_dir():
+        verify_privacy_manifest(share_ext_dir / "PrivacyInfo.xcprivacy")
+    _verify_core_cv_bundle(app_dir, bundle_core_cv=bundle_core_cv)
 
 
 def parse_and_verify_sips_appicon(png_path: str, sips_output: str) -> None:
@@ -99,7 +126,8 @@ def main_ios_bundles(argv: Sequence[str] | None = None) -> int:
             verify_ios_bundle_plist(plist, bundle_core_cv=args.bundle_core_cv)
             print(
                 f"Info.plist OK: {plist} (NSLocalNetworkUsageDescription + macrodoc-packs + "
-                f"Assets.car + CFBundleIcons=AppIcon, bundle_core_cv={int(args.bundle_core_cv)})"
+                f"Assets.car + CFBundleIcons=AppIcon + PrivacyInfo.xcprivacy, "
+                f"bundle_core_cv={int(args.bundle_core_cv)})"
             )
     except (OSError, TypeError, ValueError) as exc:
         raise SystemExit(f"FAIL: {exc}") from exc

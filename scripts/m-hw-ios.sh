@@ -8,12 +8,13 @@ if [ -z "${MACRODOC_COMMON_LOADED:-}" ]; then
   source "$_m_script_dir/m-common.sh"
 fi
 macrodoc_init_env
+macrodoc_load_signing_env
 cd "$REPO_ROOT"
 
 DRY_RUN=0
 DEVICE_ID="${IOS_DEVICE:-}"
 SCHEME="${IOS_SCHEME:-Macrodoc-Full}"
-TEAM_ID="${IOS_DEVELOPMENT_TEAM:-}"
+TEAM_ID="${DEVELOPMENT_TEAM:-${IOS_DEVELOPMENT_TEAM:-}}"
 BUNDLE_ID_PREFIX="${IOS_BUNDLE_ID_PREFIX:-}"
 OUT_DIR=""
 
@@ -135,6 +136,7 @@ EXTRA_XCODE_ARGS=()
 if [ -n "$TEAM_ID" ]; then
   EXTRA_XCODE_ARGS+=(
     -allowProvisioningUpdates
+    -allowProvisioningDeviceRegistration
     "CODE_SIGN_STYLE=Automatic"
     "DEVELOPMENT_TEAM=$TEAM_ID"
   )

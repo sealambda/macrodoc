@@ -18,6 +18,8 @@ settings:
     GCC_TREAT_WARNINGS_AS_ERRORS: YES
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "10000"
+    MACRODOC_APP_GROUP: group.com.sealambda.macrodoc
+    MACRODOC_KEYCHAIN_GROUP: "$(AppIdentifierPrefix)com.sealambda.macrodoc"
     ZERO_AR_DATE: "1"
     DEAD_CODE_STRIPPING: YES
     HEADER_SEARCH_PATHS:

@@ -83,6 +83,18 @@ def test_apple_audit_bundle_and_icon_helpers(tmp_path: Path) -> None:
     app_dir = tmp_path / "Macrodoc.app"
     app_dir.mkdir()
     (app_dir / "Assets.car").write_bytes(b"CAR")
+    privacy_payload = {
+        "NSPrivacyTracking": False,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+            {
+                "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+                "NSPrivacyAccessedAPITypeReasons": ["C617.1"],
+            }
+        ],
+    }
+    (app_dir / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps(privacy_payload))
     plist_path = app_dir / "Info.plist"
     payload = {
         "NSLocalNetworkUsageDescription": "Discover local model pack mirror",
@@ -92,6 +104,11 @@ def test_apple_audit_bundle_and_icon_helpers(tmp_path: Path) -> None:
     plist_path.write_bytes(plistlib.dumps(payload))
 
     verify_ios_bundle_plist(plist_path, bundle_core_cv=False)
+
+    (app_dir / "PrivacyInfo.xcprivacy").unlink()
+    with pytest.raises(ValueError, match=r"PrivacyInfo\.xcprivacy"):
+        verify_ios_bundle_plist(plist_path, bundle_core_cv=False)
+    (app_dir / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps(privacy_payload))
 
     with pytest.raises(ValueError, match="missing bundled"):
         verify_ios_bundle_plist(plist_path, bundle_core_cv=True)

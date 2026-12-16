@@ -57,6 +57,63 @@ macrodoc_init_env() {
   fi
 }
 
+macrodoc_file_mode() {
+  local target="$1"
+  if stat -c '%a' "$target" 2> /dev/null; then
+    return 0
+  fi
+  /usr/bin/stat -f '%Lp' "$target"
+}
+
+# Loads local signing settings from gitignored `.direnv/secrets/signing.env` without `eval`/`source`.
+# Enforces 0600/0400 permissions, rejects symlinks, allows only signing keys, and preserves caller env.
+macrodoc_load_signing_env() {
+  local signing_env="${MACRODOC_SIGNING_ENV:-$REPO_ROOT/.direnv/secrets/signing.env}"
+  if [ ! -e "$signing_env" ]; then
+    return 0
+  fi
+  if [ -L "$signing_env" ] || [ ! -f "$signing_env" ]; then
+    echo "FAIL: signing env must be a regular non-symlink file: $signing_env" >&2
+    exit 1
+  fi
+  local mode
+  mode="$(macrodoc_file_mode "$signing_env")"
+  case "$mode" in
+    600 | 400) ;;
+    *)
+      echo "FAIL: $signing_env has unsafe permissions ($mode); run: chmod 600 \"$signing_env\"" >&2
+      exit 1
+      ;;
+  esac
+  local line key val sq="'\\''"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "" | \#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    case "$key" in
+      DEVELOPMENT_TEAM | IOS_DEVELOPMENT_TEAM | IOS_BUNDLE_ID | IOS_BUNDLE_PREFIX | \
+        IOS_DEVICE | ASC_API_KEY_PATH | ASC_API_KEY_ID | ASC_API_ISSUER_ID | \
+        ANDROID_APPLICATION_ID | MACRODOC_ANDROID_KEYSTORE | \
+        MACRODOC_ANDROID_KEYSTORE_PASSWORD | MACRODOC_ANDROID_KEY_ALIAS | \
+        MACRODOC_ANDROID_KEY_PASSWORD) ;;
+      *) continue ;;
+    esac
+    if [ -n "${!key:-}" ]; then
+      continue
+    fi
+    if [[ "$val" == \'*\' ]]; then
+      val="${val:1:${#val}-2}"
+      val="${val//"$sq"/\'}"
+    elif [[ "$val" == \"*\" ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+    printf -v "$key" '%s' "$val"
+    export "${key?}"
+  done < "$signing_env"
+}
+
 macrodoc_python_src() {
   if [ -d "${REPO_ROOT:-}/python/src/macrodoc_dev" ]; then
     printf '%s\n' "$REPO_ROOT/python/src"

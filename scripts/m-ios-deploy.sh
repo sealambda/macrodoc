@@ -8,38 +8,45 @@ if [ -z "${MACRODOC_COMMON_LOADED:-}" ]; then
   source "$_m_script_dir/m-common.sh"
 fi
 macrodoc_init_env
+macrodoc_load_signing_env
 cd "$REPO_ROOT"
 
 DRY_RUN=0
+UPLOAD=0
 VARIANT="both"
 DEVICE_ID="${IOS_DEVICE:-}"
 PACKS_DIR="${MACRODOC_PACKS_DIR:-$REPO_ROOT/.direnv/models/packs}"
-BUNDLE_PREFIX="${IOS_BUNDLE_PREFIX:-com.sealambda.macrodoc}"
-TEAM_ID="${DEVELOPMENT_TEAM:-}"
+BUNDLE_PREFIX="${IOS_BUNDLE_PREFIX:-${IOS_BUNDLE_ID:-com.sealambda.macrodoc}}"
+TEAM_ID="${DEVELOPMENT_TEAM:-${IOS_DEVELOPMENT_TEAM:-}}"
 CONFIGURATION="Release"
 
 usage() {
   cat << 'EOF'
-Usage: m-ios-deploy <build|install|stage-packs> [options]
+Usage: m-ios-deploy <build|install|stage-packs|archive> [options]
 
 Subcommands:
   build         Build signed Macrodoc-Full and 1-App-ID Macrodoc-Sideload (.app)
   install       Install built app(s) onto attached iPhone via xcrun devicectl
   stage-packs   Push .tar.zst, .manifest.json, and pack-verifying.pub to Documents/PackStaging/
                 (into Macrodoc-Full unless --variant sideload)
+  archive       Archive Macrodoc-Full (.xcarchive) and export/upload App Store IPA via ASC API key
 
 Options:
   --variant <full|sideload|both>   Target variant (default: both)
   --device <udid-or-name>          Target iOS device for devicectl (or IOS_DEVICE env)
   --packs-dir <dir>                Signed packs directory (default: .direnv/models/packs)
   --configuration <Release|Debug>  Xcode configuration (default: Release)
+  --upload                         Upload archive directly to App Store Connect (archive only)
   --dry-run                        Print and validate commands without running xcodebuild/devicectl
   -h, --help                       Show this help
 
-Environment:
-  DEVELOPMENT_TEAM    Apple Developer Team ID (required for live signed build)
+Environment (also loaded from chmod-600 .direnv/secrets/signing.env when present):
+  DEVELOPMENT_TEAM    Apple Developer Team ID (required for live signed build/archive)
   IOS_BUNDLE_PREFIX   Bundle ID prefix (default: com.sealambda.macrodoc)
   IOS_DEVICE          Default devicectl device identifier
+  ASC_API_KEY_PATH    Path to App Store Connect .p8 API key (optional; cloud-managed distribution)
+  ASC_API_KEY_ID      App Store Connect API Key ID
+  ASC_API_ISSUER_ID   App Store Connect Issuer UUID
 EOF
 }
 
@@ -56,7 +63,7 @@ case "$SUBCMD" in
     usage
     exit 0
     ;;
-  build | install | stage-packs)
+  build | install | stage-packs | archive)
     ;;
   *)
     echo "FAIL: unknown subcommand '$SUBCMD'" >&2
@@ -69,6 +76,10 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --dry-run)
       DRY_RUN=1
+      shift
+      ;;
+    --upload)
+      UPLOAD=1
       shift
       ;;
     --variant)
@@ -135,6 +146,9 @@ require_device() {
 DD_BASE="${XCODE_DERIVED_DATA_PATH:-$REPO_ROOT/.direnv/cache/xcode/DerivedData}"
 DD_FULL="${DD_BASE}-Full-Signed"
 DD_SIDELOAD="${DD_BASE}-Sideload-Signed"
+ARCHIVE_BASE="$REPO_ROOT/.direnv/cache/xcode/Archives"
+ARCHIVE_PATH="$ARCHIVE_BASE/Macrodoc.xcarchive"
+EXPORT_DIR="$ARCHIVE_BASE/export"
 SPM_CACHE="${XCODE_SOURCE_PACKAGES_PATH:-$REPO_ROOT/.direnv/cache/xcode/SourcePackages}"
 IOS_RUNTIMES_DIR="${MACRODOC_IOS_RUNTIMES_DIR:-$REPO_ROOT/.direnv/cache/mobile-runtimes/ios}"
 APP_BUNDLE_ID="$BUNDLE_PREFIX"
@@ -143,6 +157,32 @@ if [ "$VARIANT" = "sideload" ]; then
 fi
 APP_FULL_PATH="$DD_FULL/Build/Products/${CONFIGURATION}-iphoneos/Macrodoc.app"
 APP_SIDELOAD_PATH="$DD_SIDELOAD/Build/Products/${CONFIGURATION}-iphoneos/Macrodoc-Sideload.app"
+
+asc_auth_flags() {
+  ASC_KEY_CONFIGURED=0
+  if [ -n "${ASC_API_KEY_PATH:-}" ] || [ -n "${ASC_API_KEY_ID:-}" ] || [ -n "${ASC_API_ISSUER_ID:-}" ]; then
+    if [ -z "${ASC_API_KEY_PATH:-}" ] || [ -z "${ASC_API_KEY_ID:-}" ] || [ -z "${ASC_API_ISSUER_ID:-}" ]; then
+      echo "FAIL: ASC_API_KEY_PATH, ASC_API_KEY_ID, and ASC_API_ISSUER_ID must all be set together" >&2
+      exit 1
+    fi
+    if [ "$DRY_RUN" -eq 0 ]; then
+      if [ ! -f "$ASC_API_KEY_PATH" ] || [ -L "$ASC_API_KEY_PATH" ]; then
+        echo "FAIL: ASC_API_KEY_PATH must be a regular non-symlink .p8 file: $ASC_API_KEY_PATH" >&2
+        exit 1
+      fi
+      local p8_mode
+      p8_mode="$(macrodoc_file_mode "$ASC_API_KEY_PATH")"
+      case "$p8_mode" in
+        600 | 400) ;;
+        *)
+          echo "FAIL: $ASC_API_KEY_PATH has unsafe permissions ($p8_mode); run: chmod 600 \"$ASC_API_KEY_PATH\"" >&2
+          exit 1
+          ;;
+      esac
+    fi
+    ASC_KEY_CONFIGURED=1
+  fi
+}
 
 stage_ios_runtime_dylibs() {
   local app_dir="$1"
@@ -179,6 +219,10 @@ do_build() {
   fi
 
   mkdir -p "$DD_FULL" "$DD_SIDELOAD" "$SPM_CACHE"
+  local dest_args=()
+  if [ -n "$DEVICE_ID" ]; then
+    dest_args=(-destination "id=$DEVICE_ID" -allowProvisioningDeviceRegistration)
+  fi
 
   if [ "$VARIANT" = "full" ] || [ "$VARIANT" = "both" ]; then
     # apps/ios/project.yml sets PRODUCT_BUNDLE_IDENTIFIER per target
@@ -198,6 +242,7 @@ do_build() {
       -scheme Macrodoc-Full \
       -configuration "$CONFIGURATION" \
       -sdk iphoneos \
+      ${dest_args[@]+"${dest_args[@]}"} \
       -derivedDataPath "$DD_FULL" \
       -clonedSourcePackagesDirPath "$SPM_CACHE" \
       -allowProvisioningUpdates \
@@ -219,6 +264,7 @@ do_build() {
       -scheme Macrodoc-Sideload \
       -configuration "$CONFIGURATION" \
       -sdk iphoneos \
+      ${dest_args[@]+"${dest_args[@]}"} \
       -derivedDataPath "$DD_SIDELOAD" \
       -clonedSourcePackagesDirPath "$SPM_CACHE" \
       -allowProvisioningUpdates \
@@ -330,8 +376,86 @@ do_stage_packs() {
   echo "Staged $copied pack artifact(s) into $APP_BUNDLE_ID Documents/PackStaging/"
 }
 
+do_archive() {
+  if [ -z "$TEAM_ID" ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      TEAM_ID="DRYRUNTEAM0"
+    else
+      echo "FAIL: DEVELOPMENT_TEAM env var (or .direnv/secrets/signing.env) required for archive" >&2
+      exit 1
+    fi
+  fi
+  asc_auth_flags
+  # Keep export signing on Xcode Cloud-Managed Distribution so least-privilege `App Manager`
+  # `.p8` keys (which Apple blocks from `-exportArchive` cloud signing) still upload via `altool`.
+  local dest="export"
+  if [ "$UPLOAD" -eq 1 ] && [ "$ASC_KEY_CONFIGURED" -eq 0 ]; then
+    dest="upload"
+  fi
+  local export_plist="$ARCHIVE_BASE/ExportOptions.plist"
+  mkdir -p "$ARCHIVE_BASE" "$EXPORT_DIR" "$SPM_CACHE"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    rm -rf "$ARCHIVE_PATH" "$EXPORT_DIR"
+    mkdir -p "$EXPORT_DIR"
+    cat > "$export_plist" << PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>destination</key>
+	<string>${dest}</string>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>signingStyle</key>
+	<string>automatic</string>
+	<key>stripSwiftSymbols</key>
+	<true/>
+	<key>teamID</key>
+	<string>${TEAM_ID}</string>
+	<key>uploadSymbols</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+  else
+    echo "[dry-run] write $export_plist (method=app-store-connect, signingStyle=automatic, destination=$dest)"
+  fi
+  run_cmd run_apple_clean /usr/bin/xcodebuild \
+    -project "$REPO_ROOT/apps/ios/Macrodoc.xcodeproj" \
+    -scheme Macrodoc-Full \
+    -configuration Release \
+    -sdk iphoneos \
+    -derivedDataPath "$ARCHIVE_BASE/DerivedData" \
+    -archivePath "$ARCHIVE_PATH" \
+    -clonedSourcePackagesDirPath "$SPM_CACHE" \
+    -allowProvisioningUpdates \
+    "DEVELOPMENT_TEAM=$TEAM_ID" \
+    "CODE_SIGN_STYLE=Automatic" \
+    "LD_RUNPATH_SEARCH_PATHS=\$(inherited) @executable_path/Frameworks" \
+    archive
+  run_cmd run_apple_clean /usr/bin/xcodebuild \
+    -exportArchive \
+    -archivePath "$ARCHIVE_PATH" \
+    -exportOptionsPlist "$export_plist" \
+    -exportPath "$EXPORT_DIR" \
+    -allowProvisioningUpdates
+  if [ "$UPLOAD" -eq 1 ] && [ "$ASC_KEY_CONFIGURED" -eq 1 ]; then
+    local p8_dir
+    p8_dir="$(dirname "$ASC_API_KEY_PATH")"
+    run_cmd env "API_PRIVATE_KEYS_DIR=$p8_dir" \
+      /usr/bin/xcrun altool --upload-app \
+      -f "$EXPORT_DIR/Macrodoc.ipa" \
+      -t ios \
+      --apiKey "$ASC_API_KEY_ID" \
+      --apiIssuer "$ASC_API_ISSUER_ID"
+    dest="upload (altool API key)"
+  fi
+  echo "App Store archive complete ($dest): $ARCHIVE_PATH -> $EXPORT_DIR"
+}
+
 case "$SUBCMD" in
   build) do_build ;;
   install) do_install ;;
   stage-packs) do_stage_packs ;;
+  archive) do_archive ;;
 esac
