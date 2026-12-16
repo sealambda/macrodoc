@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cas::{ArtifactKind, CasStore};
 use crate::db::{DocumentOrigin, FieldReviewState, StorageError, reindex_document};
+use crate::query_parser::merge_query_filter;
 use crate::search::hybrid_search_rrf;
 
 pub const OCR_PENDING_TAG: &str = "macrodoc:ocr-pending";
@@ -386,8 +387,9 @@ const LIST_SELECT_COLS: &str = "
     (SELECT substr(p.ocr_plain_text, 1, 160) FROM document_pages p WHERE p.doc_id = d.doc_id ORDER BY p.page_num ASC LIMIT 1) AS snippet
 ";
 
-/// Queries the vault for either the recent gallery (`query` empty, keyset-paginated on
-/// `(doc_date DESC, doc_rowid DESC)`) or ranked FTS5 + trigram RRF search filtered by structured predicates.
+/// Queries the vault for either the recent gallery (`query` empty after Tier-0 natural-language
+/// facet/date/amount extraction, keyset-paginated on `(doc_date DESC, doc_rowid DESC)`) or ranked
+/// FTS5 + trigram RRF search filtered by merged structured predicates.
 pub fn query_documents(
     conn: &Connection,
     filter: &DocumentQueryFilter,
@@ -397,12 +399,13 @@ pub fn query_documents(
     } else {
         filter.limit.clamp(1, 100)
     };
-    let trimmed_q = filter.query.trim();
+    let effective = merge_query_filter(filter);
+    let trimmed_q = effective.query.trim();
 
     let (mut items, has_more) = if trimmed_q.is_empty() {
-        query_recent_gallery(conn, filter, limit)?
+        query_recent_gallery(conn, &effective, limit)?
     } else {
-        query_ranked_search(conn, filter, trimmed_q, limit)?
+        query_ranked_search(conn, &effective, trimmed_q, limit)?
     };
 
     let doc_ids: Vec<String> = items.iter().map(|it| it.doc_id.clone()).collect();

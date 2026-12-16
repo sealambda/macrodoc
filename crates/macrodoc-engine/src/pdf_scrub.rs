@@ -413,6 +413,41 @@ mod tests {
         hashes
     }
 
+    fn assert_scrubbed_pdf_has_no_metadata_leaks(scrubbed: &[u8]) {
+        let scrubbed_str = String::from_utf8_lossy(scrubbed);
+        for forbidden in [
+            "macrodoc.json",
+            "01JSECRET999",
+            "Private Medical Receipt",
+            "Macrodoc",
+            "CreateDate",
+            "ModifyDate",
+            "CreatorTool",
+            "Producer",
+            "/CreationDate",
+            "/ModDate",
+            "/Creator",
+            "/Producer",
+            "/Title",
+            "/AF",
+            "/EmbeddedFiles",
+        ] {
+            assert!(
+                !scrubbed_str.contains(forbidden),
+                "scrubbed PDF leaked forbidden token '{forbidden}'"
+            );
+        }
+        // Trailer must omit the document `/Info` dictionary (`/OutputIntent` carries standard
+        // `/Info (sRGB IEC61966-2.1)` required by ISO 19005-2, which is NOT a trailer `/Info` ref).
+        let trailer_tail = scrubbed_str.rsplit("trailer").next().unwrap_or("");
+        assert!(
+            !trailer_tail.contains("/Info"),
+            "scrubbed PDF trailer must omit /Info: {trailer_tail}"
+        );
+        assert!(scrubbed_str.contains("<pdfaid:part>2</pdfaid:part>"));
+        assert!(scrubbed_str.contains("<pdfaid:conformance>U</pdfaid:conformance>"));
+    }
+
     #[test]
     fn lossless_3u_to_2u_scrub_preserves_streams_pixels_strips_metadata_and_is_idempotent() {
         let (w, h) = (256u32, 256u32);
@@ -471,38 +506,7 @@ mod tests {
         );
 
         // Zero leaked metadata strings!
-        let scrubbed_str = String::from_utf8_lossy(&scrubbed);
-        for forbidden in [
-            "macrodoc.json",
-            "01JSECRET999",
-            "Private Medical Receipt",
-            "Macrodoc",
-            "CreateDate",
-            "ModifyDate",
-            "CreatorTool",
-            "Producer",
-            "/CreationDate",
-            "/ModDate",
-            "/Creator",
-            "/Producer",
-            "/Title",
-            "/AF",
-            "/EmbeddedFiles",
-        ] {
-            assert!(
-                !scrubbed_str.contains(forbidden),
-                "scrubbed PDF leaked forbidden token '{forbidden}'"
-            );
-        }
-        // Trailer must omit the document `/Info` dictionary (note `/OutputIntent` carries standard
-        // `/Info (sRGB IEC61966-2.1)` required by ISO 19005-2, which is NOT a trailer `/Info` ref).
-        let trailer_tail = scrubbed_str.rsplit("trailer").next().unwrap_or("");
-        assert!(
-            !trailer_tail.contains("/Info"),
-            "scrubbed PDF trailer must omit /Info: {trailer_tail}"
-        );
-        assert!(scrubbed_str.contains("<pdfaid:part>2</pdfaid:part>"));
-        assert!(scrubbed_str.contains("<pdfaid:conformance>U</pdfaid:conformance>"));
+        assert_scrubbed_pdf_has_no_metadata_leaks(&scrubbed);
 
         // Pixel-exact visual parity via desktop hayro render.
         #[cfg(not(any(target_os = "ios", target_os = "android")))]

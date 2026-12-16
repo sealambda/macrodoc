@@ -10,6 +10,7 @@ mod db_migrate;
 pub mod hpke_ingress;
 pub mod keystore_bridge;
 pub mod mdocstr2;
+pub mod query_parser;
 pub mod recovery_backup;
 pub mod search;
 pub mod spool;
@@ -41,6 +42,7 @@ pub use mdocstr2::{
     MdocStreamCipher, MdocStreamHeader, MdocStreamRandomReader, MdocStreamReader, MdocStreamWriter,
     StreamAlgorithm, StreamError,
 };
+pub use query_parser::{ParsedQuery, merge_query_filter, parse_natural_query, utc_today_iso};
 pub use recovery_backup::{
     BackupCasItem, BackupCasPath, BackupManifest, RecoveryError, RecoveryKey, RestoredVaultBackup,
     RestoredVaultBackupFiles, export_encrypted_backup, export_encrypted_backup_from_paths,
