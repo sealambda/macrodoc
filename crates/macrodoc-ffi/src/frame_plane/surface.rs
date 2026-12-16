@@ -8,9 +8,9 @@ use std::ptr;
 
 use macrodoc_imaging::tile_pipeline::yuv_bt601_to_srgb_u8;
 
+use super::{FRAME_FLAG_USE_15X_ROI, MacrodocExternalFrame, MacrodocPixelFormat};
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
 use super::{HOST_TEST_PLANE_MAGIC, HostTestPlaneBuffer};
-use super::{MacrodocExternalFrame, MacrodocPixelFormat};
 
 #[derive(Clone, Copy)]
 pub(crate) enum LockedPixelLayout {
@@ -570,20 +570,16 @@ impl LockedHardwareFrame {
         &self,
         frame: &MacrodocExternalFrame,
     ) -> Result<(u32, u32, u32, u32), i32> {
-        let crop_x = frame.crop_x.min(self.width.saturating_sub(1));
-        let crop_y = frame.crop_y.min(self.height.saturating_sub(1));
-        let req_w = if frame.crop_w > 0 {
-            frame.crop_w
+        let (crop_x, crop_y, crop_w, crop_h) = if frame.crop_w == 0 || frame.crop_h == 0 {
+            let use_15x = (frame.flags & FRAME_FLAG_USE_15X_ROI) != 0;
+            macrodoc_engine::resolve_center_roi(self.width, self.height, use_15x)
         } else {
-            self.width
+            let cx = frame.crop_x.min(self.width.saturating_sub(1));
+            let cy = frame.crop_y.min(self.height.saturating_sub(1));
+            let cw = frame.crop_w.min(self.width.saturating_sub(cx));
+            let ch = frame.crop_h.min(self.height.saturating_sub(cy));
+            (cx, cy, cw, ch)
         };
-        let req_h = if frame.crop_h > 0 {
-            frame.crop_h
-        } else {
-            self.height
-        };
-        let crop_w = req_w.min(self.width.saturating_sub(crop_x));
-        let crop_h = req_h.min(self.height.saturating_sub(crop_y));
         if crop_w < 8 || crop_h < 8 {
             return Err(-2);
         }
@@ -658,8 +654,38 @@ impl LockedHardwareFrame {
 
     #[expect(
         unsafe_code,
-        reason = "Samples clamped ROI coordinates from the active locked hardware surface"
+        reason = "Area-averages clamped ROI pixels from the active locked hardware surface"
     )]
+    fn sample_cell_avg_rgb8(
+        &self,
+        x0: u32,
+        y0: u32,
+        span_x: u32,
+        span_y: u32,
+        taps_x: u32,
+        taps_y: u32,
+    ) -> [u8; 3] {
+        let tap_count = taps_x * taps_y;
+        let half = tap_count / 2;
+        let (mut r_sum, mut g_sum, mut b_sum) = (0u32, 0u32, 0u32);
+        for ty in 0..taps_y {
+            let sy = y0 + ((ty * span_y + span_y / 2) / taps_y).min(span_y - 1);
+            for tx in 0..taps_x {
+                let sx = x0 + ((tx * span_x + span_x / 2) / taps_x).min(span_x - 1);
+                // SAFETY: `self` holds the active hardware lock and `sample_rgb8` clamps `(sx, sy)`.
+                let rgb = unsafe { self.sample_rgb8(sx, sy) };
+                r_sum += rgb[0] as u32;
+                g_sum += rgb[1] as u32;
+                b_sum += rgb[2] as u32;
+            }
+        }
+        [
+            ((r_sum + half) / tap_count) as u8,
+            ((g_sum + half) / tap_count) as u8,
+            ((b_sum + half) / tap_count) as u8,
+        ]
+    }
+
     pub(super) fn downsample_roi_rgb8(
         &self,
         roi: (u32, u32, u32, u32),
@@ -668,12 +694,22 @@ impl LockedHardwareFrame {
     ) -> Vec<u8> {
         let (cx, cy, cw, ch) = roi;
         let mut out = vec![0u8; (dst_w * dst_h * 3) as usize];
+        if dst_w == 0 || dst_h == 0 || cw == 0 || ch == 0 {
+            return out;
+        }
+        // Sample up to a 3x3 grid inside each source cell to eliminate nearest-neighbor aliasing
+        // shimmer while staying well under 1 ms on 20 Hz viewfinder frames.
+        let taps_x = (cw / dst_w).clamp(1, 3);
+        let taps_y = (ch / dst_h).clamp(1, 3);
         for dy in 0..dst_h {
-            let sy = cy + ((dy as u64 * ch as u64) / dst_h as u64) as u32;
+            let y0 = cy + ((dy as u64 * ch as u64) / dst_h as u64) as u32;
+            let y1 = (cy + (((dy as u64 + 1) * ch as u64) / dst_h as u64) as u32).max(y0 + 1);
+            let span_y = y1 - y0;
             for dx in 0..dst_w {
-                let sx = cx + ((dx as u64 * cw as u64) / dst_w as u64) as u32;
-                // SAFETY: `self` holds the active hardware lock and `sample_rgb8` clamps `(sx, sy)`.
-                let rgb = unsafe { self.sample_rgb8(sx, sy) };
+                let x0 = cx + ((dx as u64 * cw as u64) / dst_w as u64) as u32;
+                let x1 = (cx + (((dx as u64 + 1) * cw as u64) / dst_w as u64) as u32).max(x0 + 1);
+                let span_x = x1 - x0;
+                let rgb = self.sample_cell_avg_rgb8(x0, y0, span_x, span_y, taps_x, taps_y);
                 let off = ((dy * dst_w + dx) * 3) as usize;
                 out[off..off + 3].copy_from_slice(&rgb);
             }

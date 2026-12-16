@@ -26,13 +26,13 @@ pub(crate) fn validate_ahb_frame_format(pixel_format: i32, ahb_format: u32) -> R
 pub(crate) fn pack_hud_scalars(hud: &MacrodocHudTelemetry) -> [f32; 8] {
     [
         hud.doc_confidence,
-        hud.focus_mtf_center,
-        hud.focus_mtf_corner_ratio,
+        0.0,
+        0.0,
         hud.glare_clipped_ratio,
-        hud.shadow_range_ratio,
-        hud.post_ois_omega_rad_s,
-        hud.angular_accel_rad_s2,
-        hud.tilt_deg,
+        hud.dwell_progress,
+        hud.rms_omega_rad_s,
+        hud.guidance as f32,
+        0.0,
     ]
 }
 
@@ -40,9 +40,9 @@ pub(crate) fn pack_hud_scalars(hud: &MacrodocHudTelemetry) -> [f32; 8] {
 pub(crate) fn pack_hud_flags(hud: &MacrodocHudTelemetry) -> [bool; 4] {
     [
         hud.auto_shutter_green,
-        hud.two_page_book_detected,
-        hud.thumb_touches_ink_moat,
-        hud.margin_thumb_warning,
+        hud.should_fire_shutter,
+        false,
+        hud.has_quad,
     ]
 }
 
@@ -117,7 +117,6 @@ pub mod android_exports {
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        exposure_s: jfloat,
         working_dist_mm: jfloat,
     }
 
@@ -140,6 +139,12 @@ pub mod android_exports {
         let validated_fmt = validate_ahb_frame_format(p.pixel_format, desc.format)?;
         // SAFETY: `ahb` is a live `AHardwareBuffer` retained until `AhbAcquireGuard` drops.
         unsafe { AHardwareBuffer_acquire(ahb) };
+        let rotation_deg = if desc.width > desc.height { 90 } else { 0 };
+        let af_flag = if p.working_dist_mm >= 0.0 {
+            crate::frame_plane::FRAME_FLAG_AF_SETTLED
+        } else {
+            0
+        };
         let frame = MacrodocExternalFrame {
             os_buffer_ptr: ahb.cast::<c_void>().cast_const(),
             width: desc.width,
@@ -151,8 +156,10 @@ pub mod android_exports {
             format: validated_fmt,
             timestamp_ns: p.timestamp_ns as u64,
             focal_length_px: p.focal_px,
-            exposure_time_s: p.exposure_s,
-            working_distance_mm: p.working_dist_mm,
+            rotation_deg,
+            flags: af_flag,
+            external_quad_uv: [0.0; 8],
+            external_doc_confidence: 0.0,
         };
         Ok((frame, AhbAcquireGuard(ahb)))
     }
@@ -217,6 +224,25 @@ pub mod android_exports {
         });
     }
 
+    fn bilinear_mesh_from_quad(quad: [f32; 8]) -> [f32; 16 * 12 * 2] {
+        let mut mesh = [0.0f32; 16 * 12 * 2];
+        let [tlx, tly, trx, try_, blx, bly, brx, bry] = quad;
+        for r in 0..12 {
+            let v = r as f32 / 11.0;
+            for c in 0..16 {
+                let u = c as f32 / 15.0;
+                let i = (r * 16 + c) * 2;
+                let tx = tlx * (1.0 - u) + trx * u;
+                let ty = tly * (1.0 - u) + try_ * u;
+                let bx = blx * (1.0 - u) + brx * u;
+                let by = bly * (1.0 - u) + bry * u;
+                mesh[i] = tx * (1.0 - v) + bx * v;
+                mesh[i + 1] = ty * (1.0 - v) + by * v;
+            }
+        }
+        mesh
+    }
+
     fn write_hud_outputs<'caller>(
         env: &mut Env<'caller>,
         hud: &MacrodocHudTelemetry,
@@ -237,8 +263,18 @@ pub mod android_exports {
                 out_hud_flags.set_region(env, 0, &flags[..3])?;
             }
         }
-        if !out_mesh_uv.is_null() && out_mesh_uv.len(env)? >= hud.mesh_vertices_uv.len() {
-            out_mesh_uv.set_region(env, 0, &hud.mesh_vertices_uv)?;
+        if !out_mesh_uv.is_null() {
+            let mesh_len = out_mesh_uv.len(env)?;
+            if mesh_len >= 16 * 12 * 2 {
+                let mesh = if hud.has_quad {
+                    bilinear_mesh_from_quad(hud.quad_display_uv)
+                } else {
+                    [0.0f32; 16 * 12 * 2]
+                };
+                out_mesh_uv.set_region(env, 0, &mesh)?;
+            } else if mesh_len >= 8 {
+                out_mesh_uv.set_region(env, 0, &hud.quad_display_uv)?;
+            }
         }
         Ok(())
     }
@@ -258,7 +294,7 @@ pub mod android_exports {
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        exposure_s: jfloat,
+        _exposure_s: jfloat,
         working_dist_mm: jfloat,
         out_hud_scalars: JFloatArray<'caller>,
         out_hud_flags: JBooleanArray<'caller>,
@@ -280,7 +316,6 @@ pub mod android_exports {
                         pixel_format,
                         timestamp_ns,
                         focal_px,
-                        exposure_s,
                         working_dist_mm,
                     },
                 ) {
@@ -328,7 +363,7 @@ pub mod android_exports {
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        exposure_s: jfloat,
+        _exposure_s: jfloat,
         working_dist_mm: jfloat,
     ) -> jlong {
         match unowned_env
@@ -347,7 +382,6 @@ pub mod android_exports {
                         pixel_format,
                         timestamp_ns,
                         focal_px,
-                        exposure_s,
                         working_dist_mm,
                     },
                 ) {
@@ -704,6 +738,7 @@ pub mod android_exports {
                         pixels.as_ptr(),
                         width as u32,
                         height as u32,
+                        ptr::null(),
                         &mut page_handle,
                     )
                 };
@@ -797,22 +832,18 @@ mod tests {
     fn hud_packing_maps_all_eight_scalars_and_four_flags() {
         let hud = MacrodocHudTelemetry {
             doc_confidence: 0.91,
-            focus_mtf_center: 0.85,
-            focus_mtf_corner_ratio: 0.77,
             glare_clipped_ratio: 0.04,
-            shadow_range_ratio: 0.12,
-            post_ois_omega_rad_s: 0.03,
-            angular_accel_rad_s2: 0.4,
-            tilt_deg: 1.5,
+            rms_omega_rad_s: 0.03,
+            dwell_progress: 0.65,
+            guidance: 0,
             auto_shutter_green: true,
-            two_page_book_detected: false,
-            thumb_touches_ink_moat: false,
-            margin_thumb_warning: true,
-            mesh_vertices_uv: [0.0; 16 * 12 * 2],
+            should_fire_shutter: false,
+            has_quad: true,
+            quad_display_uv: [0.1, 0.1, 0.9, 0.1, 0.1, 0.9, 0.9, 0.9],
         };
         let s = pack_hud_scalars(&hud);
         assert_eq!(s[0], 0.91);
-        assert_eq!(s[7], 1.5);
+        assert_eq!(s[4], 0.65);
         assert_eq!(pack_hud_flags(&hud), [true, false, false, true]);
     }
 

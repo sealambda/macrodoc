@@ -16,7 +16,7 @@ use macrodoc_vault::{
 
 use crate::memory_governor::MemoryGovernor;
 use crate::page_pipeline::{
-    BatchPipelineConfig, MlPipelineOptions, PageCaptureInput, downsample_rgb8_nearest,
+    BatchPipelineConfig, MlPipelineOptions, PageCaptureInput, downsample_rgb8_box,
     run_rgb8_pages_pipeline_with_options,
 };
 use crate::vault_ops::VaultOpError;
@@ -216,7 +216,7 @@ pub fn ingest_rgb8_image_to_vault(args: ImageIngestArgs<'_>) -> Result<String, V
     std::fs::remove_dir_all(&spool_dir).ok();
 
     let (pw, ph) = compute_preview_dims(width, height, 240);
-    let preview_rgb = downsample_rgb8_nearest(args.rgb8, width, height, pw, ph);
+    let preview_rgb = downsample_rgb8_box(args.rgb8, width, height, pw, ph);
     let preview_webp = encode_webp_preview_lossless(&preview_rgb, pw, ph)
         .map_err(|e| VaultOpError::Unavailable(format!("image import preview webp: {e}")))?;
 

@@ -165,6 +165,7 @@ impl TestFrameEngine {
                 rgba8.as_ptr(),
                 width,
                 height,
+                std::ptr::null(),
                 &mut page_id,
             )
         };
@@ -271,8 +272,11 @@ fn make_nv12_frame(ptr: *const c_void, w: u32, h: u32, ts_ns: u64) -> MacrodocEx
         format: MacrodocPixelFormat::Nv12FullRange as u32,
         timestamp_ns: ts_ns,
         focal_length_px: 3100.0,
-        exposure_time_s: 0.008,
-        working_distance_mm: 310.0,
+        rotation_deg: 0,
+        flags: crate::frame_plane::FRAME_FLAG_AF_SETTLED
+            | crate::frame_plane::FRAME_FLAG_HAS_EXTERNAL_QUAD,
+        external_quad_uv: [0.10, 0.10, 0.90, 0.10, 0.10, 0.90, 0.90, 0.90],
+        external_doc_confidence: 0.96,
     }
 }
 
