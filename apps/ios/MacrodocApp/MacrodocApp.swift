@@ -65,6 +65,7 @@ final class AppCoordinator: ObservableObject {
         ks.sweepEphemeralViewAndShareFiles()
         let cam = CameraSessionController(
             spoolRootURL: roots.vaultRoot.appendingPathComponent("staging", isDirectory: true))
+        cam.refreshOcrAvailability(modelsRoot: roots.modelsRoot.path)
         let sync = SyncScheduler(roots: roots, environment: env, keystore: ks)
 
         self.keystore = ks
@@ -190,12 +191,8 @@ final class AppCoordinator: ObservableObject {
     }
 
     private static func hydrateBundledPacksIfPresent(modelsRoot: URL) {
+        // iOS uses built-in Apple Vision for document quad segmentation; only OCR is bundled.
         let bundledPacks: [(slug: String, manifest: String, files: [String])] = [
-            (
-                "core-cv",
-                "core-cv-models.sha256",
-                ["core-cv-models.sha256", "mobilenetv4_docseg_320.onnx", "uvdoc_crease_65x45.onnx"]
-            ),
             (
                 "ppocrv5-base",
                 "ppocrv5-base-models.sha256",
@@ -203,7 +200,7 @@ final class AppCoordinator: ObservableObject {
                     "ppocrv5-base-models.sha256", "ppocrv5_mobile_det.onnx", "ppocrv5_mobile_rec.onnx",
                     "ppocrv5_keys.txt", "pp_doclayout_s.onnx",
                 ]
-            ),
+            )
         ]
         for pack in bundledPacks {
             hydrateBundledPack(
