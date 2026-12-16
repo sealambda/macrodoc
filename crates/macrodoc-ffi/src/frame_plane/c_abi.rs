@@ -592,6 +592,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_redewarp_page(
         page.thumbnail_rgba = Some(Arc::new(thumb_rgba));
         page.thumb_w = thumb_w;
         page.thumb_h = thumb_h;
+        page.compare_cache = None;
         0
     })
 }
@@ -743,7 +744,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_seal_import_fd_hpke(
     })
 }
 
-// Zero-copy POSIX FD PDF/A-2b streaming export.
+// Zero-copy POSIX FD active-batch PDF/A-3u streaming export.
 /// # Safety
 /// `engine` must be valid, `doc_ulid_cstr` NUL-terminated UTF-8, and `dest_fd` a valid writable file descriptor.
 #[expect(
@@ -751,7 +752,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_seal_import_fd_hpke(
     reason = "Exported C ABI entry point with catch_ffi_i32 panic barrier"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn macrodoc_frame_plane_stream_decrypted_pdf_to_fd(
+pub unsafe extern "C" fn macrodoc_frame_plane_export_active_batch_pdf_to_fd(
     engine: *mut MacrodocEngineHandle,
     doc_ulid_cstr: *const c_char,
     dest_fd: i32,
@@ -774,7 +775,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_stream_decrypted_pdf_to_fd(
         // SAFETY: Caller guarantees `doc_ulid_cstr` is a valid NUL-terminated C string.
         let title = unsafe { CStr::from_ptr(doc_ulid_cstr) }.to_string_lossy();
 
-        let out = match export_engine_batch(eng, title.as_ref()) {
+        let out = match export_engine_batch(eng, title.as_ref(), None, None) {
             Ok(out) => out,
             Err(PipelineError::EmptyPages | PipelineError::InvalidPixels) => return -2,
             Err(PipelineError::Governor(_)) => return -3,

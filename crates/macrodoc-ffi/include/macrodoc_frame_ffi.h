@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// Two-plane Zero-Copy Hardware Frame & POSIX FD ABI (15 exported C functions)
-// Strict separation: zero pixels, neural tensors, grids, or PDFs ever cross UniFFI RustBuffer or Kotlin ByteArray.
+// Two-plane Zero-Copy Hardware Frame, Vault Data-Plane & POSIX FD ABI
+// Strict separation: zero pixels, neural tensors, grids, or PDFs ever cross UniFFI RustBuffer.
 
 #ifndef MACRODOC_FRAME_FFI_H
 #define MACRODOC_FRAME_FFI_H
@@ -101,12 +101,50 @@ int32_t macrodoc_frame_plane_map_page_thumbnail_rgba8(MacrodocEngineHandle* engi
 int32_t macrodoc_frame_plane_release_page_thumbnail(MacrodocEngineHandle* engine,
                                                     uint64_t page_handle);
 
-// Zero-Copy POSIX FD Import / Export (HPKE Ingress & Decrypted PDF Export)
+// Pre-Save Pixel-Aligned Hold-to-Compare (Before/After sampled through the page's grid)
+int32_t macrodoc_frame_plane_map_page_compare_rgba8(MacrodocEngineHandle* engine,
+                                                    uint64_t page_handle, bool show_original,
+                                                    const uint8_t** out_rgba_ptr, uint32_t* out_w,
+                                                    uint32_t* out_h);
+
+int32_t macrodoc_frame_plane_release_page_compare(MacrodocEngineHandle* engine,
+                                                  uint64_t page_handle);
+
+// In-App Image Import (EXIF-stripped OS-decoded RGBA8 -> active capture batch for review/dewarp)
+int32_t macrodoc_frame_plane_ingest_imported_rgba8(MacrodocEngineHandle* engine,
+                                                   uint64_t batch_session_id,
+                                                   const uint8_t* rgba8_ptr, uint32_t width,
+                                                   uint32_t height, uint64_t* out_page_handle);
+
+// Zero-Copy POSIX FD Import / Active-Batch Export (HPKE Ingress & Active Batch PDF/A-3u Export)
 int32_t macrodoc_frame_plane_seal_import_fd_hpke(int32_t source_fd, const uint8_t pk_ingress_32[32],
                                                  int32_t dest_hpke_fd);
 
-int32_t macrodoc_frame_plane_stream_decrypted_pdf_to_fd(MacrodocEngineHandle* engine,
-                                                        const char* doc_ulid_cstr, int32_t dest_fd);
+int32_t macrodoc_frame_plane_export_active_batch_pdf_to_fd(MacrodocEngineHandle* engine,
+                                                           const char* doc_ulid_cstr,
+                                                           int32_t dest_fd);
+
+// Vault Data-Plane: RAM-First Zero-Copy Viewing, Lossless 3u->2u Clean Share & WebP Previews
+// `scrub_mode`: 0 = OriginalVerbatim, 1 = CleanShare2u (Macrodoc scans scrubbed; imported PDFs verbatim).
+int32_t macrodoc_vault_map_pdf_bytes(const char* vault_root_cstr, const char* doc_id_cstr,
+                                     const uint8_t** out_ptr, size_t* out_len);
+
+int32_t macrodoc_vault_release_pdf_bytes(const char* vault_root_cstr, const char* doc_id_cstr);
+
+int32_t macrodoc_vault_stream_pdf_to_fd(const char* vault_root_cstr, const char* doc_id_cstr,
+                                        int32_t dest_fd, uint32_t scrub_mode);
+
+int32_t macrodoc_vault_map_page_preview_webp(const char* vault_root_cstr, const char* doc_id_cstr,
+                                             uint32_t page_num, const uint8_t** out_ptr,
+                                             size_t* out_len);
+
+int32_t macrodoc_vault_release_page_preview(const char* vault_root_cstr, const char* doc_id_cstr,
+                                            uint32_t page_num);
+
+int32_t macrodoc_vault_store_page_preview_rgba8(const char* vault_root_cstr,
+                                                const char* doc_id_cstr, uint32_t page_num,
+                                                const uint8_t* rgba8_ptr, uint32_t width,
+                                                uint32_t height);
 
 // OS Memory/Thermal Pressure
 void macrodoc_frame_plane_notify_system_pressure(MacrodocEngineHandle* engine,

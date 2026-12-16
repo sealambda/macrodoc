@@ -13,12 +13,14 @@
 
 mod c_abi;
 mod capture;
+mod compare_import;
 mod export;
 mod geometry;
 mod surface;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+mod vault_io;
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -51,12 +53,21 @@ use geometry::{
 
 pub use c_abi::{
     macrodoc_engine_create, macrodoc_engine_destroy, macrodoc_frame_plane_analyze_viewfinder,
-    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_get_page_flags,
-    macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
-    macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
-    macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_reorder_pages,
-    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_set_page_barcode_hint,
-    macrodoc_frame_plane_stream_decrypted_pdf_to_fd, macrodoc_frame_plane_submit_still_capture,
+    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
+    macrodoc_frame_plane_get_page_flags, macrodoc_frame_plane_map_page_thumbnail_rgba8,
+    macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
+    macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_thumbnail,
+    macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
+    macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
+};
+pub use compare_import::{
+    macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
+    macrodoc_frame_plane_release_page_compare,
+};
+pub use vault_io::{
+    macrodoc_vault_map_page_preview_webp, macrodoc_vault_map_pdf_bytes,
+    macrodoc_vault_release_page_preview, macrodoc_vault_release_pdf_bytes,
+    macrodoc_vault_store_page_preview_rgba8, macrodoc_vault_stream_pdf_to_fd,
 };
 
 pub(crate) use export::{clear_engine_active_batch, export_active_batch_pipeline_output};
@@ -66,6 +77,9 @@ pub(crate) use geometry::build_arap_mesh_from_quad;
 pub(crate) use surface::android_ahb;
 #[cfg(test)]
 pub(crate) use surface::yuv_to_rgb8;
+pub(crate) use vault_io::wipe_mapped_vault_buffers;
+#[cfg(target_os = "android")]
+pub(crate) use vault_io::{read_unlocked_vault_pdf_bytes, read_unlocked_vault_preview_webp};
 
 const MACRODOC_ERR_INVALID_ARG: i32 = -2;
 const MACRODOC_ERR_INK_OVERLAP: i32 = -8;
@@ -166,6 +180,9 @@ struct ImuSample {
     tilt_deg: f32,
 }
 
+type ComparePair = (Arc<Vec<u8>>, Arc<Vec<u8>>);
+type CompareCacheEntry = (Arc<Vec<u8>>, Arc<Vec<u8>>, u32, u32);
+
 struct StoredPage {
     batch_session_id: u64,
     order_index: u64,
@@ -191,6 +208,7 @@ struct StoredPage {
     thumbnail_rgba: Option<Arc<Vec<u8>>>,
     thumb_w: u32,
     thumb_h: u32,
+    compare_cache: Option<CompareCacheEntry>,
 }
 
 pub(crate) fn resolve_ort_runtime_config() -> OrtRuntimeConfig {
@@ -232,6 +250,8 @@ pub struct MacrodocEngineHandle {
     /// Keeps mapped thumbnail buffers pinned alive across concurrent `clear_batch`/`redewarp_page`
     /// calls until the caller explicitly invokes `macrodoc_frame_plane_release_page_thumbnail`.
     mapped_thumbnails: Mutex<HashMap<u64, Arc<Vec<u8>>>>,
+    /// Keeps mapped Hold-to-Compare Before/After buffers pinned alive until `release_page_compare`.
+    mapped_compare: Mutex<HashMap<u64, ComparePair>>,
     active_batch_session_id: Mutex<Option<u64>>,
     next_page_id: Mutex<u64>,
     tile_scheduler: Mutex<OutputTilePoolScheduler>,
@@ -272,6 +292,7 @@ impl MacrodocEngineHandle {
             imu_ring: Mutex::new(Vec::with_capacity(64)),
             pages: Mutex::new(HashMap::new()),
             mapped_thumbnails: Mutex::new(HashMap::new()),
+            mapped_compare: Mutex::new(HashMap::new()),
             active_batch_session_id: Mutex::new(None),
             next_page_id: Mutex::new(1),
             tile_scheduler: Mutex::new(OutputTilePoolScheduler::new()),

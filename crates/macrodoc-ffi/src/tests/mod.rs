@@ -8,6 +8,7 @@ mod control_vault_tests;
 mod frame_plane_tests;
 mod golden_pdf_tests;
 mod model_pack_tests;
+mod vault_data_plane_tests;
 
 use std::ffi::{CString, c_char, c_void};
 use std::io::{Read, Seek, SeekFrom};
@@ -18,11 +19,12 @@ use std::sync::Arc;
 use crate::frame_plane::{
     MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, MacrodocPixelFormat,
     macrodoc_engine_create, macrodoc_engine_destroy, macrodoc_frame_plane_analyze_viewfinder,
-    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_map_page_thumbnail_rgba8,
-    macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
-    macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_thumbnail,
-    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_stream_decrypted_pdf_to_fd,
-    macrodoc_frame_plane_submit_still_capture,
+    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
+    macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
+    macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
+    macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
+    macrodoc_frame_plane_release_page_compare, macrodoc_frame_plane_release_page_thumbnail,
+    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_submit_still_capture,
 };
 
 struct TempTestDir(PathBuf);
@@ -124,6 +126,51 @@ impl TestFrameEngine {
         unsafe { macrodoc_frame_plane_release_page_thumbnail(self.0, page_id) }
     }
 
+    fn map_compare(&self, page_id: u64, show_original: bool) -> (i32, *const u8, u32, u32) {
+        let mut rgba_ptr: *const u8 = std::ptr::null();
+        let mut cw = 0u32;
+        let mut ch = 0u32;
+        // SAFETY: `self.0` and all out-pointers are valid for the duration of this call.
+        let rc = unsafe {
+            macrodoc_frame_plane_map_page_compare_rgba8(
+                self.0,
+                page_id,
+                show_original,
+                &mut rgba_ptr,
+                &mut cw,
+                &mut ch,
+            )
+        };
+        (rc, rgba_ptr, cw, ch)
+    }
+
+    fn release_compare(&self, page_id: u64) -> i32 {
+        // SAFETY: `self.0` is a live engine handle.
+        unsafe { macrodoc_frame_plane_release_page_compare(self.0, page_id) }
+    }
+
+    fn ingest_imported_rgba8(
+        &self,
+        batch: u64,
+        rgba8: &[u8],
+        width: u32,
+        height: u32,
+    ) -> (i32, u64) {
+        let mut page_id = 0u64;
+        // SAFETY: `self.0` is live, `rgba8` holds `width * height * 4` bytes, and `page_id` is valid.
+        let rc = unsafe {
+            macrodoc_frame_plane_ingest_imported_rgba8(
+                self.0,
+                batch,
+                rgba8.as_ptr(),
+                width,
+                height,
+                &mut page_id,
+            )
+        };
+        (rc, page_id)
+    }
+
     fn clear_batch(&self, batch: u64) -> i32 {
         // SAFETY: `self.0` is a live engine handle.
         unsafe { macrodoc_frame_plane_clear_batch(self.0, batch) }
@@ -132,7 +179,7 @@ impl TestFrameEngine {
     fn export_pdf_to_fd(&self, title: &str, fd: i32) -> i32 {
         let title_c = CString::new(title).unwrap();
         // SAFETY: `self.0` is live, `title_c` is NUL-terminated, and `fd` is open writable.
-        unsafe { macrodoc_frame_plane_stream_decrypted_pdf_to_fd(self.0, title_c.as_ptr(), fd) }
+        unsafe { macrodoc_frame_plane_export_active_batch_pdf_to_fd(self.0, title_c.as_ptr(), fd) }
     }
 
     fn export_pdf_bytes(&self, out_path: &Path, title: &str) -> Vec<u8> {
