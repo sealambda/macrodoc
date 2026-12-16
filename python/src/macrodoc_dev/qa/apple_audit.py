@@ -53,8 +53,29 @@ def _verify_core_cv_bundle(app_dir: Path, *, bundle_core_cv: bool) -> None:
         raise ValueError(f"unexpected core-cv bundle in default build at {core_cv_dir}")
 
 
-def verify_ios_bundle_plist(plist_path: Path, *, bundle_core_cv: bool) -> None:
-    """Validate built iOS app `Info.plist`, `Assets.car`, `AppIcon`, and optional `core-cv`."""
+def _verify_ocr_bundle(app_dir: Path, *, bundle_ocr: bool) -> None:
+    ocr_dir = app_dir / "ppocrv5-base"
+    if bundle_ocr:
+        for fname in (
+            "ppocrv5_mobile_det.onnx",
+            "ppocrv5_mobile_rec.onnx",
+            "ppocrv5_keys.txt",
+            "pp_doclayout_s.onnx",
+            "ppocrv5-base-models.sha256",
+        ):
+            if not (ocr_dir / fname).is_file():
+                raise ValueError(f"missing bundled {ocr_dir / fname}")
+    elif ocr_dir.exists():
+        raise ValueError(f"unexpected ppocrv5-base bundle when --bundle-ocr is off at {ocr_dir}")
+
+
+def verify_ios_bundle_plist(
+    plist_path: Path,
+    *,
+    bundle_core_cv: bool,
+    bundle_ocr: bool = False,
+) -> None:
+    """Validate built iOS app `Info.plist`, `Assets.car`, `AppIcon`, and bundled model packs."""
     if not plist_path.is_file():
         raise ValueError(f"missing built Info.plist at {plist_path}")
     with plist_path.open("rb") as handle:
@@ -85,6 +106,7 @@ def verify_ios_bundle_plist(plist_path: Path, *, bundle_core_cv: bool) -> None:
     if share_ext_dir.is_dir():
         verify_privacy_manifest(share_ext_dir / "PrivacyInfo.xcprivacy")
     _verify_core_cv_bundle(app_dir, bundle_core_cv=bundle_core_cv)
+    _verify_ocr_bundle(app_dir, bundle_ocr=bundle_ocr)
 
 
 def parse_and_verify_sips_appicon(png_path: str, sips_output: str) -> None:
@@ -120,14 +142,19 @@ def main_ios_bundles(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Verify built iOS Info.plist and bundle assets.")
     parser.add_argument("plists", nargs="+", type=Path)
     parser.add_argument("--bundle-core-cv", action="store_true")
+    parser.add_argument("--bundle-ocr", action="store_true")
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
         for plist in args.plists:
-            verify_ios_bundle_plist(plist, bundle_core_cv=args.bundle_core_cv)
+            verify_ios_bundle_plist(
+                plist,
+                bundle_core_cv=args.bundle_core_cv,
+                bundle_ocr=args.bundle_ocr,
+            )
             print(
                 f"Info.plist OK: {plist} (NSLocalNetworkUsageDescription + macrodoc-packs + "
                 f"Assets.car + CFBundleIcons=AppIcon + PrivacyInfo.xcprivacy, "
-                f"bundle_core_cv={int(args.bundle_core_cv)})"
+                f"bundle_core_cv={int(args.bundle_core_cv)}, bundle_ocr={int(args.bundle_ocr)})"
             )
     except (OSError, TypeError, ValueError) as exc:
         raise SystemExit(f"FAIL: {exc}") from exc

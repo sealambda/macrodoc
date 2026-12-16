@@ -16,13 +16,17 @@ fi
 cd "$REPO_ROOT"
 
 BUNDLE_CORE_CV=0
+BUNDLE_OCR=1
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --bundle-core-cv)
       BUNDLE_CORE_CV=1; shift
       ;;
+    --no-bundle-ocr)
+      BUNDLE_OCR=0; shift
+      ;;
     *)
-      echo "Usage: m-ios [--bundle-core-cv]" >&2
+      echo "Usage: m-ios [--bundle-core-cv] [--no-bundle-ocr]" >&2
       exit 2
       ;;
   esac
@@ -78,11 +82,16 @@ echo "=== [3/3] Symbol & Packaging Audit ==="
 APP_FULL_DIR="$DD_FULL/Build/Products/Release-iphoneos/Macrodoc.app"
 APP_SIDELOAD_DIR="$DD_SIDELOAD/Build/Products/Release-iphoneos/Macrodoc-Sideload.app"
 
-rm -rf "$APP_FULL_DIR/core-cv" "$APP_SIDELOAD_DIR/core-cv"
+rm -rf "$APP_FULL_DIR/core-cv" "$APP_SIDELOAD_DIR/core-cv" \
+  "$APP_FULL_DIR/ppocrv5-base" "$APP_SIDELOAD_DIR/ppocrv5-base"
 ios_bundle_flags=()
 if [ "$BUNDLE_CORE_CV" -eq 1 ]; then
   stage_core_cv_bundle "$APP_FULL_DIR/core-cv" "$APP_SIDELOAD_DIR/core-cv"
   ios_bundle_flags+=(--bundle-core-cv)
+fi
+if [ "$BUNDLE_OCR" -eq 1 ]; then
+  stage_ppocrv5_base_bundle "$APP_FULL_DIR/ppocrv5-base" "$APP_SIDELOAD_DIR/ppocrv5-base"
+  ios_bundle_flags+=(--bundle-ocr)
 fi
 
 macrodoc_nix_py qa ios-bundles "${ios_bundle_flags[@]+"${ios_bundle_flags[@]}"}" "$APP_FULL_DIR/Info.plist" "$APP_SIDELOAD_DIR/Info.plist"
