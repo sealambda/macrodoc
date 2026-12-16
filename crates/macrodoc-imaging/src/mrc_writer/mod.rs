@@ -454,7 +454,8 @@ impl StreamingPdfA3uBuilder {
         fault_flip_jbig2_byte: Option<usize>,
     ) -> Result<(), PdfBuildError> {
         if acc.profile == CaptureProfile::ProfileAMrc {
-            let is_strict_achromatic = achromatic_fraction > 0.998 && max_bg_residual <= 0.04;
+            let is_strict_achromatic =
+                !colored_text_present && achromatic_fraction > 0.985 && max_bg_residual <= 0.05;
             if is_strict_achromatic {
                 self.emit_mrc_mono_page(&mut acc, fault_flip_jbig2_byte)?;
             } else {
@@ -655,7 +656,9 @@ impl StreamingPdfA3uBuilder {
     where
         F: FnMut(u32, u32, &mut [u8], &mut [u8]) -> Result<(), PdfBuildError>,
     {
-        let is_strict_achromatic = meta.achromatic_fraction > 0.998 && meta.max_bg_residual <= 0.04;
+        let is_strict_achromatic = !meta.colored_text_present
+            && meta.achromatic_fraction > 0.985
+            && meta.max_bg_residual <= 0.05;
         let mut acc = self.begin_page_stream(
             meta.width,
             meta.height,
