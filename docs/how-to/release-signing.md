@@ -41,6 +41,16 @@ MACRODOC_ANDROID_KEY_PASSWORD='$UPLOAD_KEYSTORE_PASSWORD'
 
 Default `m-android` runs ignore these variables so unsigned release `APKs` remain bit-for-bit reproducible.
 
+### Sign from the Xcode GUI
+
+Xcode does not read `signing.env`. `apps/ios/Signing.xcconfig` includes the gitignored `.direnv/secrets/signing.xcconfig` when it exists, so set the same Team ID there without quotes:
+
+```bash
+(umask 077 && echo 'DEVELOPMENT_TEAM = <APPLE_TEAM_ID>' > .direnv/secrets/signing.xcconfig)
+```
+
+Do not select a team in **Signing & Capabilities**: Xcode writes it to `project.pbxproj`, and `gitleaks` blocks the commit. Change shared build settings in `apps/ios/project.yml` and regenerate with `xcodegen`.
+
 ## 2. Apple Developer and App Store Connect
 
 `Macrodoc` uses per-developer `Apple Development` certificates plus `Apple Cloud-Managed Distribution` (`CODE_SIGN_STYLE=Automatic`) and a least-privilege `App Manager` `.p8` key. Do not export or share `.p12` distribution private keys between developer machines.

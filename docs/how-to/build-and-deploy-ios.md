@@ -31,6 +31,8 @@ m-ios --bundle-core-cv
 
 Enable Developer Mode on the iPhone and sign in to your Apple ID in Xcode (`Settings -> Accounts`). Store local signing variables inside gitignored `.direnv/secrets/signing.env` (`chmod 600`; see [Configure Release Signing](release-signing.md)); never commit Team IDs, `.p8` keys, or device `UDIDs` (`gitleaks` blocks them).
 
+To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first, and again after Rust changes: Xcode does not rebuild `libmacrodoc_ffi.a` or the Swift bindings. GUI builds also omit `libonnxruntime.dylib`, so use `m-ios-deploy` to test `OCR` and other model-backed features.
+
 Dry-run first:
 
 ```bash
