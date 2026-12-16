@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Bug Report
+description: Report a reproducible defect in Rust core, iOS, Android, packaging, or tooling.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        **Privacy notice:** Never paste physical device UDIDs, Apple Developer Team IDs,
+        local user home paths, API tokens, or private document scans.
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Subsystem
+      options:
+        - macrodoc-imaging (geometry, CPU tiles, JBIG2, PDF/A-2b)
+        - macrodoc-ml (ORT, PP-OCRv5, rxing, grounded extraction)
+        - macrodoc-vault (MDOCSTR2, HPKE, SQLCipher, backups)
+        - macrodoc-engine (page_pipeline, governor, packs, outbox, sync)
+        - macrodoc-ffi (UniFFI, C ABI, Android JNI)
+        - apps/ios (iOS 27 SwiftUI)
+        - apps/android (Pixel Android 17 Compose)
+        - python / scripts / nix / packaging
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Platform, OS, and Commit SHA
+      placeholder: "e.g. iPhone 16 Pro Max (iOS 27.2.1) / macOS Apple Silicon / commit abc1234"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction Steps and Expected vs. Observed Behavior
+      placeholder: |
+        1. Command or UI steps
+        2. Expected result
+        3. Observed result / error output
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: m-env-doctor / Test Output (Redacted)
+      placeholder: "Paste redacted output from `m-env-doctor` or the failing command."

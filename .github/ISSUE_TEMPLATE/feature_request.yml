@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Feature or Architecture Proposal
+description: Propose a focused change aligned with Macrodoc's offline, zero-hallucination invariants.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: Describe the concrete user or engineering problem this solves.
+    validations:
+      required: true
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Alignment with AGENTS.md Invariants
+      description: Confirm whether this affects any invariant in AGENTS.md or requires an MADR 4.0 ADR update.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Smallest Proposed Change and Alternatives Considered
+      description: Outline the minimal design, trade-offs, and verification plan.
+    validations:
+      required: true

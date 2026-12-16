@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MPL-2.0
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Advisory)
+    url: https://github.com/sealambda/macrodoc/security/advisories/new
+    about: Report cryptographic, memory-safety, privacy, or supply-chain vulnerabilities privately.
+  - name: Documentation
+    url: https://github.com/sealambda/macrodoc/blob/main/docs/README.md
+    about: Browse tutorials, how-to guides, reference specs, and MADR 4.0 ADRs before filing.
