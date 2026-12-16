@@ -153,6 +153,16 @@ stage_ios_runtime_dylibs() {
   fi
   run_cmd mkdir -p "$app_dir/Frameworks"
   run_cmd cp -f "${dylibs[@]}" "$app_dir/Frameworks/"
+
+  # Xcode signed the app before this copy: sign the dylibs with the same identity, then reseal the app.
+  local identity="DRYRUNIDENTITY"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    identity="$(run_apple_clean /usr/bin/codesign -dvv "$app_dir" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)"
+  fi
+  run_cmd run_apple_clean /usr/bin/codesign --force --sign "$identity" "${dylibs[@]/#*\//$app_dir/Frameworks/}"
+  run_cmd run_apple_clean /usr/bin/codesign --force --sign "$identity" \
+    --preserve-metadata=identifier,entitlements,flags "$app_dir"
+  run_cmd run_apple_clean /usr/bin/codesign --verify --deep --strict "$app_dir"
 }
 
 do_build() {

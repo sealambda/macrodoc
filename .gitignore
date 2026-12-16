@@ -20,9 +20,7 @@ venv/
 DerivedData/
 .build/
 .swiftpm/
-*.xcworkspace/xcuserdata/
-*.xcodeproj/xcuserdata/
-*.xcodeproj/project.xcworkspace/xcuserdata/
+xcuserdata/
 apps/ios/build/
 *.ipa
 *.dSYM.zip

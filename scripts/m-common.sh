@@ -83,6 +83,7 @@ macrodoc_py() {
   PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}" "$py" -B -m macrodoc_dev "$@"
 }
 
+# Without NIX_* flags the Nix `cc` wrapper cannot find libiconv, so cargo build scripts must link with Xcode clang.
 macrodoc_run_apple() {
   env \
     -u CC -u CXX -u LD -u AR -u NM -u RANLIB -u STRIP -u SDKROOT -u DEVELOPER_DIR \
@@ -94,6 +95,7 @@ macrodoc_run_apple() {
     -u NIX_BINTOOLS_WRAPPER_TARGET_HOST_arm64_apple_darwin \
     -u NIX_BINTOOLS_WRAPPER_TARGET_BUILD_arm64_apple_darwin \
     -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
+    CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=/usr/bin/clang \
     "$@"
 }
 
