@@ -8,17 +8,25 @@ import com.sealambda.macrodoc.sync.MacrodocSyncWorker
 import com.sealambda.macrodoc.ui.ScannerUiState
 import com.sealambda.macrodoc.ui.SyncTargetDraft
 import java.io.File
-import java.time.LocalDate
+import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Currency
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.macrodoc_ffi.FfiCommitSummary
+import uniffi.macrodoc_ffi.FfiDocumentOrigin
 import uniffi.macrodoc_ffi.FfiSaveBatchSpec
 import uniffi.macrodoc_ffi.FfiSyncJobState
 import uniffi.macrodoc_ffi.FfiSyncJobSummary
 import uniffi.macrodoc_ffi.FfiSyncTargetKind
+import uniffi.macrodoc_ffi.FfiSyncTargetRef
+import uniffi.macrodoc_ffi.FfiVaultStatus
+import uniffi.macrodoc_ffi.macrodocControlCancelLegacyPlaceholderOutboxJobs
 import uniffi.macrodoc_ffi.macrodocControlCreatePaperlessTagApproved
 import uniffi.macrodoc_ffi.macrodocControlDrainHpkeIngress
 import uniffi.macrodoc_ffi.macrodocControlDrainHpkeIngressDir
@@ -27,9 +35,58 @@ import uniffi.macrodoc_ffi.macrodocControlListOutboxJobs
 import uniffi.macrodoc_ffi.macrodocControlLockVault
 import uniffi.macrodoc_ffi.macrodocControlNewBatchManifest
 import uniffi.macrodoc_ffi.macrodocControlSaveBatch
-import uniffi.macrodoc_ffi.macrodocControlSearchVault
 import uniffi.macrodoc_ffi.macrodocControlSweepOrphans
 import uniffi.macrodoc_ffi.macrodocControlVaultStatus
+
+internal data class LocaleExtractionHints(
+    val currencyCode: String?,
+    val hintDmy: Boolean?,
+)
+
+internal fun resolveConfiguredSyncTarget(draft: SyncTargetDraft): FfiSyncTargetRef? {
+    val cleanId = draft.targetId.trim()
+    if (cleanId.isEmpty()) return null
+    val hasRealEndpoint =
+        when (draft.kind) {
+            FfiSyncTargetKind.PAPERLESS_NGX -> draft.baseUrl.trim().isNotEmpty()
+            FfiSyncTargetKind.GIT_INBOX -> draft.repoUrl.trim().isNotEmpty()
+        }
+    return if (hasRealEndpoint) FfiSyncTargetRef(cleanId, draft.kind) else null
+}
+
+internal fun resolveLocaleDateCurrencyHints(locale: Locale): LocaleExtractionHints {
+    val currency =
+        runCatching { Currency.getInstance(locale).currencyCode }
+            .getOrNull()
+            ?.trim()
+            ?.uppercase(Locale.US)
+            ?.takeIf { code -> code.length == 3 && code.all { it in 'A'..'Z' } }
+    val dmy =
+        runCatching {
+                val pattern =
+                    (DateFormat.getDateInstance(DateFormat.SHORT, locale) as? SimpleDateFormat)
+                        ?.toPattern() ?: return@runCatching null
+                detectDmyFromDatePattern(pattern)
+            }
+            .getOrNull()
+    return LocaleExtractionHints(currencyCode = currency, hintDmy = dmy)
+}
+
+internal fun detectDmyFromDatePattern(pattern: String): Boolean? {
+    var inLiteral = false
+    var dayIdx = -1
+    var monthIdx = -1
+    for ((idx, ch) in pattern.withIndex()) {
+        if (ch == '\'') {
+            inLiteral = !inLiteral
+            continue
+        }
+        if (inLiteral) continue
+        if (ch == 'd' && dayIdx < 0) dayIdx = idx
+        if ((ch == 'M' || ch == 'L') && monthIdx < 0) monthIdx = idx
+    }
+    return if (dayIdx >= 0 && monthIdx >= 0) dayIdx < monthIdx else null
+}
 
 internal class VaultSessionCoordinator(
     private val activity: ComponentActivity,
@@ -38,6 +95,7 @@ internal class VaultSessionCoordinator(
     private val scope: CoroutineScope,
     private val readState: () -> ScannerUiState,
     private val updateState: ((ScannerUiState) -> ScannerUiState) -> Unit,
+    private val onGalleryRefreshNeeded: () -> Unit,
 ) {
     private companion object {
         const val TAG = "VaultSessionCoordinator"
@@ -47,8 +105,10 @@ internal class VaultSessionCoordinator(
 
     suspend fun initializeOutboxAndIngress() {
         val initRes = runCatching {
+            sweepCleanShareCache(paths.cacheDir)
             sweepOrphansBestEffort()
             strongBoxBridge.ensureAndOpenOutbox(paths.outboxRoot)
+            cancelLegacyPlaceholderJobsBestEffort()
             val fp =
                 strongBoxBridge.readCachedIngressPublicKey(paths.vaultRoot)?.let {
                     strongBoxBridge.ingressPublicKeyFingerprintHex(it)
@@ -80,6 +140,9 @@ internal class VaultSessionCoordinator(
                             isUnmeteredWifi = MacrodocSyncWorker.isUnmeteredNetworkActive(activity),
                         )
                     }
+                    if (vStatus.unlocked) {
+                        onGalleryRefreshNeeded()
+                    }
                 }
                 .onFailure { err ->
                     setStatus("Outbox/StrongBox init warning: ${err.message}", isError = true)
@@ -87,7 +150,7 @@ internal class VaultSessionCoordinator(
         }
     }
 
-    fun saveActiveBatchToVaultAndOutbox(
+    fun saveCurrentBatch(
         enginePtr: Long,
         onBatchCommitted: () -> Unit,
     ) {
@@ -97,75 +160,26 @@ internal class VaultSessionCoordinator(
         }
         val state = readState()
         if (state.batchPageCount <= 0) {
-            setStatus("Capture at least one page before saving.", isError = true)
+            setStatus("Capture or import at least one page before saving.", isError = true)
             return
         }
         if (!state.vaultUnlocked) {
-            unlockVaultFlow { saveActiveBatchToVaultAndOutbox(enginePtr, onBatchCommitted) }
+            unlockVaultFlow { saveCurrentBatch(enginePtr, onBatchCommitted) }
             return
         }
 
-        val count = state.batchPageCount.coerceAtLeast(1).toUInt()
-        val profile = state.profile
-        val title = state.batchTitle.trim().ifEmpty { "Scan ${state.batchDateIso}" }
-        val dateIso = state.batchDateIso.trim().ifEmpty { LocalDate.now().toString() }
-        val draft = state.targetDraft
+        val syncTarget = resolveConfiguredSyncTarget(state.targetDraft)
+        val localeHints = resolveLocaleDateCurrencyHints(Locale.getDefault())
         val existingUuid = currentBatchUuid
 
         scope.launch(Dispatchers.IO) {
             val result = runCatching {
-                strongBoxBridge.ensureAndOpenOutbox(paths.outboxRoot)
-                val batchUuid =
-                    existingUuid
-                        ?: macrodocControlNewBatchManifest(profile, count).sessionUlid.also {
-                            currentBatchUuid = it
-                        }
-                val spec =
-                    FfiSaveBatchSpec(
-                        batchUuid = batchUuid,
-                        title = title,
-                        docDateIso = dateIso,
-                        targetId = draft.targetId.trim().ifEmpty { "paperless-default" },
-                        targetKind = draft.kind,
-                    )
-                val summary =
-                    macrodocControlSaveBatch(
-                        engineHandle = enginePtr.toULong(),
-                        vaultRoot = paths.vaultRoot,
-                        outboxRoot = paths.outboxRoot,
-                        spec = spec,
-                    )
-                val jobs = macrodocControlListOutboxJobs(paths.outboxRoot)
-                val vStatus = macrodocControlVaultStatus(paths.vaultRoot)
-                Triple(summary, jobs, vStatus)
+                commitBatchBlocking(enginePtr, state, syncTarget, localeHints, existingUuid)
             }
-
             withContext(Dispatchers.Main) {
                 result
                     .onSuccess { (summary, jobs, vStatus) ->
-                        currentBatchUuid = null
-                        onBatchCommitted()
-                        MacrodocSyncWorker.enqueueOutboxFlush(
-                            context = activity,
-                            vaultRoot = paths.vaultRoot,
-                            outboxRoot = paths.outboxRoot,
-                            payloadBytes = summary.plaintextBytes.toLong(),
-                            userInitiated = true,
-                        )
-                        val pending = countPendingJobs(jobs)
-                        updateState {
-                            it.copy(
-                                batchPageCount = 0,
-                                needsReviewCount = 0,
-                                batchTitle = "",
-                                outboxJobs = jobs,
-                                outboxPendingCount = pending,
-                                vaultStatus = vStatus,
-                                statusMessage =
-                                    "Committed ${summary.docId} (${summary.plaintextBytes} B PDF/A-2b, stagingWiped=${summary.stagingWiped}).",
-                                isErrorStatus = false,
-                            )
-                        }
+                        applyBatchCommitSuccess(summary, jobs, vStatus, onBatchCommitted)
                     }
                     .onFailure { err ->
                         setStatus(
@@ -175,6 +189,84 @@ internal class VaultSessionCoordinator(
                     }
             }
         }
+    }
+
+    private fun commitBatchBlocking(
+        enginePtr: Long,
+        state: ScannerUiState,
+        syncTarget: FfiSyncTargetRef?,
+        localeHints: LocaleExtractionHints,
+        existingUuid: String?,
+    ): Triple<FfiCommitSummary, List<FfiSyncJobSummary>, FfiVaultStatus> {
+        if (syncTarget != null) {
+            strongBoxBridge.ensureAndOpenOutbox(paths.outboxRoot)
+        }
+        val count = state.batchPageCount.coerceAtLeast(1).toUInt()
+        val batchUuid =
+            existingUuid
+                ?: macrodocControlNewBatchManifest(state.profile, count).sessionUlid.also {
+                    currentBatchUuid = it
+                }
+        val spec =
+            FfiSaveBatchSpec(
+                batchUuid = batchUuid,
+                title = state.batchTitle.trim(),
+                docDateIso = state.batchDateIso.trim(),
+                syncTarget = syncTarget,
+                localeCurrency = localeHints.currencyCode,
+                localeHintDmy = localeHints.hintDmy,
+                origin = state.activeBatchOrigin,
+            )
+        val summary =
+            macrodocControlSaveBatch(
+                engineHandle = enginePtr.toULong(),
+                vaultRoot = paths.vaultRoot,
+                outboxRoot = if (syncTarget != null) paths.outboxRoot else null,
+                spec = spec,
+            )
+        val jobs =
+            runCatching { macrodocControlListOutboxJobs(paths.outboxRoot) }
+                .getOrDefault(emptyList())
+        val vStatus = macrodocControlVaultStatus(paths.vaultRoot)
+        return Triple(summary, jobs, vStatus)
+    }
+
+    private fun applyBatchCommitSuccess(
+        summary: FfiCommitSummary,
+        jobs: List<FfiSyncJobSummary>,
+        vStatus: FfiVaultStatus,
+        onBatchCommitted: () -> Unit,
+    ) {
+        currentBatchUuid = null
+        onBatchCommitted()
+        if (summary.jobId != null) {
+            MacrodocSyncWorker.enqueueOutboxFlush(
+                context = activity,
+                vaultRoot = paths.vaultRoot,
+                outboxRoot = paths.outboxRoot,
+                payloadBytes = summary.plaintextBytes.toLong(),
+                userInitiated = true,
+            )
+        }
+        val pending = countPendingJobs(jobs)
+        val syncNote = if (summary.jobId != null) " + queued sync" else " (local vault)"
+        updateState {
+            it.copy(
+                batchPageCount = 0,
+                activeBatchPages = emptyList(),
+                activeBatchOrigin = FfiDocumentOrigin.SCAN,
+                needsReviewCount = 0,
+                batchTitle = "",
+                batchDateIso = "",
+                outboxJobs = jobs,
+                outboxPendingCount = pending,
+                vaultStatus = vStatus,
+                statusMessage =
+                    "Saved ${summary.docId} (${summary.plaintextBytes} B PDF/A-3u$syncNote).",
+                isErrorStatus = false,
+            )
+        }
+        onGalleryRefreshNeeded()
     }
 
     fun unlockVaultFlow(onDone: (() -> Unit)? = null) {
@@ -212,6 +304,7 @@ internal class VaultSessionCoordinator(
                                 isErrorStatus = false,
                             )
                         }
+                        onGalleryRefreshNeeded()
                         onDone?.invoke()
                     }
                 }
@@ -221,6 +314,7 @@ internal class VaultSessionCoordinator(
     }
 
     fun lockVaultImmediately(reason: String) {
+        sweepCleanShareCache(paths.cacheDir)
         try {
             macrodocControlLockVault(paths.vaultRoot)
         } catch (err: Throwable) {
@@ -230,6 +324,14 @@ internal class VaultSessionCoordinator(
             state.copy(
                 vaultUnlocked = false,
                 vaultStatus = state.vaultStatus?.copy(unlocked = false),
+                galleryItems = emptyList(),
+                galleryHasMore = false,
+                galleryNextCursorDate = null,
+                galleryNextCursorRowid = null,
+                vaultTags = emptyList(),
+                selectedDocId = null,
+                selectedDocumentDetail = null,
+                detailBusy = false,
                 statusMessage =
                     if (reason.contains("user")) "Vault locked." else state.statusMessage,
             )
@@ -283,45 +385,6 @@ internal class VaultSessionCoordinator(
                     }
                     .onFailure { err ->
                         setStatus("Tag creation failed: ${err.message}", isError = true)
-                    }
-            }
-        }
-    }
-
-    fun executeVaultSearch(query: String) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            updateState { it.copy(searchHits = emptyList()) }
-            return
-        }
-        updateState { it.copy(searchBusy = true) }
-        scope.launch(Dispatchers.IO) {
-            val res = runCatching {
-                val hits = macrodocControlSearchVault(paths.vaultRoot, trimmed, 25u)
-                val vStatus = macrodocControlVaultStatus(paths.vaultRoot)
-                hits to vStatus
-            }
-            withContext(Dispatchers.Main) {
-                res.onSuccess { (hits, vStatus) ->
-                        updateState {
-                            it.copy(
-                                searchBusy = false,
-                                searchHits = hits,
-                                vaultStatus = vStatus,
-                                statusMessage =
-                                    "Found ${hits.size} vault match(es) for '$trimmed'.",
-                                isErrorStatus = false,
-                            )
-                        }
-                    }
-                    .onFailure { err ->
-                        updateState {
-                            it.copy(
-                                searchBusy = false,
-                                statusMessage = "Vault search failed: ${err.message}",
-                                isErrorStatus = true,
-                            )
-                        }
                     }
             }
         }
@@ -398,6 +461,17 @@ internal class VaultSessionCoordinator(
             macrodocControlSweepOrphans(paths.vaultRoot, paths.outboxRoot, 60u)
         } catch (err: Throwable) {
             Log.w(TAG, "Startup orphan sweep skipped: ${err.message}")
+        }
+    }
+
+    private fun cancelLegacyPlaceholderJobsBestEffort() {
+        try {
+            val cancelled = macrodocControlCancelLegacyPlaceholderOutboxJobs(paths.outboxRoot)
+            if (cancelled > 0u) {
+                Log.i(TAG, "Cancelled $cancelled legacy placeholder outbox job(s).")
+            }
+        } catch (err: Throwable) {
+            Log.w(TAG, "Legacy placeholder outbox cleanup skipped: ${err.message}")
         }
     }
 
