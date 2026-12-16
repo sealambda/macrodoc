@@ -22,7 +22,7 @@ object NativeFrameBridge {
     const val PROFILE_B_FORENSIC: Int = 1
 
     const val PAGE_FLAG_GLARE_OCCLUDED: Int = 1
-    const val PAGE_FLAG_MARGIN_THUMB_WARNING: Int = 2
+    const val PAGE_FLAG_GEOMETRY_FALLBACK: Int = 2
 
     const val SCRUB_MODE_ORIGINAL: Int = 0
     const val SCRUB_MODE_CLEAN_SHARE_2U: Int = 1

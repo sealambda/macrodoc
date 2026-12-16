@@ -37,7 +37,7 @@ data class SyncTargetDraft(
 data class BatchPageItem(
     val pageHandle: Long,
     val glareOccluded: Boolean = false,
-    val marginThumbWarning: Boolean = false,
+    val isCropped: Boolean = true,
 )
 
 data class GalleryFilterState(

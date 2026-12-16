@@ -259,11 +259,11 @@ private fun HoldToCompareCard(
                     "Page ${pageIndex + 1} · Press and hold preview to toggle Original vs Processed.",
                 style = MaterialTheme.typography.labelMedium,
             )
-            if (page.glareOccluded || page.marginThumbWarning) {
+            if (page.glareOccluded || !page.isCropped) {
                 val flagsText =
                     buildList {
                             if (page.glareOccluded) add("Glare occluded (NEEDS_REVIEW)")
-                            if (page.marginThumbWarning) add("Margin thumb detected")
+                            if (!page.isCropped) add("Not Cropped")
                         }
                         .joinToString(" · ")
                 Text(
