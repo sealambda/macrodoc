@@ -1,0 +1,879 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		095CFD1D4A0EF9724A22FBE6 /* CaptureModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D8CD3581A47E7146B31FAF /* CaptureModels.swift */; };
+		1A3850360B12BF6B4CDAA7DD /* HpkeIngressSealer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */; };
+		27B3FD320B86E9973785B24D /* ModelPacksSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */; };
+		27CD706E35B29C4B6CE4CEE7 /* BatchReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7CE437AD71AA97A1CD6710C /* BatchReviewSheet.swift */; };
+		2CE6C9C3660F03E907266859 /* SyncScheduler+Packs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 190ED3E4B6F2F8B31F998300 /* SyncScheduler+Packs.swift */; };
+		2E87072CA4303DC8786B594A /* macrodoc_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46B39745FC15FA6CBE6797F /* macrodoc_ffi.swift */; };
+		36A684EDF8BCCC0A97B1E131 /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FCF44ABD264A56F52F06BCC /* ScannerView.swift */; };
+		39BCB5C937814179E6CDC22B /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EF8B05094E1AA74353C2DC /* ShareViewController.swift */; };
+		3AA554A25A44BD397DB45670 /* CameraSessionController+Capture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30AC6A6EC00AD79EF850D3F9 /* CameraSessionController+Capture.swift */; };
+		4241BCF2DF7F45B29858627F /* IosKeystoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0815A75CCA4B32BCDD67A0DB /* IosKeystoreBridge.swift */; };
+		498E36A668A3B6B70A86D36F /* CameraSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E12EA403D4A7D68F8CF0EEB /* CameraSessionController.swift */; };
+		4E97DE4F06497C130C661574 /* IosKeystoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0815A75CCA4B32BCDD67A0DB /* IosKeystoreBridge.swift */; };
+		4FEEAF1BB64A50715CD75AC1 /* MacrodocApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */; };
+		581E504CB6A4941BC3CD935C /* VaultSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */; };
+		59E11EEF7C8D543117D2C7EC /* MacrodocApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */; };
+		889D4967738D7302F66A0F3A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */; };
+		8BB67D438277B03217D90DAA /* SyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7872D55631CC34E5FD5EBE81 /* SyncSettingsView.swift */; };
+		8BFF82610F7FBC3EE4B9E671 /* HpkeIngressSealer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */; };
+		8D869A7BAE39559F3E66C0A9 /* CaptureModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D8CD3581A47E7146B31FAF /* CaptureModels.swift */; };
+		90197C1B7C0E4A4051DE3C90 /* SyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7872D55631CC34E5FD5EBE81 /* SyncSettingsView.swift */; };
+		918861C435BE8DE070212FE3 /* BatchReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7CE437AD71AA97A1CD6710C /* BatchReviewSheet.swift */; };
+		918DC47B44CF47829C967D4F /* SyncScheduler+Packs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 190ED3E4B6F2F8B31F998300 /* SyncScheduler+Packs.swift */; };
+		9A14308166F644486B7CBD20 /* ModelPacksSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */; };
+		9E17EB7876780D161AD42079 /* MemoryMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E863A350D43E0A87F807B2F0 /* MemoryMetricsTests.swift */; };
+		AB185C03AD0C6330A20B90BC /* MacrodocShareExt.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A63C393A030CB73900E2BB06 /* MacrodocShareExt.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AC31B7404803804886158527 /* macrodoc_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46B39745FC15FA6CBE6797F /* macrodoc_ffi.swift */; };
+		BA3A89BFB1296C5B2B22ED6A /* MemoryMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E863A350D43E0A87F807B2F0 /* MemoryMetricsTests.swift */; };
+		BF8D7AEC5A13613272796F7F /* HpkeIngressSealer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */; };
+		C69D523165088575EE4CE6AF /* CameraSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E12EA403D4A7D68F8CF0EEB /* CameraSessionController.swift */; };
+		C7F0A13484CB91F344455268 /* VaultSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */; };
+		C92C2D8919E9E74AA73219AD /* CameraSessionController+Capture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30AC6A6EC00AD79EF850D3F9 /* CameraSessionController+Capture.swift */; };
+		D79FC70548330429B03FE0DE /* SqlcipherLinkageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */; };
+		E1AE4A84F38211521D6BC8C0 /* SqlcipherLinkageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */; };
+		E1D2FC1753E7E09C5AFE9126 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */; };
+		F73D8D4139BA4CD54E8D0573 /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FCF44ABD264A56F52F06BCC /* ScannerView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2357A81AD5E843E4CA718F9A /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D6C02ABE2ACC47138DCCF5DA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9A673461FE6E8F0D867D159A;
+			remoteInfo = MacrodocShareExt;
+		};
+		96E13971ACCBAFDDE21DFFDA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D6C02ABE2ACC47138DCCF5DA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0B72F72E6BEEDDB95070B3C2;
+			remoteInfo = "Macrodoc-Sideload";
+		};
+		CF9F21AA6CF6660B745E7122 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D6C02ABE2ACC47138DCCF5DA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 9E9D20AE750C023C53A0DAE2;
+			remoteInfo = "Macrodoc-Full";
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		EB83CC3FA3DACCE72F723AB4 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AB185C03AD0C6330A20B90BC /* MacrodocShareExt.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0815A75CCA4B32BCDD67A0DB /* IosKeystoreBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosKeystoreBridge.swift; sourceTree = "<group>"; };
+		190ED3E4B6F2F8B31F998300 /* SyncScheduler+Packs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SyncScheduler+Packs.swift"; sourceTree = "<group>"; };
+		1CBDE77B13B390C45CD973F9 /* MacrodocTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MacrodocTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		30AC6A6EC00AD79EF850D3F9 /* CameraSessionController+Capture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CameraSessionController+Capture.swift"; sourceTree = "<group>"; };
+		41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSearchView.swift; sourceTree = "<group>"; };
+		51112700D23530C9E371AF30 /* MacrodocSideloadTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MacrodocSideloadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		51D8CD3581A47E7146B31FAF /* CaptureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModels.swift; sourceTree = "<group>"; };
+		62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPacksSection.swift; sourceTree = "<group>"; };
+		652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacrodocApp.swift; sourceTree = "<group>"; };
+		7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HpkeIngressSealer.swift; sourceTree = "<group>"; };
+		7872D55631CC34E5FD5EBE81 /* SyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsView.swift; sourceTree = "<group>"; };
+		7B807998EDC11F0B96CFAC94 /* Macrodoc-Sideload.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Macrodoc-Sideload.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E12EA403D4A7D68F8CF0EEB /* CameraSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSessionController.swift; sourceTree = "<group>"; };
+		8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		919F74806E6A60FA53D9A7AA /* Macrodoc-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Macrodoc-Bridging-Header.h"; sourceTree = "<group>"; };
+		9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SqlcipherLinkageTests.swift; sourceTree = "<group>"; };
+		9FCF44ABD264A56F52F06BCC /* ScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerView.swift; sourceTree = "<group>"; };
+		A63C393A030CB73900E2BB06 /* MacrodocShareExt.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = MacrodocShareExt.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		E0AF0A3DF2319BB9E55832AE /* Macrodoc-Full.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Macrodoc-Full.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		E46B39745FC15FA6CBE6797F /* macrodoc_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = macrodoc_ffi.swift; sourceTree = "<group>"; };
+		E7CE437AD71AA97A1CD6710C /* BatchReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchReviewSheet.swift; sourceTree = "<group>"; };
+		E863A350D43E0A87F807B2F0 /* MemoryMetricsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMetricsTests.swift; sourceTree = "<group>"; };
+		F1EF8B05094E1AA74353C2DC /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		24FE2DFDB131B14D6AB865B4 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				E7CE437AD71AA97A1CD6710C /* BatchReviewSheet.swift */,
+				62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */,
+				9FCF44ABD264A56F52F06BCC /* ScannerView.swift */,
+				190ED3E4B6F2F8B31F998300 /* SyncScheduler+Packs.swift */,
+				7872D55631CC34E5FD5EBE81 /* SyncSettingsView.swift */,
+				41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		72876C8B69FCEEEDB356D8E2 /* swift */ = {
+			isa = PBXGroup;
+			children = (
+				E46B39745FC15FA6CBE6797F /* macrodoc_ffi.swift */,
+			);
+			name = swift;
+			path = ../../target/bindings/swift;
+			sourceTree = "<group>";
+		};
+		7E71EC73C7FF5B7D094ED9E7 /* Camera */ = {
+			isa = PBXGroup;
+			children = (
+				7E12EA403D4A7D68F8CF0EEB /* CameraSessionController.swift */,
+				30AC6A6EC00AD79EF850D3F9 /* CameraSessionController+Capture.swift */,
+				51D8CD3581A47E7146B31FAF /* CaptureModels.swift */,
+			);
+			path = Camera;
+			sourceTree = "<group>";
+		};
+		8AFEC592983745617067636E /* Security */ = {
+			isa = PBXGroup;
+			children = (
+				0815A75CCA4B32BCDD67A0DB /* IosKeystoreBridge.swift */,
+			);
+			path = Security;
+			sourceTree = "<group>";
+		};
+		C243163CEE98AFDC0841C4FA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E0AF0A3DF2319BB9E55832AE /* Macrodoc-Full.app */,
+				7B807998EDC11F0B96CFAC94 /* Macrodoc-Sideload.app */,
+				A63C393A030CB73900E2BB06 /* MacrodocShareExt.appex */,
+				51112700D23530C9E371AF30 /* MacrodocSideloadTests.xctest */,
+				1CBDE77B13B390C45CD973F9 /* MacrodocTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		CAB97DBB81A24F5F67557F54 /* MacrodocTests */ = {
+			isa = PBXGroup;
+			children = (
+				E863A350D43E0A87F807B2F0 /* MemoryMetricsTests.swift */,
+				9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */,
+			);
+			path = MacrodocTests;
+			sourceTree = "<group>";
+		};
+		E8731E23638B61720162A34C = {
+			isa = PBXGroup;
+			children = (
+				FC3067FD00DF1396A71D9166 /* MacrodocApp */,
+				F1D8C88D03A75890BDA19236 /* MacrodocShareExt */,
+				CAB97DBB81A24F5F67557F54 /* MacrodocTests */,
+				72876C8B69FCEEEDB356D8E2 /* swift */,
+				C243163CEE98AFDC0841C4FA /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		F1D8C88D03A75890BDA19236 /* MacrodocShareExt */ = {
+			isa = PBXGroup;
+			children = (
+				7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */,
+				F1EF8B05094E1AA74353C2DC /* ShareViewController.swift */,
+			);
+			path = MacrodocShareExt;
+			sourceTree = "<group>";
+		};
+		FC3067FD00DF1396A71D9166 /* MacrodocApp */ = {
+			isa = PBXGroup;
+			children = (
+				8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */,
+				919F74806E6A60FA53D9A7AA /* Macrodoc-Bridging-Header.h */,
+				652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */,
+				7E71EC73C7FF5B7D094ED9E7 /* Camera */,
+				8AFEC592983745617067636E /* Security */,
+				24FE2DFDB131B14D6AB865B4 /* UI */,
+			);
+			path = MacrodocApp;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0B72F72E6BEEDDB95070B3C2 /* Macrodoc-Sideload */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C047C18C2667B3DDDDBCD88D /* Build configuration list for PBXNativeTarget "Macrodoc-Sideload" */;
+			buildPhases = (
+				B324EE563D76DA7473563EAE /* Sources */,
+				1FDFE17F785DBEBB44A315EF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "Macrodoc-Sideload";
+			packageProductDependencies = (
+			);
+			productName = "Macrodoc-Sideload";
+			productReference = 7B807998EDC11F0B96CFAC94 /* Macrodoc-Sideload.app */;
+			productType = "com.apple.product-type.application";
+		};
+		4EF3DEB16AEDB01D73032B06 /* MacrodocSideloadTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 74D83203A04DB8D8813CB60C /* Build configuration list for PBXNativeTarget "MacrodocSideloadTests" */;
+			buildPhases = (
+				59D33C27ED869289B4A7FC96 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E2837D80E1A11D3B387D030E /* PBXTargetDependency */,
+			);
+			name = MacrodocSideloadTests;
+			packageProductDependencies = (
+			);
+			productName = MacrodocSideloadTests;
+			productReference = 51112700D23530C9E371AF30 /* MacrodocSideloadTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		9A673461FE6E8F0D867D159A /* MacrodocShareExt */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4840C71AA171A74CC8422867 /* Build configuration list for PBXNativeTarget "MacrodocShareExt" */;
+			buildPhases = (
+				44709D74B8D47E892A1A39F9 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MacrodocShareExt;
+			packageProductDependencies = (
+			);
+			productName = MacrodocShareExt;
+			productReference = A63C393A030CB73900E2BB06 /* MacrodocShareExt.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		9E9D20AE750C023C53A0DAE2 /* Macrodoc-Full */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 114F20E86BC53069666F8F9F /* Build configuration list for PBXNativeTarget "Macrodoc-Full" */;
+			buildPhases = (
+				C1E92945571A8EE2FC2F30BC /* Sources */,
+				5A865AEBCCE8B0E80308848B /* Resources */,
+				EB83CC3FA3DACCE72F723AB4 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E979B86655073A69A0D764EE /* PBXTargetDependency */,
+			);
+			name = "Macrodoc-Full";
+			packageProductDependencies = (
+			);
+			productName = "Macrodoc-Full";
+			productReference = E0AF0A3DF2319BB9E55832AE /* Macrodoc-Full.app */;
+			productType = "com.apple.product-type.application";
+		};
+		CCCDE2E2E5358DA24CA547EB /* MacrodocTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CEDDD38FFB188F6D2D890406 /* Build configuration list for PBXNativeTarget "MacrodocTests" */;
+			buildPhases = (
+				DEBD92813DF35047D37591F5 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				90CB1844BFB595D84F530DAD /* PBXTargetDependency */,
+			);
+			name = MacrodocTests;
+			packageProductDependencies = (
+			);
+			productName = MacrodocTests;
+			productReference = 1CBDE77B13B390C45CD973F9 /* MacrodocTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D6C02ABE2ACC47138DCCF5DA /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = B9C7D768CE5D79624D0DC06E /* Build configuration list for PBXProject "Macrodoc" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = E8731E23638B61720162A34C;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				9E9D20AE750C023C53A0DAE2 /* Macrodoc-Full */,
+				0B72F72E6BEEDDB95070B3C2 /* Macrodoc-Sideload */,
+				9A673461FE6E8F0D867D159A /* MacrodocShareExt */,
+				4EF3DEB16AEDB01D73032B06 /* MacrodocSideloadTests */,
+				CCCDE2E2E5358DA24CA547EB /* MacrodocTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1FDFE17F785DBEBB44A315EF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E1D2FC1753E7E09C5AFE9126 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A865AEBCCE8B0E80308848B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				889D4967738D7302F66A0F3A /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		44709D74B8D47E892A1A39F9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8BFF82610F7FBC3EE4B9E671 /* HpkeIngressSealer.swift in Sources */,
+				39BCB5C937814179E6CDC22B /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		59D33C27ED869289B4A7FC96 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BF8D7AEC5A13613272796F7F /* HpkeIngressSealer.swift in Sources */,
+				9E17EB7876780D161AD42079 /* MemoryMetricsTests.swift in Sources */,
+				D79FC70548330429B03FE0DE /* SqlcipherLinkageTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B324EE563D76DA7473563EAE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				27CD706E35B29C4B6CE4CEE7 /* BatchReviewSheet.swift in Sources */,
+				3AA554A25A44BD397DB45670 /* CameraSessionController+Capture.swift in Sources */,
+				C69D523165088575EE4CE6AF /* CameraSessionController.swift in Sources */,
+				8D869A7BAE39559F3E66C0A9 /* CaptureModels.swift in Sources */,
+				4241BCF2DF7F45B29858627F /* IosKeystoreBridge.swift in Sources */,
+				4FEEAF1BB64A50715CD75AC1 /* MacrodocApp.swift in Sources */,
+				9A14308166F644486B7CBD20 /* ModelPacksSection.swift in Sources */,
+				36A684EDF8BCCC0A97B1E131 /* ScannerView.swift in Sources */,
+				918DC47B44CF47829C967D4F /* SyncScheduler+Packs.swift in Sources */,
+				90197C1B7C0E4A4051DE3C90 /* SyncSettingsView.swift in Sources */,
+				C7F0A13484CB91F344455268 /* VaultSearchView.swift in Sources */,
+				2E87072CA4303DC8786B594A /* macrodoc_ffi.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C1E92945571A8EE2FC2F30BC /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				918861C435BE8DE070212FE3 /* BatchReviewSheet.swift in Sources */,
+				C92C2D8919E9E74AA73219AD /* CameraSessionController+Capture.swift in Sources */,
+				498E36A668A3B6B70A86D36F /* CameraSessionController.swift in Sources */,
+				095CFD1D4A0EF9724A22FBE6 /* CaptureModels.swift in Sources */,
+				4E97DE4F06497C130C661574 /* IosKeystoreBridge.swift in Sources */,
+				59E11EEF7C8D543117D2C7EC /* MacrodocApp.swift in Sources */,
+				27B3FD320B86E9973785B24D /* ModelPacksSection.swift in Sources */,
+				F73D8D4139BA4CD54E8D0573 /* ScannerView.swift in Sources */,
+				2CE6C9C3660F03E907266859 /* SyncScheduler+Packs.swift in Sources */,
+				8BB67D438277B03217D90DAA /* SyncSettingsView.swift in Sources */,
+				581E504CB6A4941BC3CD935C /* VaultSearchView.swift in Sources */,
+				AC31B7404803804886158527 /* macrodoc_ffi.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DEBD92813DF35047D37591F5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1A3850360B12BF6B4CDAA7DD /* HpkeIngressSealer.swift in Sources */,
+				BA3A89BFB1296C5B2B22ED6A /* MemoryMetricsTests.swift in Sources */,
+				E1AE4A84F38211521D6BC8C0 /* SqlcipherLinkageTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		90CB1844BFB595D84F530DAD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9E9D20AE750C023C53A0DAE2 /* Macrodoc-Full */;
+			targetProxy = CF9F21AA6CF6660B745E7122 /* PBXContainerItemProxy */;
+		};
+		E2837D80E1A11D3B387D030E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0B72F72E6BEEDDB95070B3C2 /* Macrodoc-Sideload */;
+			targetProxy = 96E13971ACCBAFDDE21DFFDA /* PBXContainerItemProxy */;
+		};
+		E979B86655073A69A0D764EE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 9A673461FE6E8F0D867D159A /* MacrodocShareExt */;
+			targetProxy = 2357A81AD5E843E4CA718F9A /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0D186DCE6304E6B72BA74A03 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 10000;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../crates/macrodoc-ffi/include",
+					"$(SRCROOT)/../../target/bindings/swift",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../target/aarch64-apple-ios/release",
+				);
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-file-prefix-map=$(SRCROOT)/../..=/build/macrodoc",
+				);
+				OTHER_SWIFT_FLAGS = (
+					"$(inherited)",
+					"-file-prefix-map",
+					"$(SRCROOT)/../..=/build/macrodoc",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				ZERO_AR_DATE = 1;
+			};
+			name = Release;
+		};
+		2059026C0DB402F4D097E4B3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = MacrodocApp/Macrodoc.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = MacrodocApp/Info.plist;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app;
+				PRODUCT_NAME = Macrodoc;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		2C08B1F0C0110AE41509FBA3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "MacrodocApp/Macrodoc-Sideload.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = "MacrodocApp/Info-Sideload.plist";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.sideload;
+				PRODUCT_MODULE_NAME = Macrodoc;
+				PRODUCT_NAME = "Macrodoc-Sideload";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		320F97CDEE5DCAC656AEA326 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = MacrodocApp/Macrodoc.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = MacrodocApp/Info.plist;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app;
+				PRODUCT_NAME = Macrodoc;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		3425AE2149776D0F4E13274D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.sideload.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload";
+			};
+			name = Release;
+		};
+		40682A0061149146D7C8C8EF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MacrodocShareExt/MacrodocShareExt.entitlements;
+				INFOPLIST_FILE = MacrodocShareExt/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.share;
+				PRODUCT_NAME = MacrodocShareExt;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		642E8193BEA25BD5E6463B5E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.sideload.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload";
+			};
+			name = Debug;
+		};
+		7D03874D046804B012FB37BD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = MacrodocShareExt/MacrodocShareExt.entitlements;
+				INFOPLIST_FILE = MacrodocShareExt/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.share;
+				PRODUCT_NAME = MacrodocShareExt;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7DAD934B5F18F4E5D4551688 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 10000;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../crates/macrodoc-ffi/include",
+					"$(SRCROOT)/../../target/bindings/swift",
+				);
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../target/aarch64-apple-ios/release",
+				);
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-file-prefix-map=$(SRCROOT)/../..=/build/macrodoc",
+				);
+				OTHER_SWIFT_FLAGS = (
+					"$(inherited)",
+					"-file-prefix-map",
+					"$(SRCROOT)/../..=/build/macrodoc",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				ZERO_AR_DATE = 1;
+			};
+			name = Debug;
+		};
+		7DE42C4D628BB3A4E96431B2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "MacrodocApp/Macrodoc-Sideload.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = "MacrodocApp/Info-Sideload.plist";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Macrodoc fetches signed AI model packs directly from your local workstation over LAN.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.sideload;
+				PRODUCT_MODULE_NAME = Macrodoc;
+				PRODUCT_NAME = "Macrodoc-Sideload";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		DD0058B982B4BBA8FA35EC9B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc";
+			};
+			name = Debug;
+		};
+		E03063AE96F26583BB7F2C59 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		114F20E86BC53069666F8F9F /* Build configuration list for PBXNativeTarget "Macrodoc-Full" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2059026C0DB402F4D097E4B3 /* Debug */,
+				320F97CDEE5DCAC656AEA326 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4840C71AA171A74CC8422867 /* Build configuration list for PBXNativeTarget "MacrodocShareExt" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7D03874D046804B012FB37BD /* Debug */,
+				40682A0061149146D7C8C8EF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		74D83203A04DB8D8813CB60C /* Build configuration list for PBXNativeTarget "MacrodocSideloadTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				642E8193BEA25BD5E6463B5E /* Debug */,
+				3425AE2149776D0F4E13274D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B9C7D768CE5D79624D0DC06E /* Build configuration list for PBXProject "Macrodoc" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7DAD934B5F18F4E5D4551688 /* Debug */,
+				0D186DCE6304E6B72BA74A03 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C047C18C2667B3DDDDBCD88D /* Build configuration list for PBXNativeTarget "Macrodoc-Sideload" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7DE42C4D628BB3A4E96431B2 /* Debug */,
+				2C08B1F0C0110AE41509FBA3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CEDDD38FFB188F6D2D890406 /* Build configuration list for PBXNativeTarget "MacrodocTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DD0058B982B4BBA8FA35EC9B /* Debug */,
+				E03063AE96F26583BB7F2C59 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D6C02ABE2ACC47138DCCF5DA /* Project object */;
+}

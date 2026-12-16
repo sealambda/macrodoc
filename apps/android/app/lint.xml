@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<lint>
+    <!-- Promote Android security and privacy lint rules to fatal -->
+    <issue id="AllowBackup" severity="fatal" />
+    <issue id="ExportedContentProvider" severity="fatal" />
+    <issue id="ExportedReceiver" severity="fatal" />
+    <issue id="ExportedService" severity="fatal" />
+    <issue id="HardcodedDebugMode" severity="fatal" />
+    <issue id="SetJavaScriptEnabled" severity="fatal" />
+    <issue id="StopShip" severity="fatal" />
+    <issue id="TrustAllX509TrustManager" severity="fatal" />
+    <issue id="WorldReadableFiles" severity="fatal" />
+    <issue id="WorldWriteableFiles" severity="fatal" />
+    <!-- AGENTS.md §9 targets Pixel Android 17 arm64-v8a only (no x86_64 ChromeOS ABI) -->
+    <issue id="ChromeOsAbiSupport" severity="ignore" />
+    <!-- Ignore Gradle dependency version checks in offline air-gapped builds -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+</lint>

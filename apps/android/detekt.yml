@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: MPL-2.0
+# Canonical Detekt 1.23.8 static analysis & structural ceiling configuration.
+# Runs standalone via Nix CLI (`detekt --config apps/android/detekt.yml`) without
+# mutating Gradle verification-metadata.xml. Formatting is owned by `ktfmt`.
+
+build:
+  maxIssues: 0
+
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  active: true
+  CyclomaticComplexMethod:
+    active: true
+    threshold: 15
+    ignoreSingleWhenExpression: true
+    ignoreSimpleWhenEntries: true
+  LongMethod:
+    active: true
+    threshold: 100
+    ignoreAnnotated:
+      - Composable
+  LongParameterList:
+    active: true
+    functionThreshold: 7
+    constructorThreshold: 8
+    ignoreDefaultParameters: true
+    ignoreDataClasses: true
+    ignoreAnnotated:
+      - Composable
+    excludes:
+      # NativeFrameBridge.kt contains only flat-primitive `external fun` JNI ABI signatures
+      # bound to crates/macrodoc-ffi/src/android_jni.rs (zero-alloc IMU/viewfinder hot path).
+      - '**/NativeFrameBridge.kt'
+  LargeClass:
+    active: true
+    threshold: 600
+  NestedBlockDepth:
+    active: true
+    threshold: 4
+  TooManyFunctions:
+    active: true
+    thresholdInFiles: 30
+    thresholdInClasses: 25
+    thresholdInInterfaces: 15
+    thresholdInObjects: 20
+    thresholdInEnums: 15
+    ignorePrivate: false
+    ignoreOverridden: true
+
+coroutines:
+  active: true
+  GlobalCoroutineUsage:
+    active: true
+  RedundantSuspendModifier:
+    active: false # requires type resolution
+
+empty-blocks:
+  active: true
+  EmptyFunctionBlock:
+    active: true
+    ignoreOverridden: true
+  EmptyCatchBlock:
+    active: true
+    allowedExceptionNameRegex: '^(_|(ignore|expected).*)'
+
+exceptions:
+  active: true
+  SwallowedException:
+    active: true
+    ignoredExceptionTypes:
+      - InterruptedException
+      - NumberFormatException
+  TooGenericExceptionCaught:
+    active: false # camera/JNI/SAF boundaries legitimately catch Exception/Throwable with recovery
+  PrintStackTrace:
+    active: true
+  NotImplementedDeclaration:
+    active: true
+
+potential-bugs:
+  active: true
+  UnsafeCallOnNullableType:
+    active: false # requires full Gradle compile classpath; enforced AST-accurately by rules/ast-grep/kotlin-no-unsafe-calls.yml
+  EqualsAlwaysReturnsTrueOrFalse:
+    active: true
+  EqualsWithHashCodeExist:
+    active: true
+  HasPlatformType:
+    active: false
+  UnconditionalJumpStatementInLoop:
+    active: true
+  UnreachableCode:
+    active: true
+
+style:
+  active: true
+  MagicNumber:
+    active: false # Compose colors, camera ratios, and byte offsets use numeric literals
+  MaxLineLength:
+    active: false # ktfmt owns line wrapping
+  ReturnCount:
+    active: false # early returns reduce nesting depth
+  WildcardImport:
+    active: true
+    excludeImports: []
+  UnusedImports:
+    active: true
+  UnusedParameter:
+    active: true
+  UnusedPrivateMember:
+    active: true
+    ignoreAnnotated:
+      - Preview
+  ForbiddenSuppress:
+    active: true
+    rules:
+      - ForbiddenImport
+      - ForbiddenSuppress
+      - SwallowedException
+      - EmptyFunctionBlock
+      - EmptyCatchBlock
+      - NotImplementedDeclaration
+      - CyclomaticComplexMethod
+      - LongMethod
+      - LargeClass
+      - NestedBlockDepth
+  ForbiddenImport:
+    active: true
+    imports:
+      - value: 'com.google.android.gms.*'
+        reason: 'AGENTS.md §5 forbids proprietary Google Play Services SDKs.'
+      - value: 'com.google.mlkit.*'
+        reason: 'AGENTS.md §5 forbids proprietary ML Kit SDKs.'
+      - value: 'com.google.firebase.*'
+        reason: 'AGENTS.md §5 forbids Firebase SDKs.'
+      - value: 'com.google.android.play.*'
+        reason: 'AGENTS.md §5 forbids Google Play proprietary libraries.'
+      - value: 'com.google.android.aicore.*'
+        reason: 'AGENTS.md §5 forbids proprietary AICore SDKs.'
+      - value: 'androidx.appsearch.*'
+        reason: 'AGENTS.md §11 forbids AppSearch indexing.'
+  ForbiddenMethodCall:
+    active: false # requires full Gradle compile classpath; `print`/`println` enforced by rules/ast-grep/kotlin-no-unsafe-calls.yml and `TODO()` by NotImplementedDeclaration

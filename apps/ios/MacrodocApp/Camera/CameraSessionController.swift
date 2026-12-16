@@ -1,0 +1,587 @@
+// SPDX-License-Identifier: MPL-2.0
+@preconcurrency import AVFoundation
+import AVKit
+import CoreHaptics
+import CoreMotion
+import CoreVideo
+import Foundation
+import SwiftUI
+import UIKit
+import os
+
+/// Production iOS 27 camera, LiDAR dToF RANSAC, single-pose ISP `NV12`, `CoreHaptics`, and C-ABI coordinator.
+@MainActor
+public final class CameraSessionController: NSObject, ObservableObject {
+    public let session = AVCaptureSession()
+    public let engineBox: EngineHandleBox
+
+    private let sessionQueue = DispatchQueue(label: "org.macrodoc.camera.session", qos: .userInitiated)
+    /// Serial queue for the blocking engine calls (capture ingest, batch export, vault commit) so they
+    /// never stall the main thread; one job at a time keeps a single full-resolution frame alive.
+    let pipelineQueue = DispatchQueue(label: "org.macrodoc.camera.pipeline", qos: .userInitiated)
+    private let videoOutputQueue = DispatchQueue(label: "org.macrodoc.camera.video", qos: .userInteractive)
+    private let controlsQueue = DispatchQueue(label: "org.macrodoc.camera.controls")
+
+    nonisolated private let videoOutput = AVCaptureVideoDataOutput()
+    private let photoOutput = AVCapturePhotoOutput()
+    var videoDevice: AVCaptureDevice?
+    private let motionManager = CMMotionManager()
+    private var hapticEngine: CHHapticEngine?
+
+    let opticalLock = OSAllocatedUnfairLock(initialState: OpticalSensorSnapshot())
+    /// Throttles viewfinder CV/telemetry inference to `<= 20 Hz` (`50 ms`) to save battery/thermals.
+    let viewfinderLastNsLock = OSAllocatedUnfairLock(initialState: UInt64(0))
+
+    // Published scanner UI state (shutter, profile, review flags)
+    @Published public var isSessionRunning: Bool = false
+    @Published public var autoShutterEnabled: Bool = true
+    @Published public var captureMode: CaptureModePreset = .auto
+    @Published public var activeProfile: DocumentCaptureProfile = .profileAMrc
+    @Published public var zoomFactor: CGFloat = 1.0
+    @Published public var recommendedStopFNumber: Float = 2.8
+    @Published public var estimatedLux: Float = 400.0
+    @Published public var workingDistanceMm: Float = 0.0
+    @Published public var hud: HudSnapshot = HudSnapshot()
+    @Published public var capturedPages: [CapturedPageItem] = []
+    @Published public var statusBanner: String?
+    @Published public var lastSavedPdfURL: URL?
+    @Published public var lastCommittedSummary: FfiCommitSummary?
+
+    var batchSessionId: UInt64 = 1
+    private var currentBatchUuid: String?
+    var dwellStartTime: ContinuousClock.Instant?
+    private var isConfigured = false
+    private var lastFrameSubmitUptime: TimeInterval = 0
+    /// Capture ingests and batch saves queued or running on `pipelineQueue`; the shutter and Save
+    /// wait for zero so a save never exports a batch that is still gaining pages.
+    var pendingPipelineJobs = 0
+
+    private static let isoDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .iso8601)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    public init(spoolRootURL: URL) {
+        self.engineBox = EngineHandleBox(spoolRoot: spoolRootURL.path)
+        super.init()
+
+        prepareHaptics()
+        configureGyroRing()
+        registerThermalObserver()
+    }
+
+    // MARK: - Session Setup, LiDAR dToF & 1.5x ROI / f/2.8 Control
+
+    public func startCameraIfAuthorized() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            configureAndStartSession()
+        case .notDetermined:
+            Task { @MainActor [weak self] in
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                guard let self else { return }
+                if granted {
+                    self.configureAndStartSession()
+                } else {
+                    self.statusBanner = "Camera access denied in Settings."
+                }
+            }
+        default:
+            statusBanner = "Camera access denied in Settings."
+        }
+    }
+
+    public func stopCamera() {
+        let session = self.session
+        sessionQueue.async { [weak self] in
+            if session.isRunning {
+                session.stopRunning()
+            }
+            Task { @MainActor [weak self] in
+                self?.isSessionRunning = false
+            }
+        }
+    }
+
+    private func configureAndStartSession() {
+        let needsConfigure = !isConfigured
+        isConfigured = true
+        let session = self.session
+        let videoOutput = self.videoOutput
+        let photoOutput = self.photoOutput
+        let videoOutputQueue = self.videoOutputQueue
+        let controlsQueue = self.controlsQueue
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if needsConfigure {
+                session.beginConfiguration()
+                session.sessionPreset = .photo
+
+                let preferredDevice =
+                    AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+
+                var selectedDevice: AVCaptureDevice?
+                var selectedMaxPhotoDim: CMVideoDimensions?
+                if let device = preferredDevice,
+                    let input = try? AVCaptureDeviceInput(device: device),
+                    session.canAddInput(input)
+                {
+                    session.addInput(input)
+                    selectedDevice = device
+                    try? device.lockForConfiguration()
+                    if device.isFocusModeSupported(.continuousAutoFocus) {
+                        device.focusMode = .continuousAutoFocus
+                    }
+                    // The 1.5x center ROI is cropped once in `buildExternalFrame`;
+                    // the device stays at its native zoom so the sensor is never digitally upscaled.
+                    let lensAperture = device.lensAperture
+                    let deviceZoom = Float(device.videoZoomFactor)
+                    let fovDeg =
+                        device.activeFormat.geometricDistortionCorrectedVideoFieldOfView > 0
+                        ? device.activeFormat.geometricDistortionCorrectedVideoFieldOfView
+                        : device.activeFormat.videoFieldOfView
+                    let maxDim = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
+                        ($0.width * $0.height) < ($1.width * $1.height)
+                    })
+                    device.unlockForConfiguration()
+
+                    selectedMaxPhotoDim = maxDim
+                    let hasVarAperture = device.constituentDevices.count > 1 || lensAperture >= 2.7
+                    self.opticalLock.withLock { st in
+                        st.lensAperture = lensAperture
+                        st.zoomFactor = deviceZoom
+                        if fovDeg > 5.0 && fovDeg < 170.0 {
+                            st.videoFieldOfViewDeg = fovDeg
+                        }
+                        st.hasVariableAperture = hasVarAperture
+                    }
+                }
+
+                // Zero-copy NV12 full-range viewfinder stream (never P010 two-pose).
+                videoOutput.videoSettings = [
+                    kCVPixelBufferPixelFormatTypeKey as String: Int(
+                        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+                ]
+                videoOutput.alwaysDiscardsLateVideoFrames = true
+                if session.canAddOutput(videoOutput) {
+                    session.addOutput(videoOutput)
+                    if let videoConn = videoOutput.connection(with: .video),
+                        videoConn.isCameraIntrinsicMatrixDeliverySupported
+                    {
+                        videoConn.isCameraIntrinsicMatrixDeliveryEnabled = true
+                    }
+                }
+
+                videoOutput.setSampleBufferDelegate(self, queue: videoOutputQueue)
+
+                photoOutput.maxPhotoQualityPrioritization = .balanced
+                if session.canAddOutput(photoOutput) {
+                    session.addOutput(photoOutput)
+                    if let maxDim = selectedMaxPhotoDim {
+                        photoOutput.maxPhotoDimensions = maxDim
+                    }
+                }
+
+                Self.configureHardwareCameraControls(
+                    session: session,
+                    device: selectedDevice,
+                    delegate: self,
+                    controlsQueue: controlsQueue,
+                    controller: self
+                )
+                session.commitConfiguration()
+                let capturedDevice = selectedDevice
+                Task { @MainActor [weak self] in
+                    self?.videoDevice = capturedDevice
+                }
+            }
+
+            if !session.isRunning {
+                session.startRunning()
+            }
+            Task { @MainActor [weak self] in
+                self?.isSessionRunning = true
+            }
+        }
+    }
+
+    nonisolated private static func configureHardwareCameraControls(
+        session: AVCaptureSession,
+        device: AVCaptureDevice?,
+        delegate: AVCaptureSessionControlsDelegate,
+        controlsQueue: DispatchQueue,
+        controller: CameraSessionController
+    ) {
+        guard session.supportsControls, let device else { return }
+        session.setControlsDelegate(delegate, queue: controlsQueue)
+
+        let zoomSlider = AVCaptureSystemZoomSlider(device: device) { [weak controller] newZoom in
+            Task { @MainActor [weak controller] in
+                controller?.zoomFactor = newZoom
+            }
+        }
+        if session.canAddControl(zoomSlider) {
+            session.addControl(zoomSlider)
+        }
+
+        let titles = CaptureModePreset.allCases.map(\.title)
+        let modePicker = AVCaptureIndexPicker(
+            "Mode", symbolName: "doc.viewfinder", localizedIndexTitles: titles)
+        modePicker.setActionQueue(controlsQueue) { [weak controller] idx in
+            guard let preset = CaptureModePreset(rawValue: idx) else { return }
+            Task { @MainActor [weak controller] in
+                controller?.applyCaptureMode(preset)
+            }
+        }
+        if session.canAddControl(modePicker) {
+            session.addControl(modePicker)
+        }
+    }
+
+    public func applyCaptureMode(_ preset: CaptureModePreset) {
+        captureMode = preset
+        // Automatic `Profile B Forensic` switch on ID / MRZ mode.
+        if preset == .twoSideId {
+            activeProfile = .profileBForensic
+        } else if preset == .auto && activeProfile == .profileBForensic {
+            activeProfile = .profileAMrc
+        }
+    }
+
+    public func selectApertureForLux(_ lux: Float, hasVariableAperture: Bool) {
+        estimatedLux = lux
+        recommendedStopFNumber = (hasVariableAperture && lux >= 250.0) ? 2.8 : 1.78
+    }
+
+    public func makeCameraControlInteraction() -> AVCaptureEventInteraction {
+        AVCaptureEventInteraction { [weak self] event in
+            guard event.phase == .ended else { return }
+            Task { @MainActor [weak self] in
+                self?.triggerShutterIfStable(forceManual: true)
+            }
+        }
+    }
+
+    // MARK: - Capture Actions & Profile A <-> B Non-Destructive Toggle
+
+    public func triggerShutterIfStable(forceManual: Bool = false) {
+        if !forceManual && !hud.autoShutterGreen {
+            return
+        }
+        if hud.thumbTouchesInkMoat {
+            statusBanner = "Finger overlaps text — move thumb off ink to capture."
+            return
+        }
+        guard pendingPipelineJobs == 0 else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastFrameSubmitUptime > 0.25 else { return }
+        lastFrameSubmitUptime = now
+
+        if hud.glareClippedRatio > 0.10 || hud.marginThumbWarning {
+            playGlareDoublePulse()
+        } else {
+            playShutterDwellRampAndSnap()
+        }
+
+        let settings = AVCapturePhotoSettings(format: [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        ])
+        settings.photoQualityPrioritization = .balanced
+        if photoOutput.isCameraCalibrationDataDeliverySupported
+            && settings.virtualDeviceConstituentPhotoDeliveryEnabledDevices.count >= 2
+        {
+            settings.isCameraCalibrationDataDeliveryEnabled = true
+        }
+        // Each capture must opt in to the full sensor resolution configured on the output.
+        settings.maxPhotoDimensions = photoOutput.maxPhotoDimensions
+        photoOutput.capturePhoto(with: settings, delegate: self)
+    }
+
+    public func toggleProfileForPage(_ pageId: UInt64) {
+        guard let idx = capturedPages.firstIndex(where: { $0.id == pageId }) else { return }
+        let nextProfile: DocumentCaptureProfile =
+            capturedPages[idx].profile == .profileAMrc
+            ? .profileBForensic
+            : .profileAMrc
+        let engine = engineBox
+        let expectedBatch = batchSessionId
+        pendingPipelineJobs += 1
+        pipelineQueue.async { [weak self] in
+            let rc = macrodoc_frame_plane_redewarp_page(
+                engine.ptr,
+                pageId,
+                nil,
+                0,
+                nextProfile.rawValue
+            )
+            let updatedThumb =
+                rc == 0
+                ? Self.loadZeroCopyPageThumbnail(engine: engine, pageHandle: pageId)
+                : nil
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.pendingPipelineJobs -= 1
+                guard rc == 0, expectedBatch == self.batchSessionId,
+                    let currentIdx = self.capturedPages.firstIndex(where: { $0.id == pageId })
+                else {
+                    return
+                }
+                self.capturedPages[currentIdx].profile = nextProfile
+                self.activeProfile = nextProfile
+                self.capturedPages[currentIdx].thumbnail = updatedThumb
+            }
+        }
+    }
+
+    public func reorderPages(from source: IndexSet, to destination: Int) {
+        capturedPages.move(fromOffsets: source, toOffset: destination)
+        for idx in capturedPages.indices {
+            capturedPages[idx].pageIndex = idx + 1
+        }
+        let orderedHandles = capturedPages.map(\.id)
+        let engine = self.engineBox
+        let batch = self.batchSessionId
+        pipelineQueue.async {
+            orderedHandles.withUnsafeBufferPointer { buf in
+                guard let base = buf.baseAddress else { return }
+                _ = macrodoc_frame_plane_reorder_pages(engine.ptr, batch, base, buf.count)
+            }
+        }
+    }
+
+    /// One-tap `"Save"`, run on `pipelineQueue`:
+    /// Atomically exports and commits directly to `SQLCipher`/`CAS`/`outbox_spool` via `macrodocControlSaveBatch`
+    /// with `batch_uuid` idempotency and zero plaintext staging PDFs on flash.
+    @discardableResult
+    public func saveCurrentBatchAsPdfA(
+        keystore: IosKeystoreBridge,
+        title: String? = nil,
+        targetId: String = "default-paperless",
+        targetKind: FfiSyncTargetKind = .paperlessNgx
+    ) async -> FfiCommitSummary? {
+        guard !capturedPages.isEmpty, pendingPipelineJobs == 0 else { return nil }
+        if !keystore.isUnlocked {
+            keystore.unlockOrProvisionVault()
+        }
+        guard keystore.isUnlocked else {
+            statusBanner = keystore.lastKeystoreNotice ?? "Unlock vault before saving."
+            return nil
+        }
+
+        let batchUuid: String
+        do {
+            try keystore.ensureOutboxOpen()
+            if let existingUuid = currentBatchUuid {
+                batchUuid = existingUuid
+            } else {
+                let manifest = try macrodocControlNewBatchManifest(
+                    profile: activeProfile.ffiProfile,
+                    pageCount: UInt32(capturedPages.count)
+                )
+                batchUuid = manifest.sessionUlid
+                currentBatchUuid = batchUuid
+            }
+        } catch {
+            statusBanner = "Vault commit failed: \(error.localizedDescription)"
+            return nil
+        }
+
+        let docDate = Self.isoDateFormatter.string(from: Date())
+        let batchTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveTitle = batchTitle.flatMap { $0.isEmpty ? nil : $0 } ?? "Scan \(docDate)"
+        let engine = engineBox
+        let engineHandle = UInt64(UInt(bitPattern: engine.ptr))
+        let vaultRoot = keystore.roots.vaultRoot.path
+        let outboxRoot = keystore.roots.outboxRoot.path
+
+        pendingPipelineJobs += 1
+        let outcome: BatchSaveOutcome = await withCheckedContinuation { continuation in
+            pipelineQueue.async {
+                do {
+                    let summary = try macrodocControlSaveBatch(
+                        engineHandle: engineHandle,
+                        vaultRoot: vaultRoot,
+                        outboxRoot: outboxRoot,
+                        spec: FfiSaveBatchSpec(
+                            batchUuid: batchUuid,
+                            title: effectiveTitle,
+                            docDateIso: docDate,
+                            targetId: targetId,
+                            targetKind: targetKind
+                        )
+                    )
+                    continuation.resume(returning: .committed(summary))
+                } catch {
+                    continuation.resume(
+                        returning: .failed("Vault commit failed: \(error.localizedDescription)"))
+                }
+            }
+        }
+        pendingPipelineJobs -= 1
+
+        switch outcome {
+        case .committed(let summary):
+            lastSavedPdfURL = nil
+            lastCommittedSummary = summary
+            currentBatchUuid = nil
+            statusBanner = "Committed \(summary.deterministicFilename) to vault & outbox."
+            clearBatch()
+            return summary
+        case .failed(let message):
+            statusBanner = message
+            return nil
+        }
+    }
+
+    public func clearBatch() {
+        let discardedBatch = batchSessionId
+        let engine = engineBox
+        pipelineQueue.async {
+            _ = macrodoc_frame_plane_clear_batch(engine.ptr, discardedBatch)
+        }
+        capturedPages.removeAll()
+        batchSessionId &+= 1
+    }
+
+    func reportSystemPressure(availableBytes: UInt64) {
+        let tier: UInt32
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: tier = 0
+        case .fair: tier = 1
+        case .serious: tier = 2
+        case .critical: tier = 3
+        @unknown default: tier = 1
+        }
+        macrodoc_frame_plane_notify_system_pressure(engineBox.ptr, availableBytes, tier)
+    }
+
+    // MARK: - Private Lifecycle, Gyro & Haptics
+
+    private func registerThermalObserver() {
+        NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.reportSystemPressure(availableBytes: UInt64(os_proc_available_memory()))
+            }
+        }
+    }
+
+    private func configureGyroRing() {
+        Self.startGyroUpdates(motionManager: motionManager, engine: engineBox)
+    }
+
+    nonisolated private static func startGyroUpdates(
+        motionManager: CMMotionManager,
+        engine: EngineHandleBox
+    ) {
+        guard motionManager.isDeviceMotionAvailable else { return }
+        motionManager.deviceMotionUpdateInterval = 1.0 / 200.0
+        let motionQueue = OperationQueue()
+        motionQueue.name = "org.macrodoc.camera.motion"
+        motionQueue.maxConcurrentOperationCount = 1
+        motionManager.startDeviceMotionUpdates(to: motionQueue) { motion, _ in
+            guard let motion else { return }
+            let gyro: [Float] = [
+                Float(motion.rotationRate.x),
+                Float(motion.rotationRate.y),
+                Float(motion.rotationRate.z),
+            ]
+            let grav: [Float] = [
+                Float(motion.gravity.x * 9.80665),
+                Float(motion.gravity.y * 9.80665),
+                Float(motion.gravity.z * 9.80665),
+            ]
+            let tsNs = UInt64(max(0, motion.timestamp) * 1_000_000_000.0)
+            gyro.withUnsafeBufferPointer { gBuf in
+                grav.withUnsafeBufferPointer { grBuf in
+                    macrodoc_frame_plane_push_imu_sample(
+                        engine.ptr, tsNs, gBuf.baseAddress, grBuf.baseAddress)
+                }
+            }
+        }
+    }
+}
+
+extension CameraSessionController {
+    private func prepareHaptics() {
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
+        hapticEngine = try? CHHapticEngine()
+        try? hapticEngine?.start()
+    }
+
+    public func playFocusLockTick() {
+        playHapticEvents([
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.35),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.75),
+                ],
+                relativeTime: 0
+            )
+        ])
+    }
+
+    public func playShutterDwellRampAndSnap() {
+        playHapticEvents([
+            CHHapticEvent(
+                eventType: .hapticContinuous,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.30),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.45),
+                ],
+                relativeTime: 0,
+                duration: 0.08
+            ),
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.90),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.95),
+                ],
+                relativeTime: 0.09
+            ),
+        ])
+    }
+
+    public func playGlareDoublePulse() {
+        playHapticEvents([
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.55),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.20),
+                ],
+                relativeTime: 0
+            ),
+            CHHapticEvent(
+                eventType: .hapticTransient,
+                parameters: [
+                    CHHapticEventParameter(parameterID: .hapticIntensity, value: 0.55),
+                    CHHapticEventParameter(parameterID: .hapticSharpness, value: 0.20),
+                ],
+                relativeTime: 0.11
+            ),
+        ])
+    }
+
+    private func playHapticEvents(_ events: [CHHapticEvent]) {
+        guard let engine = hapticEngine else { return }
+        do {
+            try engine.start()
+            let pattern = try CHHapticPattern(events: events, parameters: [])
+            let player = try engine.makePlayer(with: pattern)
+            try player.start(atTime: CHHapticTimeImmediate)
+        } catch {
+            // Non-fatal if device suppresses haptics in background.
+        }
+    }
+}

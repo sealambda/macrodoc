@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Macrodoc
+options:
+  bundleIdPrefix: org.macrodoc
+  deploymentTarget:
+    iOS: "27.0"
+  xcodeVersion: "27.0"
+
+settings:
+  base:
+    SDKROOT: iphoneos
+    SUPPORTED_PLATFORMS: iphoneos
+    ARCHS: arm64
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    GCC_TREAT_WARNINGS_AS_ERRORS: YES
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "10000"
+    ZERO_AR_DATE: "1"
+    DEAD_CODE_STRIPPING: YES
+    HEADER_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/../../crates/macrodoc-ffi/include"
+      - "$(SRCROOT)/../../target/bindings/swift"
+    LIBRARY_SEARCH_PATHS:
+      - "$(inherited)"
+      - "$(SRCROOT)/../../target/aarch64-apple-ios/release"
+    OTHER_CFLAGS:
+      - "$(inherited)"
+      - "-file-prefix-map=$(SRCROOT)/../..=/build/macrodoc"
+    OTHER_SWIFT_FLAGS:
+      - "$(inherited)"
+      - "-file-prefix-map"
+      - "$(SRCROOT)/../..=/build/macrodoc"
+
+targets:
+  Macrodoc-Full:
+    type: application
+    platform: iOS
+    sources:
+      - path: MacrodocApp
+        excludes:
+          - Info.plist
+          - Info-Sideload.plist
+          - Macrodoc.entitlements
+          - Macrodoc-Sideload.entitlements
+      - path: ../../target/bindings/swift/macrodoc_ffi.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.app
+        PRODUCT_NAME: Macrodoc
+        INFOPLIST_FILE: MacrodocApp/Info.plist
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Macrodoc fetches signed AI model packs directly from your local workstation over LAN."
+        # CFBundleURLTypes (CFBundleURLName: org.macrodoc.packs, CFBundleURLSchemes: [macrodoc-packs]) declared in Info.plist
+        CODE_SIGN_ENTITLEMENTS: MacrodocApp/Macrodoc.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: MacrodocApp/Macrodoc-Bridging-Header.h
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a"
+          - "-lc++"
+    dependencies:
+      - target: MacrodocShareExt
+        embed: true
+
+  Macrodoc-Sideload:
+    type: application
+    platform: iOS
+    sources:
+      - path: MacrodocApp
+        excludes:
+          - Info.plist
+          - Info-Sideload.plist
+          - Macrodoc.entitlements
+          - Macrodoc-Sideload.entitlements
+      - path: ../../target/bindings/swift/macrodoc_ffi.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.app.sideload
+        PRODUCT_NAME: Macrodoc-Sideload
+        PRODUCT_MODULE_NAME: Macrodoc
+        INFOPLIST_FILE: MacrodocApp/Info-Sideload.plist
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Macrodoc fetches signed AI model packs directly from your local workstation over LAN."
+        # CFBundleURLTypes (CFBundleURLName: org.macrodoc.packs, CFBundleURLSchemes: [macrodoc-packs]) declared in Info-Sideload.plist
+        CODE_SIGN_ENTITLEMENTS: MacrodocApp/Macrodoc-Sideload.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: MacrodocApp/Macrodoc-Bridging-Header.h
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a"
+          - "-lc++"
+
+  MacrodocShareExt:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MacrodocShareExt
+        excludes:
+          - Info.plist
+          - MacrodocShareExt.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.app.share
+        PRODUCT_NAME: MacrodocShareExt
+        INFOPLIST_FILE: MacrodocShareExt/Info.plist
+        CODE_SIGN_ENTITLEMENTS: MacrodocShareExt/MacrodocShareExt.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  MacrodocTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MacrodocTests
+      - path: MacrodocShareExt/HpkeIngressSealer.swift
+    dependencies:
+      - target: Macrodoc-Full
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+  MacrodocSideloadTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: MacrodocTests
+      - path: MacrodocShareExt/HpkeIngressSealer.swift
+    dependencies:
+      - target: Macrodoc-Sideload
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.sideload.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  Macrodoc-Full:
+    build:
+      targets:
+        Macrodoc-Full: all
+    test:
+      targets:
+        - MacrodocTests
+  Macrodoc-Sideload:
+    build:
+      targets:
+        Macrodoc-Sideload: all
+    test:
+      targets:
+        - MacrodocSideloadTests
