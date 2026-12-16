@@ -32,6 +32,12 @@ For faster inner-loop checks during development (skipping the second `diffoscope
 m-android --skip-diffoscope
 ```
 
+To build a signed release `APK` (`--sign`) or Google Play App Bundle (`--aab`) using gitignored `.direnv/secrets/signing.env` (`chmod 600`; see [Configure Release Signing](release-signing.md)), run:
+
+```bash
+m-android --aab --skip-diffoscope
+```
+
 To embed SHA-256-verified `core-cv` weights into an APK:
 
 ```bash

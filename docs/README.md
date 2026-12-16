@@ -10,6 +10,7 @@
 
 - [Build and Deploy iOS](how-to/build-and-deploy-ios.md): Build `Macrodoc-Full` and `Macrodoc-Sideload`, sign and deploy to a physical iPhone, run `m-hw-ios`, and re-render the K1 key cap app icon.
 - [Build and Verify Android](how-to/build-and-verify-android.md): Build reproducible `arm64-v8a` `API 37` `APKs` offline with `16 KiB` ELF alignment, run `diffoscope`, and execute `m-hw-android`.
+- [Configure Release Signing](how-to/release-signing.md): Configure `Apple Cloud-Managed Distribution`, `App Store Connect` `.p8` keys, and `Google Play` two-key `PEPK` signing inside `.direnv/secrets/`.
 - [Provision Model Packs](how-to/provision-model-packs.md): Hydrate out-of-Git weights and sign deterministic `.tar.zst` packs. Pair devices over a LAN QR mirror, or side-load through Files, SAF, or USB-C.
 - [Run Sync End-to-End Tests and Benchmarks](how-to/run-sync-e2e-and-benchmarks.md): Run live `Paperless-ngx` and `Git Smart HTTP + LFS` containers with `m-services` and score `C1–C8` documents with `m-bench`.
 - [Train Clean-Room Models](how-to/train-cleanroom-models.md): Run local `Blender` + `PyTorch` parity checks and launch isolated GPU training runs for `MobileNetV4-DocSeg-320` and `UVDoc-Crease-65x45`.
