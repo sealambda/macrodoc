@@ -30,7 +30,7 @@ Chosen option: **Option 1**, because `PDF/A-3u` embeds `macrodoc.json` cleanly i
 - Good, because `macrodoc.json` travels inside the archived PDF with deterministic `created_at` (matching the PDF builder timestamp) and 4-decimal rounding on `min_det_j`, `min_confidence`, and `bbox_norm`.
 - Good, because `macrodoc-vault` remains the sole `aws-lc-rs` owner through `seal_outbox_job_meta` and `open_outbox_job_meta` (domain-separated `HKDF` subkey from `K_job`). Deleting external Git sidecars removes duplicate schemas and dead code (`ArtifactKind::SidecarDoc`, `GitPushDocument`).
 - Good, because Paperless-ngx sync resolves and tags `macrodoc:ocr-pending` and `macrodoc:ocr-review-needed` cleanly without requiring manual tag-creation opt-in.
-- Bad, because sharing a raw `PDF/A-3u` scan with third parties includes `macrodoc.json` unless scrubbed first; a follow-up clean-share layer closes that vector with default-ON lossless `3u -> 2u` scrubbing.
+- Bad, because sharing a raw `PDF/A-3u` scan with third parties includes `macrodoc.json` unless scrubbed first; [ADR-0014](0014-local-first-vault-viewing-and-clean-share.md) closes that vector with default-ON lossless `3u -> 2u` clean sharing.
 
 ### Verification Seam
 
