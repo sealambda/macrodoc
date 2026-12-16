@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MPL-2.0
+ruleDirs:
+  - rules/ast-grep
+testConfigs:
+  - testDir: rules/ast-grep-tests
+languageGlobs:
+  html:
+    - "*.md"

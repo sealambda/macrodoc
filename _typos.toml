@@ -1,0 +1,133 @@
+# SPDX-License-Identifier: MPL-2.0
+[files]
+extend-exclude = [
+    ".direnv/",
+    "target/",
+    "build/",
+    "Cargo.lock",
+    "flake.lock",
+    "uv.lock",
+    "LICENSE",
+    "LICENSES/",
+    "apps/android/gradle/verification-metadata.xml",
+    "apps/android/app/.cxx/",
+    "apps/android/app/build/",
+    "apps/ios/Macrodoc.xcodeproj/",
+    "python/src/macrodoc_dev/cleanroom/data/cc0_assets*.sha256",
+    "python/src/macrodoc_dev/cleanroom/data/cc0_provenance.json",
+    "python/src/macrodoc_dev/cleanroom/data/cc0_assets_expanded_2k.json",
+    "python/src/macrodoc_dev/icon/data/icon_assets.sha256",
+    "python/src/macrodoc_dev/icon/data/icon_provenance.json",
+    ".vale/vocabularies/",
+]
+
+[default.extend-identifiers]
+GTINs = "GTINs"
+PNGs = "PNGs"
+WorldWriteableFiles = "WorldWriteableFiles"
+
+[default.extend-words]
+ANE = "ANE"
+UDID = "UDID"
+udid = "udid"
+iy = "iy"
+hom = "hom"
+gam = "gam"
+ALOG = "ALOG"
+alignement = "alignement"
+flate = "flate"
+Flate = "Flate"
+OIS = "OIS"
+ois = "ois"
+nd = "nd"
+otool = "otool"
+arap = "arap"
+ARAP = "ARAP"
+sauvola = "sauvola"
+Sauvola = "Sauvola"
+lanczos = "lanczos"
+Lanczos = "Lanczos"
+jbig = "jbig"
+JBIG = "JBIG"
+ba = "ba"
+fo = "fo"
+ser = "ser"
+ratchet = "ratchet"
+typ = "typ"
+verapdf = "verapdf"
+rxing = "rxing"
+hayro = "hayro"
+luma = "luma"
+univalence = "univalence"
+dewarping = "dewarping"
+dewarp = "dewarp"
+redewarp = "redewarp"
+pwle = "pwle"
+PWLE = "PWLE"
+afu = "afu"
+AFU = "AFU"
+cas = "cas"
+CAS = "CAS"
+mdoc = "mdoc"
+MDOC = "MDOC"
+mdocstr = "mdocstr"
+mdocbak = "mdocbak"
+mdochpk = "mdochpk"
+uniffi = "uniffi"
+UniFFI = "UniFFI"
+xnnpack = "xnnpack"
+XNNPACK = "XNNPACK"
+sqlcipher = "sqlcipher"
+SQLCipher = "SQLCipher"
+strongbox = "strongbox"
+StrongBox = "StrongBox"
+sideload = "sideload"
+Sideload = "Sideload"
+iosurface = "iosurface"
+IOSurface = "IOSurface"
+bilevel = "bilevel"
+Bilevel = "Bilevel"
+upscaling = "upscaling"
+downsampling = "downsampling"
+downsampled = "downsampled"
+downsample = "downsample"
+inpaint = "inpaint"
+inpainting = "inpainting"
+homography = "homography"
+symbology = "symbology"
+symbologies = "symbologies"
+checksummed = "checksummed"
+scanline = "scanline"
+scanlines = "scanlines"
+rescanning = "rescanning"
+unshipped = "unshipped"
+boundedly = "boundedly"
+uvdoc = "uvdoc"
+UVDoc = "UVDoc"
+docseg = "docseg"
+DocSeg = "DocSeg"
+modelese = "modelese"
+Modelese = "Modelese"
+rumdl = "rumdl"
+ktfmt = "ktfmt"
+detekt = "detekt"
+lefthook = "lefthook"
+treefmt = "treefmt"
+statix = "statix"
+deadnix = "deadnix"
+nixfmt = "nixfmt"
+shfmt = "shfmt"
+taplo = "taplo"
+yamlfmt = "yamlfmt"
+yamllint = "yamllint"
+gitleaks = "gitleaks"
+lychee = "lychee"
+swiftlint = "swiftlint"
+xcodegen = "xcodegen"
+diffoscope = "diffoscope"
+minisign = "minisign"
+wiremock = "wiremock"
+nextest = "nextest"
+zipalign = "zipalign"
+typst = "typst"
+Typst = "Typst"

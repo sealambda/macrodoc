@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MPL-2.0
+id: shell-no-file-wide-disable
+valid:
+  - |
+    # shellcheck source=scripts/m-common.sh
+    source scripts/m-common.sh
+invalid:
+  - |
+    # shellcheck disable=SC2034
+    FOO=1

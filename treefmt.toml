@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: MPL-2.0
+# Single deterministic formatter multiplexer (`treefmt` to fix, `treefmt --fail-on-change` to check).
+# Swift is formatted separately via host Xcode `xcrun swift format` on Darwin.
+
+[global]
+excludes = [
+    ".direnv/**",
+    ".git/**",
+    "Cargo.lock",
+    "LICENSES/**",
+    "apps/android/.gradle/**",
+    "apps/android/.kotlin/**",
+    "apps/android/app/.cxx/**",
+    "apps/android/app/build/**",
+    "apps/android/build/**",
+    "apps/android/gradle/verification-metadata.xml",
+    "apps/android/gradlew",
+    "apps/android/gradlew.bat",
+    "apps/ios/Macrodoc.xcodeproj/**",
+    "apps/ios/**/Assets.xcassets/**",
+    "apps/ios/build/**",
+    "build/**",
+    "flake.lock",
+    "target/**",
+    "uv.lock",
+]
+
+[formatter.rust]
+command = "rustfmt"
+options = ["--edition", "2024"]
+includes = ["*.rs"]
+
+[formatter.python-isort]
+command = "ruff"
+options = ["check", "--select", "I", "--fix", "--no-cache"]
+includes = ["*.py", "*.pyi"]
+priority = 1
+
+[formatter.python-fmt]
+command = "ruff"
+options = ["format", "--no-cache"]
+includes = ["*.py", "*.pyi"]
+priority = 2
+
+[formatter.kotlin]
+command = "ktfmt"
+options = ["--kotlinlang-style"]
+includes = ["*.kt", "*.kts"]
+
+[formatter.shell]
+command = "shfmt"
+options = ["-i", "2", "-ci", "-bn", "-sr", "-w"]
+includes = ["*.sh"]
+
+[formatter.nix]
+command = "nixfmt"
+includes = ["*.nix"]
+
+[formatter.c-headers]
+command = "clang-format"
+options = ["-i"]
+includes = ["*.h", "*.c"]
+
+[formatter.toml]
+command = "taplo"
+options = ["fmt"]
+includes = ["*.toml"]
+
+[formatter.json]
+command = "biome"
+options = ["format", "--write"]
+includes = ["*.json"]
+
+[formatter.yaml]
+command = "yamlfmt"
+includes = ["*.yml", "*.yaml"]
+
+[formatter.markdown]
+command = "rumdl"
+options = ["fmt", "--no-cache"]
+includes = ["*.md"]

@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MPL-2.0
+id: rust-no-safety-lint-expect
+valid:
+  - |
+    #[expect(clippy::too_many_arguments, reason = "C ABI shape")]
+    fn ok() {}
+  - |
+    #![expect(clippy::module_name_repetitions, reason = "public API")]
+    fn ok_inner() {}
+invalid:
+  - |
+    #[expect(clippy::unwrap_used, reason = "bypass")]
+    fn bad_expect(x: Option<u8>) -> u8 { x.unwrap() }
+  - |
+    #[allow(clippy::expect_used)]
+    fn bad_allow(x: Option<u8>) -> u8 { x.expect("boom") }
+  - |
+    #![expect(clippy::panic, reason = "bypass")]
+    fn bad_inner() { panic!("boom"); }
+  - |
+    #[cfg_attr(all(), expect(clippy::undocumented_unsafe_blocks, reason = "bypass"))]
+    fn bad_cfg_attr() {}

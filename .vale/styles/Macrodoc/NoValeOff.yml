@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: MPL-2.0
+# Anti-cheating rule: disallow blanket Vale shutoff directives in Markdown/prose.
+extends: existence
+message: "Do not disable Vale globally with 'vale off'; fix the prose or update the Macrodoc vocabulary."
+level: error
+scope: raw
+nonword: true
+tokens:
+  - '<!--\s*vale\s+off\s*-->'

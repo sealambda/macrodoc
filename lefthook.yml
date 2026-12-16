@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: MPL-2.0
+# Fast Tier-0 local Git hooks (installed idempotently by `flake.nix` shellHook).
+# Authoritative full-tree enforcement lives in `nix flake check` and `m-check`.
+
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: gitleaks git --staged --no-banner --redact
+    banned-blobs:
+      run: |
+        bad="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM | grep -Ei '\.(onnx|gguf|spv|wasm|tflite|metallib|apk|ipa|jks|keystore|p12|mobileprovision)$' || true)"
+        if [ -n "$bad" ]; then
+          echo "FAIL: banned binary artifact staged: $bad" >&2
+          exit 1
+        fi
+    anti-suppression:
+      exclude:
+        - "rules/ast-grep-tests/**"
+      run: |
+        if rg -n 'ast-grep[-]ignore|swiftlint[:]disable' {staged_files}; then
+          echo "FAIL: inline ast-grep or SwiftLint disable suppressions are forbidden" >&2
+          exit 1
+        fi
+    treefmt:
+      glob: "*.{rs,py,pyi,kt,kts,sh,nix,h,c,toml,json,yml,yaml,md}"
+      exclude:
+        - "Cargo.lock"
+        - "flake.lock"
+        - "uv.lock"
+        - "apps/android/gradle/verification-metadata.xml"
+      run: treefmt --fail-on-change {staged_files}
+    just-fmt:
+      glob: "justfile"
+      run: just --fmt --unstable --check
+    reuse:
+      run: reuse lint --quiet
+    ruff:
+      glob: "*.{py,pyi}"
+      run: ruff check --no-cache {staged_files}
+    ty:
+      glob: "*.{py,pyi}"
+      run: |
+        if [ -x .direnv/ml-venv/bin/python ]; then
+          ty check --python .direnv/ml-venv {staged_files}
+        else
+          non_torch=()
+          for f in {staged_files}; do
+            case "$f" in
+              python/src/macrodoc_dev/cleanroom/train/*|python/src/macrodoc_dev/verify/*) ;;
+              *) non_torch+=("$f") ;;
+            esac
+          done
+          if [ "${#non_torch[@]}" -gt 0 ]; then
+            ty check "${non_torch[@]}"
+          fi
+        fi
+    file-size-ceiling:
+      glob: "*.{rs,py,sh}"
+      exclude:
+        - "python/src/macrodoc_dev/bench/pdf417_table.py"
+      run: |
+        fail=0
+        for f in {staged_files}; do
+          [ -f "$f" ] || continue
+          lines="$(wc -l < "$f" | tr -d ' ')"
+          if [ "$lines" -gt 1000 ]; then
+            echo "FAIL: $f has $lines lines (ceiling: 1000 lines)" >&2
+            fail=1
+          fi
+        done
+        exit "$fail"
+    shellcheck:
+      glob: "*.sh"
+      run: shellcheck {staged_files}
+    nix-lint:
+      glob: "*.nix"
+      run: |
+        for f in {staged_files}; do
+          statix check "$f"
+        done
+        deadnix --fail {staged_files}
+    swift-lint:
+      glob: "*.swift"
+      run: |
+        if [ "$(uname -s)" = "Darwin" ]; then
+          /usr/bin/xcrun swift format lint --strict --configuration .swift-format {staged_files}
+          swiftlint lint --strict --quiet --config .swiftlint.yml
+        fi
+    kotlin-lint:
+      glob: "apps/android/app/src/**/*.kt"
+      run: |
+        inputs="$(printf '%s\n' {staged_files} | paste -sd, -)"
+        detekt --config apps/android/detekt.yml --input "$inputs"
+    markdown-lint:
+      glob: "*.md"
+      run: rumdl check --no-cache {staged_files}
+    markdown-links:
+      glob: "*.md"
+      run: lychee --config lychee.toml --include-fragments {staged_files}
+    vale:
+      glob: "*.md"
+      run: vale --no-global --config "${VALE_CONFIG_PATH:-.vale.ini}" --minAlertLevel=error {staged_files}
+    typos:
+      run: typos --force-exclude {staged_files}
+    ast-grep:
+      glob: "*.{rs,py,sh,kt,md,yml}"
+      run: ast-grep test --skip-snapshot-tests && ast-grep scan
+
+pre-push:
+  commands:
+    m-check:
+      run: m-check
+
+commit-msg:
+  commands:
+    dco-and-policy:
+      run: |
+        msg="$(cat "{1}")"
+        if ! printf '%s\n' "$msg" | grep -qE '^Signed-off-by: .+ <[^<>@]+@[^<>@]+>$'; then
+          echo "FAIL: commit message missing DCO 1.1 'Signed-off-by: Name <email>' trailer (git commit -s)." >&2
+          exit 1
+        fi
+        if printf '%s\n' "$msg" | grep -qiE '^Co-authored-by:.*(claude|anthropic|gemini|openai|gpt|copilot|antigravity)'; then
+          echo "FAIL: AI Co-authored-by trailers are disallowed by engineering policy." >&2
+          exit 1
+        fi

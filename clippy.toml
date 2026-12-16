@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: MPL-2.0
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = false
+too-many-lines-threshold = 120
+too-many-arguments-threshold = 7
+excessive-nesting-threshold = 5
+stack-size-threshold = 65536
+
+disallowed-methods = [
+    { path = "std::env::set_var", reason = "Process-global env mutation is UB in multi-threaded mobile runtimes; use RwLock state." },
+    { path = "std::env::remove_var", reason = "Process-global env mutation is UB in multi-threaded mobile runtimes; use RwLock state." },
+    { path = "reqwest::Client::new", reason = "Route all outbound HTTP through macrodoc_engine::transport_tls hardened rustls/SSRF builders." },
+    { path = "reqwest::Client::builder", reason = "Route all outbound HTTP through macrodoc_engine::transport_tls hardened rustls/SSRF builders." },
+]

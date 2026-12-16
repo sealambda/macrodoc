@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+[global]
+cache = false
+disable = [
+    "MD013", # line length fights tables, links, and natural prose wrapping
+    "MD033", # allow intentional HTML tags (e.g. <br> in tables)
+]
+exclude = [
+    ".direnv",
+    "target",
+    "build",
+    "LICENSES",
+]
+flavor = "gfm"

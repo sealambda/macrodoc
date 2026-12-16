@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MPL-2.0
+id: rust-no-safety-lint-expect
+message: "Safety-critical Clippy lints (`unwrap_used`, `expect_used`, `panic`, `undocumented_unsafe_blocks`, `missing_safety_doc`) cannot be bypassed with `#[expect(...)]`, `#[allow(...)]`, `#![expect(...)]`, or `#![allow(...)]` in production code."
+severity: error
+language: rust
+files:
+  - crates/**/src/**
+rule:
+  any:
+    - kind: attribute_item
+    - kind: inner_attribute_item
+  all:
+    - regex: '\b(?:expect|allow)\s*\('
+    - has:
+        kind: token_tree
+        stopBy: end
+        has:
+          kind: identifier
+          stopBy: end
+          regex: '^(?:unwrap_used|expect_used|panic|undocumented_unsafe_blocks|missing_safety_doc)$'

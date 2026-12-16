@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MPL-2.0
+id: python-no-file-wide-noqa
+message: "File-wide `# ruff: noqa` / `# flake8: noqa` disables are forbidden; fix violations or scope a specific rule code."
+severity: error
+language: python
+files:
+  - python/**
+  - nix/**
+rule:
+  kind: comment
+  regex: '^#\s*(?:ruff|flake8):\s*noqa\b'

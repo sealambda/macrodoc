@@ -1,0 +1,138 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796878850,
+        "narHash": "sha256-TlmpqH6o1ciXoNPdBIHY8RT2AiH9EOpE5wBr7PCz4eI=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "aa994752b26810444f71141fd14eb427c0748824",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "rust-overlay": "rust-overlay",
+        "rustsec-advisory-db": "rustsec-advisory-db",
+        "vale-a11y": "vale-a11y",
+        "vale-global-english": "vale-global-english",
+        "vale-modelese": "vale-modelese",
+        "vale-std": "vale-std"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797011676,
+        "narHash": "sha256-KXEAssYuJ2WRdhxEYNBnWWFpcAk7MFJwJxNb5y35FHc=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "50e7fb59e4cb12a3371e42eebfb392fe9ffc963d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rustsec-advisory-db": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797353169,
+        "narHash": "sha256-Wm0U3iG3z6ghIayAD6w9AOH+eiPDeo83RB2T3zGzNYs=",
+        "owner": "RustSec",
+        "repo": "advisory-db",
+        "rev": "08315c0b07ae3f8e37f2f7190b85db060a972f18",
+        "type": "github"
+      },
+      "original": {
+        "owner": "RustSec",
+        "repo": "advisory-db",
+        "rev": "08315c0b07ae3f8e37f2f7190b85db060a972f18",
+        "type": "github"
+      }
+    },
+    "vale-a11y": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1790282527,
+        "narHash": "sha256-A0ZXoicxky6mA0snWdMqxuXW9uvv1LgqETp1NhTUdaY=",
+        "owner": "jdkato",
+        "repo": "a11y",
+        "rev": "ec68b9881d8a09f02f73cb33f94a343483ac041f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jdkato",
+        "ref": "v0.1.0",
+        "repo": "a11y",
+        "type": "github"
+      }
+    },
+    "vale-global-english": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795448712,
+        "narHash": "sha256-aG+l+GTCDQL1N6zBQ3btogGeo8p/G29ZK7OFJGaArtY=",
+        "owner": "jdkato",
+        "repo": "global-english",
+        "rev": "59bd54db06a959ee3cc0140c44b4d4b40681bc96",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jdkato",
+        "ref": "v0.1.0",
+        "repo": "global-english",
+        "type": "github"
+      }
+    },
+    "vale-modelese": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795125987,
+        "narHash": "sha256-23CdR0iEjCk4HKXvlciz4UC3WttggzQe2xrglEYU7Jg=",
+        "owner": "jdkato",
+        "repo": "Modelese",
+        "rev": "fa834d62f89084fe392da15f0808e7524585714c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jdkato",
+        "ref": "v0.1.0",
+        "repo": "Modelese",
+        "type": "github"
+      }
+    },
+    "vale-std": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797031651,
+        "narHash": "sha256-coioGN9O//fNZ3n9VnqojJQqvSyBUX04lz9f0Xx987o=",
+        "owner": "vale-cli",
+        "repo": "Std",
+        "rev": "5e7cdd3307b2cbb5f24a670983fcc54a9d3ffa65",
+        "type": "github"
+      },
+      "original": {
+        "owner": "vale-cli",
+        "ref": "v0.2.2",
+        "repo": "Std",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

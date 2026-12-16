@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MPL-2.0
+id: kotlin-no-unsafe-calls
+valid:
+  - |
+    fun ok(s: String?): Int {
+        // s!! and println("ignored") inside a comment
+        val msg = "s!! println(1)"
+        return s?.length ?: msg.length
+    }
+invalid:
+  - |
+    fun badBang(s: String?): Int = s!!.length
+  - |
+    fun badPrintln(msg: String) {
+        println(msg)
+    }
+  - |
+    fun badPrint(msg: String) {
+        print(msg)
+    }

@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MPL-2.0
+id: python-no-file-wide-noqa
+valid:
+  - |
+    # Normal comment about linting
+    x = 1
+invalid:
+  - |
+    # ruff: noqa
+    x = 1
+  - |
+    # flake8: noqa
+    x = 1

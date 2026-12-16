@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: MPL-2.0
+id: rust-ffi-must-catch-unwind
+message: "Every exported `extern \"C\"` or `extern \"system\"` function must invoke a `catch_ffi_*`, `catch_jni_*`, `catch_unwind`, or `with_env` panic barrier inside its body (AGENTS.md §6)."
+severity: error
+language: rust
+files:
+  - crates/**/src/**
+rule:
+  kind: function_item
+  all:
+    - has:
+        kind: visibility_modifier
+    - has:
+        kind: function_modifiers
+        regex: 'extern\s+"(?:C|system)"'
+    - not:
+        has:
+          kind: block
+          has:
+            kind: call_expression
+            stopBy: end
+            has:
+              field: function
+              any:
+                - kind: identifier
+                  regex: '^(?:catch_(?:ffi|jni)_[a-z0-9_]+|catch_unwind)$'
+                - has:
+                    kind: identifier
+                    stopBy: end
+                    regex: '^(?:catch_(?:ffi|jni)_[a-z0-9_]+|catch_unwind)$'
+                - has:
+                    kind: field_identifier
+                    stopBy: end
+                    regex: '^with_env$'

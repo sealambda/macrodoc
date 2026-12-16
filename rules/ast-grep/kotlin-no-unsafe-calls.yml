@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: MPL-2.0
+id: kotlin-no-unsafe-calls
+message: "Kotlin `!!` non-null assertions and raw `print`/`println` calls are forbidden; use safe null handling (`?.`, `?:`) and Android `Log`."
+severity: error
+language: kotlin
+files:
+  - apps/android/app/src/**
+rule:
+  any:
+    - pattern: $X!!
+    - pattern: println($$$ARGS)
+    - pattern: print($$$ARGS)

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MPL-2.0
+# Hermetic direnv / Nix project-local caches & service state
+.direnv/
+.rumdl_cache/
+/build/
+
+# Rust
+/target/
+**/target/
+**/*.rs.bk
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# iOS / Xcode
+DerivedData/
+.build/
+.swiftpm/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+apps/ios/build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Android / Gradle
+.gradle/
+apps/android/build/
+apps/android/**/build/
+apps/android/local.properties
+apps/android/gradle/verification-metadata.xml.bak
+*.apk
+*.aab
+.cxx/
+
+# Banned ML & shader blobs
+*.onnx
+*.gguf
+*.spv
+*.tflite
+*.mlmodelc/
+*.metallib
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/

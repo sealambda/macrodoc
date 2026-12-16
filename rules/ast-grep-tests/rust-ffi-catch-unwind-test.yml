@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MPL-2.0
+id: rust-ffi-must-catch-unwind
+valid:
+  - |
+    pub unsafe extern "C" fn ok_c_abi() -> i32 {
+        catch_ffi_i32(|| 0)
+    }
+  - |
+    pub extern "C" fn ok_std_catch() -> i32 {
+        std::panic::catch_unwind(|| 0).unwrap_or(-1)
+    }
+  - |
+    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_ok() -> i32 {
+        catch_jni_i32(|| 0)
+    }
+  - |
+    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_env(mut env: Env) -> i32 {
+        env.with_env(|_| Ok(0)).into_outcome()
+    }
+invalid:
+  - |
+    pub unsafe extern "C" fn bad_c_abi() -> i32 {
+        // catch_unwind comment cannot spoof the AST check
+        0
+    }
+  - |
+    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_bad() -> i32 {
+        0
+    }

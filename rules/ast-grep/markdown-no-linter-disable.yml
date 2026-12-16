@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MPL-2.0
+id: markdown-no-linter-disable
+message: "Inline Vale/rumdl/markdownlint disable comments are forbidden; fix the prose or structure instead."
+severity: error
+language: html
+files:
+  - "**/*.md"
+rule:
+  kind: comment
+  regex: '(?i)^<!--\s*(?:vale\s+(?:off|\S+\s*=\s*no)|(?:rumdl|markdownlint)-disable)\b'

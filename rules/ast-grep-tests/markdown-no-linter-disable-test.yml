@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+id: markdown-no-linter-disable
+valid:
+  - |
+    <!-- Normal HTML comment in documentation -->
+invalid:
+  - |
+    <!-- vale off -->
+  - |
+    <!-- vale Google.Passive = NO -->
+  - |
+    <!-- rumdl-disable MD013 -->
+  - |
+    <!-- markdownlint-disable MD013 -->

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: MPL-2.0
+id: shell-no-file-wide-disable
+message: "All `# shellcheck disable=` suppressions are forbidden; fix the warning (use `# shellcheck source=/dev/null` for dynamic generated env files)."
+severity: error
+language: bash
+files:
+  - scripts/**
+  - packaging/**
+rule:
+  kind: comment
+  regex: '^#\s*shellcheck\s+disable='

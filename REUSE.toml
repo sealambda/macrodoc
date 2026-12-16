@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: MPL-2.0
+version = 1
+
+# First-party source files (.rs, .py, .swift, .kt, .kts, .sh, .nix, .h) carry
+# explicit per-file `SPDX-License-Identifier: MPL-2.0` headers; this first block
+# supplies canonical copyright metadata across the repository without inventing
+# a fallback license on source code.
+
+[[annotations]]
+path = "**"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Macrodoc Contributors"
+
+[[annotations]]
+path = [
+    ".cargo/**",
+    ".config/**",
+    ".editorconfig",
+    ".github/**",
+    ".gitleaks.toml",
+    ".gitignore",
+    ".rumdl.toml",
+    ".shellcheckrc",
+    ".swift-format",
+    ".swiftlint.yml",
+    ".taplo.toml",
+    ".vale/**",
+    ".vale.ini",
+    ".yamlfmt",
+    ".yamllint.yml",
+    "AGENTS.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "Cargo.lock",
+    "Cargo.toml",
+    "LICENSE",
+    "README.md",
+    "REUSE.toml",
+    "SECURITY.md",
+    "biome.json",
+    "clippy.toml",
+    "crates/*/Cargo.toml",
+    "crates/*/README.md",
+    "crates/*/proptest-regressions/**",
+    "deny.toml",
+    "docs/**",
+    "flake.lock",
+    "justfile",
+    "lefthook.yml",
+    "lychee.toml",
+    "packaging/altstore/source.json",
+    "packaging/fdroid/README.md",
+    "packaging/fdroid/core-cv-models.sha256",
+    "packaging/fdroid/org.macrodoc.app.fdroid.yml",
+    "packaging/fdroid/ort-deps.sha256",
+    "packaging/obtainium/macrodoc.json",
+    "pyproject.toml",
+    "rules/**",
+    "rust-toolchain.toml",
+    "rustfmt.toml",
+    "sgconfig.yml",
+    "treefmt.toml",
+    "uv.lock",
+    "_typos.toml",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Macrodoc Contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = [
+    "apps/android/app/src/main/AndroidManifest.xml",
+    "apps/android/app/src/main/assets/**",
+    "apps/android/app/src/main/res/**",
+    "apps/android/app/src/test/resources/**",
+    "apps/android/gradle/**",
+    "apps/ios/Macrodoc.xcodeproj/**",
+    "apps/ios/MacrodocApp/**/*.entitlements",
+    "apps/ios/MacrodocApp/**/*.plist",
+    "apps/ios/MacrodocApp/Assets.xcassets/**",
+    "apps/ios/MacrodocShareExt/**/*.entitlements",
+    "apps/ios/MacrodocShareExt/**/*.plist",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Macrodoc Contributors"
+SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = [
+    "apps/android/gradlew",
+    "apps/android/gradlew.bat",
+    "apps/android/gradle/wrapper/gradle-wrapper.jar",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Gradle Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+    "crates/macrodoc-imaging/assets/pdf.ttf",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Google Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = [
+    "crates/macrodoc-imaging/assets/sRGB-v4.icc",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Sauce Control (Compact ICC Profiles)"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = [
+    "python/src/macrodoc_dev/cleanroom/data/cc0_assets*.sha256",
+    "python/src/macrodoc_dev/cleanroom/data/cc0_assets_expanded_2k.json",
+    "python/src/macrodoc_dev/cleanroom/data/cc0_provenance.json",
+    "python/src/macrodoc_dev/icon/data/icon_assets.sha256",
+    "python/src/macrodoc_dev/icon/data/icon_provenance.json",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Macrodoc Contributors"
+SPDX-License-Identifier = "CC0-1.0"

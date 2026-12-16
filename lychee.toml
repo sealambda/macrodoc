@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: MPL-2.0
+# Hermetic 100% offline local link & heading-anchor verification.
+offline = true
+no_progress = true
+root_dir = "."
+exclude_path = [
+    ".direnv",
+    "target",
+    "build",
+    "LICENSES",
+]
+# Allow only relative paths and https/http (checked offline = ignored for network);
+# file:// URIs are rejected by gitleaks and fail offline resolution in the Nix sandbox.

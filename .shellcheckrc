@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+# Canonical ShellCheck configuration for all tracked *.sh scripts.
+external-sources=true
+severity=style
+enable=deprecate-which,avoid-nullary-conditions

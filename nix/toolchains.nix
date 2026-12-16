@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: MPL-2.0
+{
+  pkgs,
+  lib,
+  extraSources,
+}:
+
+let
+  rustToolchain = (pkgs.rust-bin.fromRustupToolchainFile ../rust-toolchain.toml).override {
+    extensions = [
+      "rust-src"
+      "rust-analyzer"
+    ];
+    targets = [
+      "aarch64-apple-darwin"
+      "aarch64-apple-ios"
+      "aarch64-apple-ios-sim"
+      "aarch64-linux-android"
+    ]
+    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.hostPlatform.rust.rustcTarget ];
+  };
+
+  ndkVersion = "30.0.16248370";
+  prebuiltTag = if pkgs.stdenv.hostPlatform.isDarwin then "darwin-x86_64" else "linux-x86_64";
+
+  androidComposition = pkgs.androidenv.composeAndroidPackages {
+    includeNDK = true;
+    ndkVersions = [ ndkVersion ];
+    platformVersions = [ "37" ];
+    buildToolsVersions = [ "37.0.0" ];
+    cmakeVersions = [ "4.1.2" ];
+    includeEmulator = false;
+    includeSystemImages = false;
+  };
+
+  androidSdk = androidComposition.androidsdk;
+  androidHome = "${androidSdk}/libexec/android-sdk";
+  ndkRoot = "${androidHome}/ndk/${ndkVersion}";
+  ndkToolchainBin = "${ndkRoot}/toolchains/llvm/prebuilt/${prebuiltTag}/bin";
+  diffoscopePkg = pkgs.diffoscopeMinimal.overridePythonAttrs (_: {
+    doCheck = false;
+  });
+
+  shlibExt = if pkgs.stdenv.hostPlatform.isDarwin then ".dylib" else ".so";
+
+  onnxruntimePkg = pkgs.onnxruntime;
+
+  ortMp11Src = pkgs.fetchFromGitHub {
+    name = "mp11-src";
+    owner = "boostorg";
+    repo = "mp11";
+    tag = "boost-1.82.0";
+    hash = "sha256-cLPvjkf2Au+B19PJNrUkTW/VPxybi1MpPxnIl4oo4/o=";
+  };
+
+  ortOnnxSrc = pkgs.fetchFromGitHub {
+    name = "onnx-src";
+    owner = "onnx";
+    repo = "onnx";
+    tag = "v1.21.0";
+    hash = "sha256-eF6BdTwTuHh6ckuLGN1d6z2GLU47lPqtzu4zIv8+cTs=";
+  };
+
+  ortDlpackSrc = pkgs.fetchFromGitHub {
+    name = "dlpack-src";
+    owner = "dmlc";
+    repo = "dlpack";
+    rev = "5c210da409e7f1e51ddf445134a4376fdbd70d7d";
+    hash = "sha256-YqgzCyNywixebpHGx16tUuczmFS5pjCz5WjR89mv9eI=";
+  };
+
+  valeBundle = import ./vale.nix {
+    inherit pkgs;
+    inherit (extraSources)
+      vale-std
+      vale-modelese
+      vale-global-english
+      vale-a11y
+      ;
+  };
+  valeStylesBundle = valeBundle.styles;
+  valeConfigFile = valeBundle.config;
+
+  # Deterministic offline git snapshot of RustSec/advisory-db for cargo-deny.
+  advisoryDb =
+    pkgs.runCommand "macrodoc-rustsec-advisory-db"
+      {
+        nativeBuildInputs = [ pkgs.git ];
+      }
+      ''
+        mkdir -p "$out"
+        cp -R "${extraSources.rustsec-advisory-db}/." "$out/"
+        chmod -R u+w "$out"
+        cd "$out"
+        git init -q
+        git config user.name "Macrodoc Nix Snapshot"
+        git config user.email "noreply@macrodoc.local"
+        GIT_AUTHOR_DATE="2026-12-15T00:00:00Z" \
+          GIT_COMMITTER_DATE="2026-12-15T00:00:00Z" \
+          git add -A
+        GIT_AUTHOR_DATE="2026-12-15T00:00:00Z" \
+          GIT_COMMITTER_DATE="2026-12-15T00:00:00Z" \
+          git commit -q -m "RustSec advisory-db snapshot"
+      '';
+
+  pythonMl = pkgs.python3.withPackages (
+    ps: with ps; [
+      numpy
+      onnx
+      pillow
+      pytest
+      pyyaml
+      setuptools
+    ]
+  );
+
+  notoFontsCjk = pkgs.noto-fonts-cjk-sans;
+in
+{
+  inherit
+    rustToolchain
+    androidComposition
+    androidSdk
+    androidHome
+    ndkVersion
+    ndkRoot
+    ndkToolchainBin
+    diffoscopePkg
+    onnxruntimePkg
+    pythonMl
+    notoFontsCjk
+    valeStylesBundle
+    valeConfigFile
+    advisoryDb
+    ;
+
+  env = {
+    TYPST_FONT_PATHS = "${notoFontsCjk}/share/fonts";
+    ANDROID_HOME = androidHome;
+    ANDROID_SDK_ROOT = androidHome;
+    ANDROID_NDK_HOME = ndkRoot;
+    ANDROID_NDK_ROOT = ndkRoot;
+    JAVA_HOME = "${pkgs.jdk21}";
+    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "${ndkToolchainBin}/aarch64-linux-android37-clang";
+    CC_aarch64_linux_android = "${ndkToolchainBin}/aarch64-linux-android37-clang";
+    AR_aarch64_linux_android = "${ndkToolchainBin}/llvm-ar";
+    ORT_DYLIB_PATH = "${onnxruntimePkg}/lib/libonnxruntime${shlibExt}";
+    MACRODOC_ORT_SRC = "${onnxruntimePkg.src}";
+    MACRODOC_ORT_SRC_ONNX = "${ortOnnxSrc}";
+    MACRODOC_ORT_SRC_DLPACK = "${ortDlpackSrc}";
+    MACRODOC_ORT_SRC_DATE = "${pkgs.howard-hinnant-date.src}";
+    MACRODOC_ORT_SRC_MICROSOFT_GSL = "${pkgs.microsoft-gsl.src}";
+    MACRODOC_ORT_SRC_MP11 = "${ortMp11Src}";
+    VALE_STYLES_PATH = "${valeStylesBundle}";
+    VALE_CONFIG_PATH = "${valeConfigFile}";
+    MACRODOC_ADVISORY_DB_SRC = "${advisoryDb}";
+  };
+}

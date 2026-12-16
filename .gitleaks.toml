@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: MPL-2.0
+# Canonical Gitleaks secret, host-path, Apple UDID/Team ID, and key-leak scanner.
+title = "Macrodoc Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "macrodoc-host-user-path"
+description = "Hardcoded local user home path or file:///Users URI leaked into repository"
+regex = '''(?:file://)?(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/|C:\\Users\\[A-Za-z0-9._-]+\\)'''
+tags = ["pii", "host-path"]
+
+[[rules]]
+id = "macrodoc-apple-physical-udid"
+description = "Physical Apple Silicon iOS device UDID leaked into repository"
+regex = '''\b00008[0-9]{3}-[0-9A-Fa-f]{16}\b'''
+tags = ["pii", "ios-udid"]
+
+[[rules]]
+id = "macrodoc-apple-team-id"
+description = "Personal Apple Developer Team ID hardcoded in repo file"
+regex = '''DEVELOPMENT_TEAM\s*[:=]\s*["']?[A-Z0-9]{10}["']?'''
+tags = ["pii", "ios-team"]
+
+[[rules]]
+id = "macrodoc-minisign-secret-key"
+description = "Minisign secret key header leaked into repository"
+regex = '''untrusted comment:\s*minisign (?:encrypted )?secret key'''
+tags = ["secret", "minisign"]
+
+[[rules]]
+id = "macrodoc-sqlcipher-raw-key"
+description = "Hardcoded SQLCipher 256-bit raw hex key pragma outside test code"
+regex = '''PRAGMA\s+key\s*=\s*["']x'[0-9a-fA-F]{64}'["']'''
+tags = ["secret", "sqlcipher"]
+[rules.allowlist]
+paths = [
+    '''^crates/.*/tests/''',
+    '''^crates/macrodoc-vault/src/db\.rs$''',
+    '''^apps/ios/MacrodocTests/''',
+]
+
+[allowlist]
+description = "Ignore build artifacts, lockfiles, and Gitleaks config itself"
+paths = [
+    '''^\.gitleaks\.toml$''',
+    '''^\.direnv/''',
+    '''^target/''',
+    '''^apps/android/\.gradle/''',
+    '''^apps/android/build/''',
+    '''^apps/android/app/build/''',
+    '''^apps/android/app/\.cxx/''',
+    '''^apps/ios/build/''',
+    '''^Cargo\.lock$''',
+    '''^flake\.lock$''',
+    '''^uv\.lock$''',
+    '''^apps/android/gradle/verification-metadata\.xml$''',
+]
+regexes = [
+    '''/Users/<user>/''',
+    '''/home/<user>/''',
+]
