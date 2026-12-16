@@ -52,13 +52,14 @@ run_gitleaks_check() {
 
 run_banned_blob_check() {
   local bad
+  local pattern='(\.(onnx|gguf|spv|wasm|tflite|metallib|apk|aab|ipa|jks|keystore|p8|p12|pfx|pkcs12|cer|pem|key|der|mobileprovision)$|(^|/)(google-services\.json|signing\.env|ExportOptions\.plist|.*play-service-account.*\.json)$)'
   if [ -d "$REPO_ROOT/.git" ]; then
-    bad="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard | grep -Ei '\.(onnx|gguf|spv|wasm|tflite|metallib|apk|ipa|jks|keystore|p12|mobileprovision)$' || true)"
+    bad="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard | grep -Ei "$pattern" || true)"
   else
-    bad="$(find . -type f | grep -Ei '\.(onnx|gguf|spv|wasm|tflite|metallib|apk|ipa|jks|keystore|p12|mobileprovision)$' || true)"
+    bad="$(find . -type f | grep -Ei "$pattern" || true)"
   fi
   if [ -n "$bad" ]; then
-    echo "FAIL: banned binary artifact in repository tree:" >&2
+    echo "FAIL: banned binary or signing credential artifact in repository tree:" >&2
     printf '%s\n' "$bad" >&2
     exit 1
   fi

@@ -44,6 +44,24 @@ apps/android/gradle/verification-metadata.xml.bak
 *.mlmodelc/
 *.metallib
 
+# Signing credentials & store secrets (store locally under .direnv/secrets/ chmod 600)
+*.p8
+*.p12
+*.pfx
+*.pkcs12
+*.cer
+*.pem
+*.key
+*.der
+*.jks
+*.keystore
+*.mobileprovision
+*.xcarchive
+google-services.json
+*play-service-account*.json
+signing.env
+ExportOptions.plist
+
 # OS / Editor
 .DS_Store
 .idea/

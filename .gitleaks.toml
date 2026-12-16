@@ -19,9 +19,15 @@ tags = ["pii", "ios-udid"]
 
 [[rules]]
 id = "macrodoc-apple-team-id"
-description = "Personal Apple Developer Team ID hardcoded in repo file"
-regex = '''DEVELOPMENT_TEAM\s*[:=]\s*["']?[A-Z0-9]{10}["']?'''
+description = "Personal or organization Apple Developer Team ID hardcoded in repo file"
+regex = '''(?:IOS_)?DEVELOPMENT_TEAM\s*[:=]\s*["']?[A-Z0-9]{10}["']?'''
 tags = ["pii", "ios-team"]
+
+[[rules]]
+id = "macrodoc-store-signing-secret"
+description = "Hardcoded App Store Connect API credentials or Android keystore password"
+regex = '''(?:ASC_API_ISSUER_ID\s*[:=]\s*["']?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}["']?|MACRODOC_ANDROID_KEY(?:STORE)?_PASSWORD\s*[:=]\s*["']?[^\s"'$]{4,}["']?)'''
+tags = ["secret", "store-signing"]
 
 [[rules]]
 id = "macrodoc-minisign-secret-key"
@@ -41,7 +47,7 @@ paths = [
     '''^apps/ios/MacrodocTests/''',
 ]
 
-[allowlist]
+[[allowlists]]
 description = "Ignore build artifacts, lockfiles, and Gitleaks config itself"
 paths = [
     '''^\.gitleaks\.toml$''',
@@ -60,4 +66,15 @@ paths = [
 regexes = [
     '''/Users/<user>/''',
     '''/home/<user>/''',
+]
+
+[[allowlists]]
+description = "Public SHA-256 APK signing certificate fingerprint in F-Droid metadata"
+condition = "AND"
+paths = [
+    '''^packaging/fdroid/com\.sealambda\.macrodoc\.fdroid\.yml$''',
+]
+regexTarget = "line"
+regexes = [
+    '''^AllowedAPKSigningKeys:\s+[0-9a-f]{64}$''',
 ]
