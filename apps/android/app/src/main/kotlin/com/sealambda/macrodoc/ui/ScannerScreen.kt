@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app.ui
+package com.sealambda.macrodoc.ui
 
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -62,9 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import com.sealambda.macrodoc.camera.PixelCameraController
+import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import kotlinx.coroutines.CancellationException
-import org.macrodoc.app.camera.PixelCameraController
-import org.macrodoc.app.security.StrongBoxKeystoreBridge
 import uniffi.macrodoc_ffi.FfiCaptureProfile
 import uniffi.macrodoc_ffi.FfiFlushSummary
 import uniffi.macrodoc_ffi.FfiLanPackCatalogEntry

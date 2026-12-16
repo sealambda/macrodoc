@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app
+package com.sealambda.macrodoc
 
 import android.hardware.HardwareBuffer
 import android.os.ParcelFileDescriptor
@@ -7,7 +7,7 @@ import android.os.ParcelFileDescriptor
 /**
  * Zero-copy data-plane JNI bridge for Pixel Android 17 (API 37):
  * - Direct Rust JNI exports inside `libmacrodoc_ffi.so`
- *   (`Java_org_macrodoc_app_NativeFrameBridge_*`).
+ *   (`Java_com_sealambda_macrodoc_NativeFrameBridge_*`).
  * - Bulk frames and PDFs cross strictly via `HardwareBuffer` or POSIX `int fd`.
  * - Control-plane calls (< 10 Hz, < 4 KiB) invoke `uniffi.macrodoc_ffi.macrodocControl*` directly.
  */

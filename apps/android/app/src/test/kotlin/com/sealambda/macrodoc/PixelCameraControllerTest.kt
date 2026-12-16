@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app
+package com.sealambda.macrodoc
 
-import org.macrodoc.app.camera.PixelCameraController
-import org.macrodoc.app.camera.PixelCameraController.RoiRect
+import com.sealambda.macrodoc.camera.PixelCameraController
+import com.sealambda.macrodoc.camera.PixelCameraController.RoiRect
 
 class PixelCameraControllerTest {
     private fun assertEquals(expected: Any?, actual: Any?, label: String) {

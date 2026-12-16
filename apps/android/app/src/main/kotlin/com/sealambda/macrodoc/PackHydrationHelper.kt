@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app
+package com.sealambda.macrodoc
 
 import android.content.ContentResolver
 import android.content.res.AssetManager

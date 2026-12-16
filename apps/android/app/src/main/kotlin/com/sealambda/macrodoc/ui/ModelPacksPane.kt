@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app.ui
+package com.sealambda.macrodoc.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts

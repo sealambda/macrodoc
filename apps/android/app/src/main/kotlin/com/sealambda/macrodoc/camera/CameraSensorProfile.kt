@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app.camera
+package com.sealambda.macrodoc.camera
 
 import android.graphics.ImageFormat
 import android.graphics.Rect

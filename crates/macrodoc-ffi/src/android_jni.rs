@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Direct Rust JNI exports for `org.macrodoc.app.NativeFrameBridge` so `libmacrodoc_ffi.so`
+//! Direct Rust JNI exports for `com.sealambda.macrodoc.NativeFrameBridge` so `libmacrodoc_ffi.so`
 //! is the single Android native shared library with zero C11 JNI glue.
 
 #[cfg(any(target_os = "android", test))]
@@ -152,7 +152,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_createEngine<'caller>(
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_createEngine<'caller>(
         mut unowned_env: EnvUnowned<'caller>,
         _class: JClass<'caller>,
         spool_root: JString<'caller>,
@@ -181,7 +181,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_pushImuSample<'caller>(
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_pushImuSample<'caller>(
         _unowned_env: EnvUnowned<'caller>,
         _class: JClass<'caller>,
         engine_ptr: jlong,
@@ -238,7 +238,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_analyzeViewfinderHardwareBuffer<
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_analyzeViewfinderHardwareBuffer<
         'caller,
     >(
         mut unowned_env: EnvUnowned<'caller>,
@@ -307,7 +307,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_submitStillHardwareBuffer<
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_submitStillHardwareBuffer<
         'caller,
     >(
         mut unowned_env: EnvUnowned<'caller>,
@@ -373,7 +373,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_clearBatch<'caller>(
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_clearBatch<'caller>(
         _unowned_env: EnvUnowned<'caller>,
         _class: JClass<'caller>,
         engine_ptr: jlong,
@@ -394,7 +394,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_redewarpPage<'caller>(
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_redewarpPage<'caller>(
         _unowned_env: EnvUnowned<'caller>,
         _class: JClass<'caller>,
         engine_ptr: jlong,
@@ -419,7 +419,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_streamDecryptedPdfToFd<
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_streamDecryptedPdfToFd<
         'caller,
     >(
         mut unowned_env: EnvUnowned<'caller>,
@@ -455,7 +455,9 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_sealImportFdHpke<'caller>(
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_sealImportFdHpke<
+        'caller,
+    >(
         mut unowned_env: EnvUnowned<'caller>,
         _class: JClass<'caller>,
         src_fd: jint,
@@ -485,7 +487,9 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_org_macrodoc_app_NativeFrameBridge_notifySystemPressure<'caller>(
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_notifySystemPressure<
+        'caller,
+    >(
         _unowned_env: EnvUnowned<'caller>,
         _class: JClass<'caller>,
         engine_ptr: jlong,

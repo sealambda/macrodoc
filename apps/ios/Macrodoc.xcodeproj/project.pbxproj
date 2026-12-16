@@ -537,7 +537,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc;
 				PRODUCT_NAME = Macrodoc;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
@@ -562,7 +562,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.sideload;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload;
 				PRODUCT_MODULE_NAME = Macrodoc;
 				PRODUCT_NAME = "Macrodoc-Sideload";
 				SDKROOT = iphoneos;
@@ -588,7 +588,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc;
 				PRODUCT_NAME = Macrodoc;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
@@ -606,7 +606,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.sideload.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload";
@@ -624,7 +624,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.share;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.share;
 				PRODUCT_NAME = MacrodocShareExt;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -641,7 +641,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.sideload.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload";
@@ -659,7 +659,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.share;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.share;
 				PRODUCT_NAME = MacrodocShareExt;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -773,7 +773,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.sideload;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload;
 				PRODUCT_MODULE_NAME = Macrodoc;
 				PRODUCT_NAME = "Macrodoc-Sideload";
 				SDKROOT = iphoneos;
@@ -792,7 +792,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc";
@@ -809,7 +809,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc";

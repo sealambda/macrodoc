@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app
+package com.sealambda.macrodoc
 
 import org.junit.platform.commons.support.ReflectionSupport
 import org.junit.platform.engine.EngineDiscoveryRequest
@@ -63,7 +63,7 @@ class MacrodocUnitTestEngine : TestEngine {
                 if (pkgSelectors.isNotEmpty()) {
                     pkgSelectors.map { it.packageName }
                 } else {
-                    listOf("org.macrodoc.app")
+                    listOf("com.sealambda.macrodoc")
                 }
             for (pkg in packages) {
                 candidateClasses.addAll(

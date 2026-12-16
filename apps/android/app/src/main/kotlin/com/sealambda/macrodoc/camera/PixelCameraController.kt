@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app.camera
+package com.sealambda.macrodoc.camera
 
 import android.Manifest
 import android.annotation.SuppressLint
@@ -33,10 +33,10 @@ import android.util.Log
 import android.util.Size
 import android.view.Surface
 import androidx.core.content.ContextCompat
+import com.sealambda.macrodoc.NativeFrameBridge
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
-import org.macrodoc.app.NativeFrameBridge
 
 /**
  * Pixel Android 17 (API 37) zero-copy Camera2, IMU shutter gate, ART heap guard & PWLE haptics

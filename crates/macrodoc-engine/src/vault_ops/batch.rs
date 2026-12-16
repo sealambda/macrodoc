@@ -122,7 +122,7 @@ fn recover_existing_batch(
     let mut mgr = OutboxManager::open(
         args.outbox_root,
         &staged_ingress,
-        "org.macrodoc.outbox.kek.v1",
+        "com.sealambda.macrodoc.outbox.kek.v1",
         args.kek_outbox,
     )
     .map_err(|e| VaultOpError::Unavailable(format!("open outbox: {e}")))?;
@@ -308,7 +308,7 @@ fn enqueue_batch_pdf_to_outbox(
     let mut mgr = OutboxManager::open(
         args.outbox_root,
         &staged_ingress,
-        "org.macrodoc.outbox.kek.v1",
+        "com.sealambda.macrodoc.outbox.kek.v1",
         args.kek_outbox,
     )
     .map_err(|e| VaultOpError::Unavailable(format!("open outbox: {e}")))?;

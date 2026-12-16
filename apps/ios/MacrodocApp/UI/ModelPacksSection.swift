@@ -332,7 +332,7 @@ private struct PackQrCameraPreview: UIViewRepresentable {
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
         private let onScanned: (String) -> Void
         private let session = AVCaptureSession()
-        private let queue = DispatchQueue(label: "org.macrodoc.pack.qr")
+        private let queue = DispatchQueue(label: "com.sealambda.macrodoc.pack.qr")
         private var didEmit = false
 
         init(onScanned: @escaping (String) -> Void) {

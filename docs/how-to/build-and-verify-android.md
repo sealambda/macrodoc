@@ -46,7 +46,7 @@ Validate host Android pressure wiring offline without a connected handset:
 m-hw-android --dry-run
 ```
 
-On a USB-connected Pixel running `Android 17+`, `m-hw-android` captures `adb shell dumpsys meminfo --package org.macrodoc.app` and `dumpsys activity services`, rejects any `foregroundServiceType="dataSync"` service, and runs `org.macrodoc.benchmark` instrumentation if installed:
+On a USB-connected Pixel running `Android 17+`, `m-hw-android` captures `adb shell dumpsys meminfo --package com.sealambda.macrodoc` and `dumpsys activity services`, rejects any `foregroundServiceType="dataSync"` service, and runs `com.sealambda.macrodoc.benchmark` instrumentation if installed:
 
 ```bash
 m-hw-android --serial "<DEVICE_SERIAL>"

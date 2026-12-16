@@ -41,7 +41,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>org.macrodoc.packs</string>
+			<string>com.sealambda.macrodoc.packs</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>macrodoc-packs</string>

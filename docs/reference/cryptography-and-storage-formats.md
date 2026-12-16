@@ -12,7 +12,7 @@ This reference specifies the on-disk encrypted formats, key hierarchy, `SQLCiphe
 - **Tier 2 (`AfterFirstUnlock`):** Hardware `KEK_outbox` wraps ephemeral per-job 256-bit `K_job` keys inside `outbox_spool/outbox.sqlite` (72-hour TTL, shredded with `PRAGMA secure_delete = ON` + `wal_checkpoint(TRUNCATE)` on remote ACK while `K_vault` remains zeroed).
 - **Volatile spool key:** Ephemeral capture overflow spools encrypt under a RAM-only `K_spool` (`512 MiB` disk cap; crash-leftover `spool_*.mdocstr*` files sweep on startup).
 - **Lock timing:** `0 s` immediate volatile-verified zero-wipe on screen lock (`< 5 ms`), `15 s` unlocked app-switch grace timer.
-- **Keychain scoping on iOS:** Every `SecItem*` entry uses `kSecAttrService = "org.macrodoc.app.v1.<vault_uuid>"`, `*ThisDeviceOnly`, and `NSFileProtectionComplete` on `vault/`; `Macrodoc-Sideload` omits `kSecAttrAccessGroup` and keeps `vault_uuid.txt` synchronized across recovery restores.
+- **Keychain scoping on iOS:** Every `SecItem*` entry uses `kSecAttrService = "com.sealambda.macrodoc.v1.<vault_uuid>"`, `*ThisDeviceOnly`, and `NSFileProtectionComplete` on `vault/`; `Macrodoc-Sideload` omits `kSecAttrAccessGroup` and keeps `vault_uuid.txt` synchronized across recovery restores.
 
 ## 2. Encrypted File Formats
 

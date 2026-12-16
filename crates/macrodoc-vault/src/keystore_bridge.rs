@@ -37,7 +37,7 @@ pub enum HardwareKeyProtectionTier {
 ///
 /// Always omits `kSecAttrAccessGroup` (`access_group = None`) so `Macrodoc-Sideload.ipa`
 /// remains strictly 1-App-ID without App-Group entitlements, and namespaces
-/// `kSecAttrService = "org.macrodoc.app.v1.<vault_uuid>"`.
+/// `kSecAttrService = "com.sealambda.macrodoc.v1.<vault_uuid>"`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IosKeychainDescriptor {
     pub service: String,
@@ -57,7 +57,7 @@ impl IosKeychainDescriptor {
             }
         };
         Self {
-            service: format!("org.macrodoc.app.v1.{vault_uuid}"),
+            service: format!("com.sealambda.macrodoc.v1.{vault_uuid}"),
             account: account.to_owned(),
             access_group: None,
             protection_class,
@@ -631,7 +631,7 @@ mod tests {
         );
         assert_eq!(
             desc.service,
-            "org.macrodoc.app.v1.0195a3b0-1111-7000-8000-abcdef012345"
+            "com.sealambda.macrodoc.v1.0195a3b0-1111-7000-8000-abcdef012345"
         );
         assert_eq!(desc.access_group, None);
         assert_eq!(

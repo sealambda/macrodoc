@@ -165,7 +165,7 @@ public struct PackPairingConfig: Codable, Equatable, Sendable {
 
 /// Hardware-backed iOS 27 Keystore bridge:
 /// - `SecureEnclave.P256` ECIES key-wrapping (`KEK_vault`).
-/// - Strict `kSecAttrService = "org.macrodoc.app.v1.<vault_uuid>"` namespacing.
+/// - Strict `kSecAttrService = "com.sealambda.macrodoc.v1.<vault_uuid>"` namespacing.
 /// - Omits `kSecAttrAccessGroup` on `Macrodoc-Sideload`.
 /// - Derives `SK_ingress`/`PK_ingress` deterministically from `K_vault` in memory upon unlock.
 /// - `0 s` screen-lock wipe + `15 s` unlocked app-switch grace.
@@ -208,7 +208,7 @@ public final class IosKeystoreBridge: ObservableObject {
             uuid = fresh
         }
         self.vaultUUID = uuid
-        self.keychainService = "org.macrodoc.app.v1.\(uuid)"
+        self.keychainService = "com.sealambda.macrodoc.v1.\(uuid)"
 
         self.recoveryConfigured = UserDefaults.standard.bool(forKey: "macrodoc.recovery.configured.\(uuid)")
         registerLifecycleObservers()
@@ -481,7 +481,7 @@ public final class IosKeystoreBridge: ObservableObject {
         }
 
         // Persist and adopt the restored vault UUID BEFORE saving K_vault into Keychain so
-        // cold-launch unlock queries the matching `kSecAttrService = org.macrodoc.app.v1.<uuid>`.
+        // cold-launch unlock queries the matching `kSecAttrService = com.sealambda.macrodoc.v1.<uuid>`.
         let restoredUuid = meta.vaultUuidHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !restoredUuid.isEmpty else {
             throw KeystoreError.backupCorrupted
@@ -491,7 +491,7 @@ public final class IosKeystoreBridge: ObservableObject {
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         )
         self.vaultUUID = restoredUuid
-        self.keychainService = "org.macrodoc.app.v1.\(restoredUuid)"
+        self.keychainService = "com.sealambda.macrodoc.v1.\(restoredUuid)"
 
         let wrapped = try wrapWithSecureEnclave(plaintextKey: meta.kVaultBytes)
         try saveKeychainData(

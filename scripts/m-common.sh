@@ -188,15 +188,15 @@ assert_android_ffi_jni_exports() {
   local dyn_syms jni_sym
   dyn_syms="$("$readelf_bin" --dyn-syms "$so")"
   for jni_sym in \
-    Java_org_macrodoc_app_NativeFrameBridge_createEngine \
-    Java_org_macrodoc_app_NativeFrameBridge_pushImuSample \
-    Java_org_macrodoc_app_NativeFrameBridge_analyzeViewfinderHardwareBuffer \
-    Java_org_macrodoc_app_NativeFrameBridge_submitStillHardwareBuffer \
-    Java_org_macrodoc_app_NativeFrameBridge_clearBatch \
-    Java_org_macrodoc_app_NativeFrameBridge_redewarpPage \
-    Java_org_macrodoc_app_NativeFrameBridge_streamDecryptedPdfToFd \
-    Java_org_macrodoc_app_NativeFrameBridge_sealImportFdHpke \
-    Java_org_macrodoc_app_NativeFrameBridge_notifySystemPressure; do
+    Java_com_sealambda_macrodoc_NativeFrameBridge_createEngine \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_pushImuSample \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_analyzeViewfinderHardwareBuffer \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_submitStillHardwareBuffer \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_clearBatch \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_redewarpPage \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_streamDecryptedPdfToFd \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_sealImportFdHpke \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_notifySystemPressure; do
     if ! printf '%s\n' "$dyn_syms" | grep -q " $jni_sym$"; then
       echo "FAIL: $so missing JNI export $jni_sym" >&2
       exit 1

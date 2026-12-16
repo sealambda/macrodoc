@@ -51,7 +51,7 @@ path = [
     "packaging/altstore/source.json",
     "packaging/fdroid/README.md",
     "packaging/fdroid/core-cv-models.sha256",
-    "packaging/fdroid/org.macrodoc.app.fdroid.yml",
+    "packaging/fdroid/com.sealambda.macrodoc.fdroid.yml",
     "packaging/fdroid/ort-deps.sha256",
     "packaging/obtainium/macrodoc.json",
     "pyproject.toml",

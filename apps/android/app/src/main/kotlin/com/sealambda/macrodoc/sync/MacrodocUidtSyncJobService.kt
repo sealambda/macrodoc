@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app.sync
+package com.sealambda.macrodoc.sync
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
  */
 class MacrodocUidtSyncJobService : JobService() {
     private companion object {
-        const val CHANNEL_ID = "org.macrodoc.app.outbox_sync"
+        const val CHANNEL_ID = "com.sealambda.macrodoc.outbox_sync"
         const val NOTIFICATION_ID = 0x4D44_5550
     }
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app.sync
+package com.sealambda.macrodoc.sync
 
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
@@ -17,11 +17,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.macrodoc.app.security.StrongBoxKeystoreBridge
 import uniffi.macrodoc_ffi.FfiFlushSummary
 import uniffi.macrodoc_ffi.FfiNetworkPolicy
 import uniffi.macrodoc_ffi.macrodocControlEvaluateSyncNetworkPolicy
@@ -86,7 +86,7 @@ class MacrodocSyncWorker(
         const val KEY_PAYLOAD_BYTES = "payload_bytes"
         const val KEY_USER_INITIATED = "user_initiated"
         const val FIVE_MIB_BYTES: Long = 5L * 1024L * 1024L
-        private const val UNIQUE_OUTBOX_WORK = "org.macrodoc.app.outbox_flush"
+        private const val UNIQUE_OUTBOX_WORK = "com.sealambda.macrodoc.outbox_flush"
         private const val UIDT_JOB_ID = 0x4D44_5549 // "MDUI"
 
         suspend fun executeOutboxFlush(

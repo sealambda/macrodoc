@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app
+package com.sealambda.macrodoc
 
 import android.app.Application
 import androidx.work.Configuration
 
 /**
  * Configures a dedicated WorkManager JobScheduler ID range disjoint from
- * [org.macrodoc.app.sync.MacrodocSyncWorker]'s direct UIDT JobScheduler ID (`0x4D44_5549`).
+ * [com.sealambda.macrodoc.sync.MacrodocSyncWorker]'s direct UIDT JobScheduler ID (`0x4D44_5549`).
  */
 class MacrodocApplication : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration

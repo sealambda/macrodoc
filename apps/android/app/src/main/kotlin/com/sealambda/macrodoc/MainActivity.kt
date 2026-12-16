@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app
+package com.sealambda.macrodoc
 
 import android.Manifest
 import android.app.ActivityManager
@@ -29,19 +29,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import com.sealambda.macrodoc.camera.PixelCameraController
+import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
+import com.sealambda.macrodoc.sync.MacrodocSyncWorker
+import com.sealambda.macrodoc.ui.ModelPackActions
+import com.sealambda.macrodoc.ui.ScannerCaptureActions
+import com.sealambda.macrodoc.ui.ScannerScreen
+import com.sealambda.macrodoc.ui.ScannerUiState
+import com.sealambda.macrodoc.ui.VaultSyncActions
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.macrodoc.app.camera.PixelCameraController
-import org.macrodoc.app.security.StrongBoxKeystoreBridge
-import org.macrodoc.app.sync.MacrodocSyncWorker
-import org.macrodoc.app.ui.ModelPackActions
-import org.macrodoc.app.ui.ScannerCaptureActions
-import org.macrodoc.app.ui.ScannerScreen
-import org.macrodoc.app.ui.ScannerUiState
-import org.macrodoc.app.ui.VaultSyncActions
 import uniffi.macrodoc_ffi.FfiCaptureProfile
 import uniffi.macrodoc_ffi.FfiSearchHit
 import uniffi.macrodoc_ffi.macrodocControlSetModelsRoot

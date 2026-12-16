@@ -101,7 +101,8 @@ public final class ShareViewController: UIViewController {
             extensionContext?.completeRequest(returningItems: nil)
         } else {
             let err = NSError(
-                domain: "org.macrodoc.share", code: -1, userInfo: [NSLocalizedDescriptionKey: message])
+                domain: "com.sealambda.macrodoc.share", code: -1,
+                userInfo: [NSLocalizedDescriptionKey: message])
             extensionContext?.cancelRequest(withError: err)
         }
     }

@@ -37,7 +37,7 @@ Dry-run first:
 m-ios-deploy build --dry-run
 ```
 
-Build and then install `Macrodoc-Sideload` onto a USB-connected iPhone through `xcrun devicectl` (custom `IOS_BUNDLE_PREFIX` applies only to `--variant sideload`, deriving bundle ID `${IOS_BUNDLE_PREFIX}.app`):
+Build and then install `Macrodoc-Sideload` onto a USB-connected iPhone through `xcrun devicectl` (custom `IOS_BUNDLE_PREFIX` applies only to `--variant sideload`, deriving bundle ID `${IOS_BUNDLE_PREFIX}.sideload`):
 
 ```bash
 DEVELOPMENT_TEAM="<TEAM_ID>" IOS_BUNDLE_PREFIX="com.example.macrodoc" \
@@ -45,11 +45,11 @@ DEVELOPMENT_TEAM="<TEAM_ID>" IOS_BUNDLE_PREFIX="com.example.macrodoc" \
 m-ios-deploy install --variant sideload --device "<DEVICE_UDID>"
 ```
 
-To copy signed model packs over USB-C into the app container (`${IOS_BUNDLE_PREFIX}.app`):
+To copy signed model packs over USB-C into the app container (`${IOS_BUNDLE_PREFIX}.sideload`; omit `--variant sideload` for `Macrodoc-Full`):
 
 ```bash
 IOS_BUNDLE_PREFIX="com.example.macrodoc" \
-  m-ios-deploy stage-packs --device "<DEVICE_UDID>"
+  m-ios-deploy stage-packs --variant sideload --device "<DEVICE_UDID>"
 ```
 
 ## 3. Run Physical iPhone Hardware Profiling (`m-hw-ios`)

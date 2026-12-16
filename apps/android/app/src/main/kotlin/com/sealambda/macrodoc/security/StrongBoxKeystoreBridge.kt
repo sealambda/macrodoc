@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app.security
+package com.sealambda.macrodoc.security
 
 import android.content.Context
 import android.content.pm.PackageManager
@@ -40,7 +40,7 @@ import uniffi.macrodoc_ffi.macrodocControlUnlockVault
 class StrongBoxKeystoreBridge(private val context: Context) {
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val PREFS_NAME = "org.macrodoc.keystore.meta"
+        private const val PREFS_NAME = "com.sealambda.macrodoc.keystore.meta"
         private const val PREF_VAULT_UUID_HEX = "vault_uuid_hex"
         private const val PREF_PACK_CATALOG_URL = "pack_catalog_url"
         private const val PREF_PACK_PUBKEY_MINISIGN = "pack_pubkey_minisign"
@@ -49,8 +49,8 @@ class StrongBoxKeystoreBridge(private val context: Context) {
         private const val K_OUTBOX_BLOB = "k_outbox.bin"
         private const val TARGET_CONFIGS_BLOB = "target_configs.bin"
 
-        const val VAULT_KEK_ALIAS = "org.macrodoc.vault.kek.v1"
-        const val OUTBOX_KEK_ALIAS = "org.macrodoc.outbox.kek.v1"
+        const val VAULT_KEK_ALIAS = "com.sealambda.macrodoc.vault.kek.v1"
+        const val OUTBOX_KEK_ALIAS = "com.sealambda.macrodoc.outbox.kek.v1"
         private const val GCM_TAG_BITS = 128
     }
 

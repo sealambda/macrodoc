@@ -16,12 +16,12 @@ Android 15–17 devices enforce `16 KiB` memory page alignment for native librar
 
 ## Considered Options
 
-- **Option 1:** Export all `Java_org_macrodoc_app_NativeFrameBridge_*` `JNI` symbols directly from Rust (`libmacrodoc_ffi.so`, `arm64-v8a`, `compileSdk = minSdk = targetSdk = 37`, `NDK r30 LTS`, `-Wl,-z,max-page-size=16384`, `--build-id=none`, `useLegacyPackaging = false`, zero C11 `native-bridge`), build dual iOS targets (`Macrodoc-Full` + strictly `1-App-ID` `Macrodoc-Sideload`), and place all release recipes/feeds under `packaging/{fdroid,altstore,obtainium}/`.
+- **Option 1:** Export all `Java_com_sealambda_macrodoc_NativeFrameBridge_*` `JNI` symbols directly from Rust (`libmacrodoc_ffi.so`, `arm64-v8a`, `compileSdk = minSdk = targetSdk = 37`, `NDK r30 LTS`, `-Wl,-z,max-page-size=16384`, `--build-id=none`, `useLegacyPackaging = false`, zero C11 `native-bridge`), build dual iOS targets (`Macrodoc-Full` + strictly `1-App-ID` `Macrodoc-Sideload`), and place all release recipes/feeds under `packaging/{fdroid,altstore,obtainium}/`.
 - **Option 2:** Retain a separate C11 `CMake` `libmacrodoc_jni.so` wrapper and support legacy `< API 37` / `< iOS 27` shims.
 
 ## Decision Outcome
 
-Chosen option: **Option 1**. Direct Rust `JNI` eliminates CMake/C11 FFI drift and cuts build complexity. Dual iOS targets keep `Macrodoc-Sideload.ipa` strictly `1-App-ID` (zero `.appex`, zero App Groups, omitted `kSecAttrAccessGroup`, `kSecAttrService = "org.macrodoc.app.v1.<vault_uuid>"`, `KEK_recovery` onboarding).
+Chosen option: **Option 1**. Direct Rust `JNI` eliminates CMake/C11 FFI drift and cuts build complexity. Dual iOS targets keep `Macrodoc-Sideload.ipa` strictly `1-App-ID` (zero `.appex`, zero App Groups, omitted `kSecAttrAccessGroup`, `kSecAttrService = "com.sealambda.macrodoc.v1.<vault_uuid>"`, `KEK_recovery` onboarding).
 
 ### Consequences
 

@@ -14,7 +14,7 @@ DRY_RUN=0
 VARIANT="both"
 DEVICE_ID="${IOS_DEVICE:-}"
 PACKS_DIR="${MACRODOC_PACKS_DIR:-$REPO_ROOT/.direnv/models/packs}"
-BUNDLE_PREFIX="${IOS_BUNDLE_PREFIX:-org.macrodoc}"
+BUNDLE_PREFIX="${IOS_BUNDLE_PREFIX:-com.sealambda.macrodoc}"
 TEAM_ID="${DEVELOPMENT_TEAM:-}"
 CONFIGURATION="Release"
 
@@ -26,6 +26,7 @@ Subcommands:
   build         Build signed Macrodoc-Full and 1-App-ID Macrodoc-Sideload (.app)
   install       Install built app(s) onto attached iPhone via xcrun devicectl
   stage-packs   Push .tar.zst, .manifest.json, and pack-verifying.pub to Documents/PackStaging/
+                (into Macrodoc-Full unless --variant sideload)
 
 Options:
   --variant <full|sideload|both>   Target variant (default: both)
@@ -37,7 +38,7 @@ Options:
 
 Environment:
   DEVELOPMENT_TEAM    Apple Developer Team ID (required for live signed build)
-  IOS_BUNDLE_PREFIX   Bundle ID prefix (default: org.macrodoc)
+  IOS_BUNDLE_PREFIX   Bundle ID prefix (default: com.sealambda.macrodoc)
   IOS_DEVICE          Default devicectl device identifier
 EOF
 }
@@ -136,8 +137,10 @@ DD_FULL="${DD_BASE}-Full-Signed"
 DD_SIDELOAD="${DD_BASE}-Sideload-Signed"
 SPM_CACHE="${XCODE_SOURCE_PACKAGES_PATH:-$REPO_ROOT/.direnv/cache/xcode/SourcePackages}"
 IOS_RUNTIMES_DIR="${MACRODOC_IOS_RUNTIMES_DIR:-$REPO_ROOT/.direnv/cache/mobile-runtimes/ios}"
-APP_BUNDLE_ID="${BUNDLE_PREFIX}.app"
-SHARE_BUNDLE_ID="${BUNDLE_PREFIX}.app.share"
+APP_BUNDLE_ID="$BUNDLE_PREFIX"
+if [ "$VARIANT" = "sideload" ]; then
+  APP_BUNDLE_ID="${BUNDLE_PREFIX}.sideload"
+fi
 APP_FULL_PATH="$DD_FULL/Build/Products/${CONFIGURATION}-iphoneos/Macrodoc.app"
 APP_SIDELOAD_PATH="$DD_SIDELOAD/Build/Products/${CONFIGURATION}-iphoneos/Macrodoc-Sideload.app"
 
@@ -179,14 +182,14 @@ do_build() {
 
   if [ "$VARIANT" = "full" ] || [ "$VARIANT" = "both" ]; then
     # apps/ios/project.yml sets PRODUCT_BUNDLE_IDENTIFIER per target
-    # (Macrodoc-Full = org.macrodoc.app, MacrodocShareExt = org.macrodoc.app.share).
+    # (Macrodoc-Full = com.sealambda.macrodoc, MacrodocShareExt = com.sealambda.macrodoc.share).
     # Never pass top-level PRODUCT_BUNDLE_IDENTIFIER on Macrodoc-Full CLI, as xcodebuild
     # applies it globally and clobbers MacrodocShareExt's bundle ID.
-    if [ "$BUNDLE_PREFIX" != "org.macrodoc" ]; then
+    if [ "$BUNDLE_PREFIX" != "com.sealambda.macrodoc" ]; then
       if [ "$DRY_RUN" -eq 1 ]; then
-        echo "[dry-run] NOTE: Macrodoc-Full keeps project.yml bundle IDs (org.macrodoc.app / org.macrodoc.app.share); custom IOS_BUNDLE_PREFIX=$BUNDLE_PREFIX applies only to Macrodoc-Sideload"
+        echo "[dry-run] NOTE: Macrodoc-Full keeps project.yml bundle IDs (com.sealambda.macrodoc / com.sealambda.macrodoc.share); custom IOS_BUNDLE_PREFIX=$BUNDLE_PREFIX applies only to Macrodoc-Sideload"
       else
-        echo "FAIL: custom IOS_BUNDLE_PREFIX='$BUNDLE_PREFIX' is not supported for Macrodoc-Full (apps/ios/project.yml hardcodes org.macrodoc.app + org.macrodoc.app.share); use --variant sideload" >&2
+        echo "FAIL: custom IOS_BUNDLE_PREFIX='$BUNDLE_PREFIX' is not supported for Macrodoc-Full (apps/ios/project.yml hardcodes com.sealambda.macrodoc + com.sealambda.macrodoc.share); use --variant sideload" >&2
         exit 1
       fi
     fi
@@ -203,13 +206,13 @@ do_build() {
       "LD_RUNPATH_SEARCH_PATHS=\$(inherited) @executable_path/Frameworks" \
       build
     stage_ios_runtime_dylibs "$APP_FULL_PATH"
-    echo "Macrodoc-Full app path: $APP_FULL_PATH (share ext ID: org.macrodoc.app.share)"
+    echo "Macrodoc-Full app path: $APP_FULL_PATH (share ext ID: com.sealambda.macrodoc.share)"
   fi
 
   if [ "$VARIANT" = "sideload" ] || [ "$VARIANT" = "both" ]; then
     local sideload_extra=()
-    if [ "$BUNDLE_PREFIX" != "org.macrodoc" ]; then
-      sideload_extra+=("PRODUCT_BUNDLE_IDENTIFIER=$APP_BUNDLE_ID")
+    if [ "$BUNDLE_PREFIX" != "com.sealambda.macrodoc" ]; then
+      sideload_extra+=("PRODUCT_BUNDLE_IDENTIFIER=${BUNDLE_PREFIX}.sideload")
     fi
     run_cmd run_apple_clean /usr/bin/xcodebuild \
       -project "$REPO_ROOT/apps/ios/Macrodoc.xcodeproj" \
@@ -229,7 +232,7 @@ do_build() {
       exit 1
     fi
     stage_ios_runtime_dylibs "$APP_SIDELOAD_PATH"
-    echo "Macrodoc-Sideload app path: $APP_SIDELOAD_PATH (share ext unused; target bundle ID: $APP_BUNDLE_ID, expected share ID if full: $SHARE_BUNDLE_ID)"
+    echo "Macrodoc-Sideload app path: $APP_SIDELOAD_PATH (bundle ID: ${BUNDLE_PREFIX}.sideload)"
   fi
 }
 

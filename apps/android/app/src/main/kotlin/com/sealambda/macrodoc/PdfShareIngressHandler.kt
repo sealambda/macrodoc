@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
-package org.macrodoc.app
+package com.sealambda.macrodoc
 
 import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
+import com.sealambda.macrodoc.ui.ScannerUiState
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.macrodoc.app.security.StrongBoxKeystoreBridge
-import org.macrodoc.app.ui.ScannerUiState
 import uniffi.macrodoc_ffi.FfiSearchHit
 import uniffi.macrodoc_ffi.FfiVaultStatus
 import uniffi.macrodoc_ffi.macrodocControlDrainHpkeIngressDir

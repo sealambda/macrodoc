@@ -301,7 +301,7 @@ pub fn flush_outbox(
     let mut mgr = OutboxManager::open(
         outbox_root,
         &staged_ingress,
-        "org.macrodoc.outbox.kek.v1",
+        "com.sealambda.macrodoc.outbox.kek.v1",
         kek_outbox,
     )
     .map_err(|e| VaultOpError::Unavailable(format!("open outbox: {e}")))?;

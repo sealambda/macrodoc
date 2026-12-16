@@ -25,13 +25,13 @@ val bundleCoreCvDir: String? =
         .orNull
 
 android {
-    namespace = "org.macrodoc.app"
+    namespace = "com.sealambda.macrodoc"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "org.macrodoc.app"
+        applicationId = "com.sealambda.macrodoc"
         minSdk = 37
         targetSdk = 37
         versionCode = 10000
