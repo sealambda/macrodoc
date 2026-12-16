@@ -166,8 +166,9 @@ fn extract_grounded_barcodes(barcodes: &[DecodedBarcode]) -> Vec<GroundedExtract
             verbatim_ocr_text: payload.to_owned(),
             min_char_ocr_confidence: if b.parity_verified { 1.0 } else { 0.0 },
             glare_or_crease_hazard: false,
-            normalized_value: verified
-                .then(|| NormalizedFieldValue::Identifier(payload.to_owned())),
+            normalized_value: verified.then(|| NormalizedFieldValue::Identifier {
+                value: payload.to_owned(),
+            }),
             validator_proof: format!(
                 "RXING_{}_CONSENSUS_{}",
                 b.symbology, b.scanline_agreement_count
@@ -194,7 +195,9 @@ fn make_verified_identifier_extraction(
         verbatim_ocr_text: text.to_owned(),
         min_char_ocr_confidence: tok.min_char_confidence,
         glare_or_crease_hazard: tok.glare_occluded || tok.finger_hazard,
-        normalized_value: Some(NormalizedFieldValue::Identifier(text.to_owned())),
+        normalized_value: Some(NormalizedFieldValue::Identifier {
+            value: text.to_owned(),
+        }),
         validator_proof: proof.to_owned(),
     }
 }
@@ -360,9 +363,8 @@ fn extraction_matches_expected(e: &GroundedExtraction, exp_val: &str) -> bool {
         return true;
     }
     match &e.normalized_value {
-        Some(NormalizedFieldValue::Identifier(v)) | Some(NormalizedFieldValue::IsoDate(v)) => {
-            v.trim() == exp_val
-        }
+        Some(NormalizedFieldValue::Identifier { value: v })
+        | Some(NormalizedFieldValue::IsoDate { value: v }) => v.trim() == exp_val,
         Some(NormalizedFieldValue::Money {
             amount_minor_units,
             decimal_scale,

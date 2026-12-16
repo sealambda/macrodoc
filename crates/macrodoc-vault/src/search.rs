@@ -139,8 +139,29 @@ pub fn hybrid_search_rrf(
 mod tests {
     use super::*;
     use crate::cas::{ArtifactKind, CasStore};
-    use crate::db::{NewDocumentRecord, NewPageRecord, insert_document_aligned, open_vault_db};
+    use crate::db::{
+        DocumentOrigin, NewDocumentRecord, NewExtractedField, NewPageRecord,
+        insert_document_aligned, open_vault_db,
+    };
+    use macrodoc_imaging::ExtractionStatus;
     use std::time::Instant;
+
+    fn make_needle_field() -> NewExtractedField {
+        NewExtractedField {
+            field_kind: "reference".to_owned(),
+            currency_code: None,
+            amount_minor_units: None,
+            decimal_scale: None,
+            norm_date: None,
+            norm_code: Some("needle".to_owned()),
+            page_num: 1,
+            ocr_token_start: 0,
+            ocr_token_end: 0,
+            verbatim_ocr_span: "needle".to_owned(),
+            validator_passed: "TEST".to_owned(),
+            status: ExtractionStatus::Verified,
+        }
+    }
 
     #[test]
     fn bm25_four_column_weights_and_zero_shadow_content_table() {
@@ -202,6 +223,11 @@ mod tests {
         ];
 
         for (i, (id, title, tax, kv, body)) in specs.into_iter().enumerate() {
+            let fields = if kv == "needle" {
+                vec![make_needle_field()]
+            } else {
+                vec![]
+            };
             insert_document_aligned(
                 &mut conn,
                 &NewDocumentRecord {
@@ -212,18 +238,20 @@ mod tests {
                     doc_date: "2026-12-11".to_owned(),
                     correspondent_name: Some(tax.to_owned()),
                     doc_type_name: None,
-                    tags_flat: String::new(),
+                    tags: Vec::new(),
                     asn: None,
                     pdf_sha256: pdf.sha256.to_hex(),
-                    sidecar_sha256: None,
-                    extracted_kv_text: kv.to_owned(),
+                    origin: DocumentOrigin::Scan,
+                    has_embedded_af: false,
+                    has_digital_sig: false,
+                    sync_filename_stem: None,
                     pages: vec![NewPageRecord {
                         page_num: 1,
-                        preview_sha256: prev.sha256.to_hex(),
+                        preview_sha256: Some(prev.sha256.to_hex()),
                         ocr_json_sha256: ocr.sha256.to_hex(),
                         ocr_plain_text: body.to_owned(),
                     }],
-                    fields: vec![],
+                    fields,
                     barcodes: vec![],
                     now_ms: 1000 + i as i64,
                 },
@@ -295,9 +323,10 @@ mod tests {
                 .prepare(
                     "INSERT INTO documents (
                         doc_id, title, slug, doc_date, correspondent_name, doc_type_name,
-                        tags_flat, asn, page_count, pdf_sha256, sidecar_sha256,
-                        local_pdf_resident, created_at_ms, updated_at_ms
-                    ) VALUES (?1, ?2, ?3, '2026-12-11', ?4, 'Invoice', 'tax', NULL, 1, ?5, NULL, 1, 100, 100)",
+                        asn, page_count, pdf_sha256, local_pdf_resident,
+                        origin, has_embedded_af, has_digital_sig, sync_filename_stem,
+                        created_at_ms, updated_at_ms
+                    ) VALUES (?1, ?2, ?3, '2026-12-11', ?4, 'Invoice', NULL, 1, ?5, 1, 'scan', 0, 0, NULL, 100, 100)",
                 )
                 .unwrap();
             let mut stmt_page = tx

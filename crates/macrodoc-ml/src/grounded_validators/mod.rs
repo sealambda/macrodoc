@@ -31,24 +31,22 @@ use arithmetic::{
 };
 use check_digits::{try_extract_date_field, try_extract_iban_field};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ExtractionStatus {
-    Verified,
-    CandidatePrefill,
-    NeedsReview,
-}
+pub use macrodoc_imaging::ExtractionStatus;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NormalizedFieldValue {
     Money {
         amount_minor_units: i64,
         decimal_scale: u8,
         currency: String,
     },
-    IsoDate(String),
-    Identifier(String),
+    IsoDate {
+        value: String,
+    },
+    Identifier {
+        value: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -303,7 +301,9 @@ pub fn extract_batch_grounded_fields(
                     verbatim_ocr_text: s.to_owned(),
                     min_char_ocr_confidence: tok.min_char_confidence,
                     glare_or_crease_hazard: hazard,
-                    normalized_value: Some(NormalizedFieldValue::Identifier(s.to_owned())),
+                    normalized_value: Some(NormalizedFieldValue::Identifier {
+                        value: s.to_owned(),
+                    }),
                     validator_proof: "LUHN_MOD10".to_owned(),
                 });
                 continue;

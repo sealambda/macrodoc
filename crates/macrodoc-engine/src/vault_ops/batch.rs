@@ -9,17 +9,17 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use macrodoc_imaging::{DocUlid, Sha256Digest, sanitize_git_relpath};
-use macrodoc_ml::grounded_validators::{ExtractionStatus, NormalizedFieldValue};
+use macrodoc_ml::grounded_validators::NormalizedFieldValue;
 use macrodoc_vault::rusqlite::{OptionalExtension, params};
 use macrodoc_vault::{
-    ArtifactKind, CasStore, NewBarcodeRecord, NewDocumentRecord, NewExtractedField, NewPageRecord,
-    insert_document_aligned, open_sqlcipher_connection, open_vault_db,
+    ArtifactKind, CasStore, DocumentOrigin, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
+    NewPageRecord, insert_document_aligned, open_sqlcipher_connection, open_vault_db,
 };
 use sha2::{Digest, Sha256};
 
 use crate::page_pipeline::PipelineOutput;
 use crate::sync_git::InboxLayoutConfig;
-use crate::{EnqueueOutboxRequest, OutboxManager, TargetKind};
+use crate::{EnqueueOutboxRequest, OutboxManager, OutboxSyncMeta, TargetKind};
 
 use super::{
     CommitSummary, SweepSummary, VaultOpError, encode_placeholder_preview_webp, now_unix_ms,
@@ -156,6 +156,20 @@ fn recover_existing_batch(
             )
             .into(),
         );
+        let existing_tags: Vec<String> = {
+            let mut stmt = conn
+                .prepare("SELECT tag FROM document_tags WHERE doc_id = ?1 ORDER BY tag ASC")
+                .map_err(|e| VaultOpError::Unavailable(format!("query retry tags: {e}")))?;
+            stmt.query_map(params![&existing.doc_id], |r| r.get::<_, String>(0))
+                .map_err(|e| VaultOpError::Unavailable(format!("map retry tags: {e}")))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| VaultOpError::Unavailable(format!("collect retry tags: {e}")))?
+        };
+        let sync_meta = OutboxSyncMeta {
+            title: existing.title.clone(),
+            doc_date: existing.doc_date.clone(),
+            tags: existing_tags,
+        };
         let job = mgr
             .enqueue_and_preseal(
                 args.kek_outbox,
@@ -166,6 +180,7 @@ fn recover_existing_batch(
                     canonical_meta_sha256: &canonical_meta_sha256,
                     deterministic_filename: &deterministic_filename,
                     payload_plaintext: &pdf_bytes,
+                    sync_meta: Some(&sync_meta),
                     now_ms: now_unix_ms(),
                 },
             )
@@ -227,7 +242,7 @@ fn build_batch_page_records(
             .map_err(|e| VaultOpError::Unavailable(format!("CAS commit ocr json: {e}")))?;
         page_records.push(NewPageRecord {
             page_num: (idx as i64) + 1,
-            preview_sha256: preview_commit.sha256.to_hex(),
+            preview_sha256: Some(preview_commit.sha256.to_hex()),
             ocr_json_sha256: ocr_commit.sha256.to_hex(),
             ocr_plain_text: page_text,
         });
@@ -237,9 +252,8 @@ fn build_batch_page_records(
 
 fn collect_extracted_fields_and_barcodes(
     out: &PipelineOutput,
-) -> (Vec<NewExtractedField>, Vec<NewBarcodeRecord>, String) {
+) -> (Vec<NewExtractedField>, Vec<NewBarcodeRecord>) {
     let mut fields = Vec::with_capacity(out.extractions.len());
-    let mut kv_lines = Vec::new();
     for ext in &out.extractions {
         let (currency_code, amount_minor_units, decimal_scale, norm_date, norm_code) =
             match ext.normalized_value.as_ref() {
@@ -254,15 +268,14 @@ fn collect_extracted_fields_and_barcodes(
                     None,
                     None,
                 ),
-                Some(NormalizedFieldValue::IsoDate(d)) => (None, None, None, Some(d.clone()), None),
-                Some(NormalizedFieldValue::Identifier(id)) => {
+                Some(NormalizedFieldValue::IsoDate { value: d }) => {
+                    (None, None, None, Some(d.clone()), None)
+                }
+                Some(NormalizedFieldValue::Identifier { value: id }) => {
                     (None, None, None, None, Some(id.clone()))
                 }
                 None => (None, None, None, None, None),
             };
-        if ext.status != ExtractionStatus::NeedsReview && !ext.verbatim_ocr_text.trim().is_empty() {
-            kv_lines.push(format!("{}: {}", ext.field, ext.verbatim_ocr_text.trim()));
-        }
         fields.push(NewExtractedField {
             field_kind: ext.field.clone(),
             currency_code,
@@ -275,13 +288,13 @@ fn collect_extracted_fields_and_barcodes(
             ocr_token_end: ext.token_span.map(|s| s[1] as i64).unwrap_or(-1),
             verbatim_ocr_span: ext.verbatim_ocr_text.clone(),
             validator_passed: ext.validator_proof.clone(),
+            status: ext.status,
         });
     }
 
     let mut barcodes = Vec::new();
     for (idx, maybe_bc) in out.decoded_barcodes.iter().enumerate() {
         if let Some(bc) = maybe_bc {
-            kv_lines.push(format!("barcode({}): {}", bc.symbology, bc.raw_payload));
             barcodes.push(NewBarcodeRecord {
                 page_num: (idx as i64) + 1,
                 symbology: bc.symbology.clone(),
@@ -289,17 +302,17 @@ fn collect_extracted_fields_and_barcodes(
                 norm_payload: bc.raw_payload.trim().to_owned(),
                 has_mandatory_checksum: bc.has_mandatory_checksum,
                 parity_verified: bc.parity_verified,
+                raw_bytes: bc.raw_bytes.clone(),
             });
         }
     }
-    (fields, barcodes, kv_lines.join("\n"))
+    (fields, barcodes)
 }
 
 fn enqueue_batch_pdf_to_outbox(
     args: &SaveBatchArgs<'_>,
     doc_id: &str,
-    clean_title: &str,
-    clean_date: &str,
+    sync_meta: &OutboxSyncMeta,
     deterministic_filename: &str,
     pdf_bytes: &[u8],
     now_ms: i64,
@@ -315,7 +328,11 @@ fn enqueue_batch_pdf_to_outbox(
 
     let canonical_meta_sha256 = Sha256Digest(
         Sha256::digest(
-            format!("{doc_id}|{clean_title}|{clean_date}|{}", args.target_id).as_bytes(),
+            format!(
+                "{doc_id}|{}|{}|{}",
+                sync_meta.title, sync_meta.doc_date, args.target_id
+            )
+            .as_bytes(),
         )
         .into(),
     );
@@ -329,6 +346,7 @@ fn enqueue_batch_pdf_to_outbox(
                 canonical_meta_sha256: &canonical_meta_sha256,
                 deterministic_filename,
                 payload_plaintext: pdf_bytes,
+                sync_meta: Some(sync_meta),
                 now_ms,
             },
         )
@@ -413,9 +431,10 @@ where
     let page_records = build_batch_page_records(
         &mut conn, &cas, args.k_cas, &doc_id, &out, &previews, now_ms,
     )?;
-    let (fields, barcodes, extracted_kv_text) = collect_extracted_fields_and_barcodes(&out);
+    let (fields, barcodes) = collect_extracted_fields_and_barcodes(&out);
     let deterministic_filename =
         compute_deterministic_filename(args.target_kind, &clean_date, &slug, &pdf_commit.sha256)?;
+    let sync_stem = format!("{clean_date}_{slug}");
 
     insert_document_aligned(
         &mut conn,
@@ -427,11 +446,13 @@ where
             doc_date: clean_date.clone(),
             correspondent_name: None,
             doc_type_name: None,
-            tags_flat: out.tags.join(" "),
+            tags: out.tags.clone(),
             asn: None,
             pdf_sha256: pdf_commit.sha256.to_hex(),
-            sidecar_sha256: None,
-            extracted_kv_text,
+            origin: DocumentOrigin::Scan,
+            has_embedded_af: true,
+            has_digital_sig: false,
+            sync_filename_stem: Some(sync_stem),
             pages: page_records,
             fields,
             barcodes,
@@ -441,11 +462,15 @@ where
     .map_err(|e| VaultOpError::Unavailable(format!("insert vault document: {e}")))?;
     drop(conn);
 
+    let sync_meta = OutboxSyncMeta {
+        title: clean_title,
+        doc_date: clean_date,
+        tags: out.tags,
+    };
     let job_id = enqueue_batch_pdf_to_outbox(
         &args,
         &doc_id,
-        &clean_title,
-        &clean_date,
+        &sync_meta,
         &deterministic_filename,
         &out.pdf_bytes,
         now_ms,
@@ -527,8 +552,9 @@ pub fn sweep_orphans(
     {
         let mut conn = open_vault_db(&vault_root.join("db/macrodoc.sqlite"), db_key)
             .map_err(|e| VaultOpError::Unavailable(format!("open vault db for gc: {e}")))?;
+        let cutoff_ms = now_unix_ms().saturating_sub((min_age_secs as i64).saturating_mul(1000));
         let gc = cas
-            .gc_sweep(&mut conn)
+            .gc_sweep_with_cutoff(&mut conn, Some(cutoff_ms))
             .map_err(|e| VaultOpError::Unavailable(format!("CAS gc_sweep: {e}")))?;
         stats.staged_rows_deleted += gc.staged_rows_deleted;
         stats.orphan_blobs_removed += gc.orphan_blobs_removed;

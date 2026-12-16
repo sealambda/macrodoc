@@ -189,8 +189,8 @@ in
         )
         grep -q "trap 'do_down || true' EXIT" "$(command -v m-services)"
 
-        # 6. Verify m-pdfa enforces strict veraPDF 2b + multi-tile bench without --allow-missing
-        grep -q "verapdf --flavour 2b" "$(command -v m-pdfa)"
+        # 6. Verify m-pdfa enforces strict veraPDF 3u + multi-tile bench without --allow-missing
+        grep -q "verapdf --flavour 3u" "$(command -v m-pdfa)"
         grep -q "macrodoc-pipeline-bench" "$(command -v m-pdfa)"
         if grep -q -- "--allow-missing" "$(command -v m-pdfa)"; then
           echo "FAIL: m-pdfa must not pass --allow-missing to verapdf" >&2

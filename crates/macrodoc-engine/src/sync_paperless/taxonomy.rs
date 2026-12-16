@@ -10,7 +10,7 @@ use regex::RegexBuilder;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 
-use crate::OCR_REVIEW_NEEDED_TAG;
+use crate::{OCR_PENDING_TAG, OCR_REVIEW_NEEDED_TAG};
 
 use super::{PaperlessError, http_status_error};
 
@@ -346,7 +346,8 @@ async fn fetch_paginated_list<T: for<'de> Deserialize<'de>>(
 }
 
 /// Explicit tag-creation guard:
-/// `POST /api/tags/` is FORBIDDEN unless `user_approved_create == true` OR `tag_name == "macrodoc:ocr-review-needed"`.
+/// `POST /api/tags/` is FORBIDDEN unless `user_approved_create == true` OR `tag_name` is a
+/// Macrodoc system status tag (`macrodoc:ocr-review-needed` or `macrodoc:ocr-pending`).
 /// Falls back on HTTP `400` to `GET /api/tags/?name__iexact=...` if the tag already exists remotely.
 pub async fn ensure_tag_with_guard(
     client: &Client,
@@ -358,7 +359,8 @@ pub async fn ensure_tag_with_guard(
     user_approved_create: bool,
 ) -> Result<TaxonomyItem, PaperlessError> {
     let trimmed = tag_name.trim();
-    if !user_approved_create && trimmed != OCR_REVIEW_NEEDED_TAG {
+    let is_system_tag = trimmed == OCR_REVIEW_NEEDED_TAG || trimmed == OCR_PENDING_TAG;
+    if !user_approved_create && !is_system_tag {
         return Err(PaperlessError::TagCreationForbidden(trimmed.to_owned()));
     }
 
