@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<paths>
+    <cache-path
+        name="clean_share"
+        path="clean_share/" />
+</paths>
