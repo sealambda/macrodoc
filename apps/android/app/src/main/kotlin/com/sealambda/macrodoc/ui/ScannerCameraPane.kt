@@ -98,10 +98,10 @@ private fun ViewfinderCanvas(
     onSurfaceDestroyed: () -> Unit,
 ) {
     val borderColor =
-        when {
-            uiState.hud.thumbTouchesInkMoat -> Color(0xFFFFB300)
-            uiState.hud.autoShutterGreen -> Color(0xFF00C853)
-            else -> MaterialTheme.colorScheme.outline
+        if (uiState.hud.autoShutterGreen) {
+            Color(0xFF00C853)
+        } else {
+            MaterialTheme.colorScheme.outline
         }
     Box(
         modifier =
@@ -168,7 +168,7 @@ private fun ViewfinderMeshOverlay(
 ) {
     Canvas(modifier = modifier) {
         val mesh = hud.meshVerticesUv
-        if (mesh.size < 16 * 12 * 2 || hud.docConfidence < 0.25f) return@Canvas
+        if (!hud.hasQuad || mesh.size < 16 * 12 * 2) return@Canvas
         val wireColor = if (hud.autoShutterGreen) Color(0xCC00E676) else Color(0xAA40C4FF)
         val cols = 16
         val rows = 12
@@ -207,9 +207,9 @@ private fun ViewfinderTelemetryOverlay(
         Text(
             text =
                 if (hud.autoShutterGreen) {
-                    "POST-OIS GATE GREEN (${"%.2f".format(Locale.US, hud.focusMtfCenter)} cy/px · conf=${"%.2f".format(Locale.US, hud.docConfidence)})"
+                    "READY · conf=${"%.2f".format(Locale.US, hud.docConfidence)}"
                 } else {
-                    "HOLD STEADY · omega=${"%.3f".format(Locale.US, hud.postOisOmegaRadS)} rad/s · tilt=${"%.1f".format(Locale.US, hud.tiltDeg)}°"
+                    "${hud.guidanceText} · omega=${"%.3f".format(Locale.US, hud.rmsOmegaRadS)} rad/s"
                 },
             color = Color.White,
             style = MaterialTheme.typography.labelMedium,
@@ -221,19 +221,12 @@ private fun ViewfinderTelemetryOverlay(
                 style = MaterialTheme.typography.labelSmall,
             )
         }
-        val warningBanner =
-            when {
-                hud.thumbTouchesInkMoat ->
-                    "Finger overlaps text — move thumb off ink to capture" to Color(0xFFFFB300)
-                hud.glareClippedRatio > 0.10f ->
-                    "Glare detected — tilt or tap shutter to capture anyway (NEEDS_REVIEW)" to
-                        Color(0xFFFFD54F)
-                hud.marginThumbWarning ->
-                    "Thumb on page margin — tap shutter to capture anyway" to Color(0xFFFFD54F)
-                else -> null
-            }
-        warningBanner?.let { (text, color) ->
-            Text(text = text, color = color, style = MaterialTheme.typography.labelSmall)
+        if (hud.glareClippedRatio > 0.10f) {
+            Text(
+                text = "Glare detected — tilt or tap shutter to capture anyway (NEEDS_REVIEW)",
+                color = Color(0xFFFFD54F),
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
         if (uiState.mrzDetectedAutoProfileB) {
             Text(
@@ -283,7 +276,7 @@ private fun DualPaneDewarpedPreview(
                 )
                 Text(
                     text =
-                        "Glare=${"%.1f".format(Locale.US, uiState.hud.glareClippedRatio * 100f)}% · Shadow=${"%.2f".format(Locale.US, uiState.hud.shadowRangeRatio)}",
+                        "Glare=${"%.1f".format(Locale.US, uiState.hud.glareClippedRatio * 100f)}%",
                     style = MaterialTheme.typography.labelMedium,
                 )
                 if (uiState.needsReviewCount > 0) {
