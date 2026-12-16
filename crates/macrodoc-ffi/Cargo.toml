@@ -1,0 +1,45 @@
+[package]
+name = "macrodoc-ffi"
+description = "Two-plane mobile FFI boundary: UniFFI control plane, 15-function zero-copy C ABI data plane, and direct Rust Android JNI exports"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen-cli"]
+
+[features]
+bindgen-cli = ["uniffi/cli"]
+
+[dependencies]
+libc = { workspace = true }
+macrodoc-engine = { workspace = true }
+macrodoc-imaging = { workspace = true }
+macrodoc-ml = { workspace = true }
+macrodoc-vault = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uniffi = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22.4", default-features = false }
+
+[dev-dependencies]
+hayro = { workspace = true }
+hayro-syntax = { workspace = true }
+macrodoc-engine = { workspace = true, features = ["test-insecure-loopback"] }
+rxing = { workspace = true, features = ["encoders"] }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+wiremock = { workspace = true }

@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: MPL-2.0
+// Two-plane Zero-Copy Hardware Frame & POSIX FD ABI (15 exported C functions)
+// Strict separation: zero pixels, neural tensors, grids, or PDFs ever cross UniFFI RustBuffer or Kotlin ByteArray.
+
+#ifndef MACRODOC_FRAME_FFI_H
+#define MACRODOC_FRAME_FFI_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct MacrodocEngineHandle MacrodocEngineHandle;
+
+typedef enum {
+    MDOC_PIXFMT_NV12_FULLRANGE =
+        1, // 8-bit 4:2:0 bi-planar (IOSurface / YUV_420_888 AHardwareBuffer)
+} MacrodocPixelFormat;
+
+typedef struct {
+    const void* os_buffer_ptr; // IOSurfaceRef (iOS) or AHardwareBuffer* (Android, acquired)
+    uint32_t width;
+    uint32_t height;
+    uint32_t crop_x; // e.g. 1.5x center ROI origin
+    uint32_t crop_y;
+    uint32_t crop_w;            // 5376 (iPhone 48MP 1.5x) or 5440 (Pixel 50MP 1.5x)
+    uint32_t crop_h;            // 4032 or 4096
+    MacrodocPixelFormat format; // read as uint32_t; unknown values and surface mismatches return -2
+    uint64_t timestamp_ns;
+    float focal_length_px;
+    float exposure_time_s;
+    float working_distance_mm; // RANSAC dToF LiDAR (iOS) or LDAF/diopter (Pixel), 0.0 if unknown
+} MacrodocExternalFrame;
+
+typedef struct {
+    float doc_confidence;
+    float focus_mtf_center;
+    float focus_mtf_corner_ratio;
+    float glare_clipped_ratio;
+    float shadow_range_ratio;
+    float post_ois_omega_rad_s;
+    float angular_accel_rad_s2;
+    float tilt_deg;
+    bool auto_shutter_green;
+    bool two_page_book_detected;
+    bool thumb_touches_ink_moat;
+    bool margin_thumb_warning;
+    float mesh_vertices_uv[16 * 12 * 2]; // 60/120 Hz IMU-propagated 3D HUD wireframe
+} MacrodocHudTelemetry;
+
+// Lifecycle helpers (used by native shells)
+MacrodocEngineHandle* macrodoc_engine_create(const char* spool_root_cstr);
+void macrodoc_engine_destroy(MacrodocEngineHandle* engine);
+
+// 200-400 Hz Lock-Free IMU Ring & 60fps Zero-Copy Viewfinder Gating
+void macrodoc_frame_plane_push_imu_sample(MacrodocEngineHandle* engine, uint64_t timestamp_ns,
+                                          const float gyro_xyz_rad_s[3],
+                                          const float gravity_xyz[3]);
+
+int32_t macrodoc_frame_plane_analyze_viewfinder(MacrodocEngineHandle* engine,
+                                                const MacrodocExternalFrame* preview_frame,
+                                                MacrodocHudTelemetry* out_hud);
+
+// Zero-Copy 48-50MP Single-Pose NV12 Still Capture Ingestion & Batch Reset
+int32_t macrodoc_frame_plane_submit_still_capture(MacrodocEngineHandle* engine,
+                                                  uint64_t batch_session_id,
+                                                  const MacrodocExternalFrame* fullres_frame,
+                                                  uint64_t* out_page_handle);
+
+int32_t macrodoc_frame_plane_clear_batch(MacrodocEngineHandle* engine, uint64_t batch_session_id);
+
+// Reorder buffered pages for `batch_session_id` to match `ordered_page_handles[0..count]`.
+int32_t macrodoc_frame_plane_reorder_pages(MacrodocEngineHandle* engine, uint64_t batch_session_id,
+                                           const uint64_t* ordered_page_handles, size_t count);
+
+// Query still-capture quality flags for `page_handle`: bit 0 = glare_occluded, bit 1 = margin_thumb_warning.
+int32_t macrodoc_frame_plane_get_page_flags(MacrodocEngineHandle* engine, uint64_t page_handle,
+                                            uint32_t* out_flags);
+
+// Attach an OS-detected barcode ROI hint (normalized top-left [x0, y0, x1, y1] in camera ROI space)
+// so output-raster barcode verification crops that ROI instead of scanning the full page.
+int32_t macrodoc_frame_plane_set_page_barcode_hint(MacrodocEngineHandle* engine,
+                                                   uint64_t page_handle, const char* symbology_cstr,
+                                                   const char* payload_cstr,
+                                                   bool has_mandatory_checksum,
+                                                   const float bbox_norm_4[4]);
+
+// Non-Destructive Interactive Re-Dewarp & Zero-Copy Thumbnail Access
+int32_t macrodoc_frame_plane_redewarp_page(MacrodocEngineHandle* engine, uint64_t page_handle,
+                                           const float* user_control_override_uv,
+                                           size_t vertex_count, uint32_t profile_mode);
+
+int32_t macrodoc_frame_plane_map_page_thumbnail_rgba8(MacrodocEngineHandle* engine,
+                                                      uint64_t page_handle,
+                                                      const uint8_t** out_rgba_ptr, uint32_t* out_w,
+                                                      uint32_t* out_h);
+
+int32_t macrodoc_frame_plane_release_page_thumbnail(MacrodocEngineHandle* engine,
+                                                    uint64_t page_handle);
+
+// Zero-Copy POSIX FD Import / Export (HPKE Ingress & Decrypted PDF Export)
+int32_t macrodoc_frame_plane_seal_import_fd_hpke(int32_t source_fd, const uint8_t pk_ingress_32[32],
+                                                 int32_t dest_hpke_fd);
+
+int32_t macrodoc_frame_plane_stream_decrypted_pdf_to_fd(MacrodocEngineHandle* engine,
+                                                        const char* doc_ulid_cstr, int32_t dest_fd);
+
+// OS Memory/Thermal Pressure
+void macrodoc_frame_plane_notify_system_pressure(MacrodocEngineHandle* engine,
+                                                 uint64_t os_avail_bytes, uint32_t thermal_tier);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // MACRODOC_FRAME_FFI_H

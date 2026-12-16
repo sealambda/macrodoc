@@ -1,0 +1,55 @@
+[package]
+name = "macrodoc-engine"
+description = "Shipped page pipeline, OS-pressure memory governor, signed model packs, AFU outbox, hardened TLS/SSRF transport, PDF import audit, and Paperless/Git HTTP sync"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+test-insecure-loopback = []
+
+[dependencies]
+base64 = { workspace = true }
+bytes = { workspace = true }
+ed25519-dalek = { workspace = true }
+flate2 = { workspace = true }
+futures-util = { workspace = true }
+gix-actor = { workspace = true }
+gix-hash = { workspace = true }
+gix-object = { workspace = true }
+gix-packetline = { workspace = true }
+hayro-syntax = { workspace = true }
+macrodoc-imaging = { workspace = true }
+macrodoc-ml = { workspace = true }
+macrodoc-vault = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+rustls = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+rxing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+zeroize = { workspace = true }
+zlib-rs = { workspace = true }
+zstd = { workspace = true }
+
+# Heavy PDF rasterizer (`hayro` + font/vello stack) is excluded from iOS/Android mobile builds;
+# mobile shells render imported vault PDF previews natively via `PDFKit` / `PdfRenderer` while
+# `hayro-syntax` continues enforcing full JS/OpenAction/compression-bomb auditing on all targets.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+hayro = { workspace = true }
+
+[dev-dependencies]
+rcgen = { workspace = true }
+rxing = { workspace = true, features = ["encoders"] }
+wiremock = { workspace = true }

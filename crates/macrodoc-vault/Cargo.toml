@@ -1,0 +1,50 @@
+[package]
+name = "macrodoc-vault"
+description = "Encrypted MDOCSTR2 streaming CAS, HPKE ingress, HKDF key hierarchy, MDOCBAK1 recovery backups, volatile spool, and SQLCipher FTS5 vault"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+aws-lc-rs = { workspace = true }
+base64 = { workspace = true }
+chacha20poly1305 = { workspace = true }
+hkdf = { workspace = true }
+hpke = { workspace = true }
+image-webp = { workspace = true }
+libc = { workspace = true }
+macrodoc-imaging = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }
+thiserror = { workspace = true }
+zeroize = { workspace = true }
+zstd = { workspace = true }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rusqlite = { version = "=0.40.0", features = [
+    "bundled-sqlcipher",
+    "functions",
+    "limits",
+    "backup",
+] }
+
+[target.'cfg(not(target_vendor = "apple"))'.dependencies]
+rusqlite = { version = "=0.40.0", features = [
+    "sqlcipher",
+    "modern_sqlite",
+    "functions",
+    "limits",
+    "backup",
+] }
+
+[dev-dependencies]
+proptest = { workspace = true }

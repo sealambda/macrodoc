@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MPL-2.0
+[test-groups]
+heavy-benchmark = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = 'package(macrodoc-vault) and test(benchmark_50k_documents_rrf_latency_and_zero_shadow_content)'
+test-group = 'heavy-benchmark'
+threads-required = 'num-cpus'

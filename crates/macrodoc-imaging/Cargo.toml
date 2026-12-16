@@ -1,0 +1,30 @@
+[package]
+name = "macrodoc-imaging"
+description = "Deterministic projective+residual imaging kernels, lossless JBIG2 Segment Type 39, and streaming PDF/A-2b MRC writer"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { workspace = true }
+flate2 = { workspace = true }
+gamut-core = { workspace = true }
+gamut-jpeg = { workspace = true }
+pdf-writer = { workspace = true }
+serde = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+ulid = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[dev-dependencies]
+hayro = { workspace = true }
+hayro-jbig2 = { version = "0.5.0", default-features = false, features = ["std"] }
+hayro-syntax = { workspace = true }
+proptest = { workspace = true }
