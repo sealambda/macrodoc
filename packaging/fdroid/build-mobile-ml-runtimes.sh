@@ -262,6 +262,41 @@ build_ios() {
     fi
     echo "iOS runtime OK: $(basename "${dylib}") (0 OpenSSL/CoreSpotlight/PhotoLibrary/sqlite3)"
   done
+
+  # Xcode embeds and signs this bundle. Assemble it outside the stamp so cached dylibs need no ORT rebuild.
+  local FRAMEWORK="${OUT_BASE}/onnxruntime.framework"
+  local ORT_VERSION
+  ORT_VERSION="$(tr -d '[:space:]' < "${ORT_SRC}/VERSION_NUMBER")"
+  rm -rf "${FRAMEWORK}"
+  mkdir -p "${FRAMEWORK}"
+  cp -f "${OUT_BASE}/libonnxruntime.dylib" "${FRAMEWORK}/onnxruntime"
+  run_apple /usr/bin/install_name_tool -id "@rpath/onnxruntime.framework/onnxruntime" "${FRAMEWORK}/onnxruntime"
+  install -m 644 "${ORT_SRC}/js/react_native/ios/PrivacyInfo.xcprivacy" "${FRAMEWORK}/PrivacyInfo.xcprivacy"
+  cat > "${FRAMEWORK}/Info.plist" << PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>onnxruntime</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.sealambda.macrodoc.onnxruntime</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>onnxruntime</string>
+	<key>CFBundlePackageType</key>
+	<string>FMWK</string>
+	<key>CFBundleShortVersionString</key>
+	<string>${ORT_VERSION}</string>
+	<key>CFBundleVersion</key>
+	<string>${ORT_VERSION}</string>
+	<key>MinimumOSVersion</key>
+	<string>27.0</string>
+</dict>
+</plist>
+PLIST
+  echo "iOS framework OK: ${FRAMEWORK} (${ORT_VERSION})"
 }
 
 case "${TARGET}" in

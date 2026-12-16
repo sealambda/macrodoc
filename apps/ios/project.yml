@@ -69,6 +69,10 @@ targets:
     dependencies:
       - target: MacrodocShareExt
         embed: true
+      # Loaded at runtime by macrodoc-ml; built by m-ios.
+      - framework: ../../.direnv/cache/mobile-runtimes/ios/onnxruntime.framework
+        embed: true
+        link: false
 
   Macrodoc-Sideload:
     type: application
@@ -95,6 +99,10 @@ targets:
           - "$(inherited)"
           - "$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a"
           - "-lc++"
+    dependencies:
+      - framework: ../../.direnv/cache/mobile-runtimes/ios/onnxruntime.framework
+        embed: true
+        link: false
 
   MacrodocShareExt:
     type: app-extension

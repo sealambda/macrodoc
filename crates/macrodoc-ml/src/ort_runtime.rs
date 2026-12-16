@@ -134,7 +134,10 @@ pub fn resolve_ort_dylib_path(explicit: Option<&Path>) -> Result<PathBuf, OrtRun
         && let Some(dir) = exe.parent()
     {
         let candidates: &[&str] = if cfg!(any(target_os = "macos", target_os = "ios")) {
-            &["libonnxruntime.dylib", "Frameworks/libonnxruntime.dylib"]
+            &[
+                "libonnxruntime.dylib",
+                "Frameworks/onnxruntime.framework/onnxruntime",
+            ]
         } else {
             &["libonnxruntime.so", "lib/libonnxruntime.so"]
         };
