@@ -25,8 +25,8 @@ public enum DocumentCaptureProfile: UInt32, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .profileAMrc: return "Profile A · MRC"
-        case .profileBForensic: return "Profile B · Forensic"
+        case .profileAMrc: return "Scan"
+        case .profileBForensic: return "Original"
         }
     }
 
@@ -34,6 +34,40 @@ public enum DocumentCaptureProfile: UInt32, CaseIterable, Sendable {
         switch self {
         case .profileAMrc: return .profileAMrc
         case .profileBForensic: return .profileBForensic
+        }
+    }
+}
+
+public enum ShutterGuidance: UInt32, Sendable {
+    case ready = 0
+    case alignDocument = 1
+    case moveCloser = 2
+    case focusing = 3
+    case holdSteady = 4
+    case glareDetected = 5
+    case capturedMoveNext = 6
+
+    public var bannerText: String? {
+        switch self {
+        case .ready: return nil
+        case .alignDocument: return "Point at document"
+        case .moveCloser: return "Move closer"
+        case .focusing: return "Focusing — move slightly back if very close"
+        case .holdSteady: return "Hold steady"
+        case .glareDetected: return "Glare detected — tilt or tap shutter"
+        case .capturedMoveNext: return "Captured — move to next page"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .ready: return "checkmark.circle.fill"
+        case .alignDocument: return "doc.viewfinder"
+        case .moveCloser: return "arrow.down.forward.and.arrow.up.backward"
+        case .focusing: return "camera.metering.center.weighted"
+        case .holdSteady: return "hand.raised.slash"
+        case .glareDetected: return "sun.max.trianglebadge.exclamationmark"
+        case .capturedMoveNext: return "checkmark.circle"
         }
     }
 }
@@ -47,6 +81,7 @@ public struct CapturedPageItem: Identifiable, Sendable {
     public var detectedBarcodes: [InertBarcodeResult]
     public var thumbnail: UIImage?
     public var isImportedImage: Bool
+    public var isCropped: Bool
 
     public init(
         id: UInt64,
@@ -56,7 +91,8 @@ public struct CapturedPageItem: Identifiable, Sendable {
         reviewReason: String?,
         detectedBarcodes: [InertBarcodeResult],
         thumbnail: UIImage?,
-        isImportedImage: Bool = false
+        isImportedImage: Bool = false,
+        isCropped: Bool = true
     ) {
         self.id = id
         self.pageIndex = pageIndex
@@ -66,6 +102,7 @@ public struct CapturedPageItem: Identifiable, Sendable {
         self.detectedBarcodes = detectedBarcodes
         self.thumbnail = thumbnail
         self.isImportedImage = isImportedImage
+        self.isCropped = isCropped
     }
 }
 
@@ -75,7 +112,7 @@ public struct InertBarcodeResult: Identifiable, Sendable {
     public let rawPayload: String
     public let hasMandatoryChecksum: Bool
     public let parityVerified: Bool
-    /// Normalized top-left `[x0, y0, x1, y1]` inside the `1.5x` center camera ROI, when available.
+    /// Normalized top-left `[x0, y0, x1, y1]` inside the active camera ROI, when available.
     public let roiBboxNorm: [Float]?
 
     public init(
@@ -107,18 +144,15 @@ public struct InertBarcodeResult: Identifiable, Sendable {
 
 public struct HudSnapshot: Sendable {
     public var docConfidence: Float = 0
-    public var focusMtfCenter: Float = 0
-    public var focusMtfCornerRatio: Float = 0
     public var glareClippedRatio: Float = 0
-    public var shadowRangeRatio: Float = 0
-    public var postOisOmegaRadS: Float = 0
-    public var angularAccelRadS2: Float = 0
-    public var tiltDeg: Float = 0
+    public var rmsOmegaRadS: Float = 0
+    public var dwellProgress: Float = 0
+    public var guidance: ShutterGuidance = .alignDocument
     public var autoShutterGreen: Bool = false
-    public var twoPageBookDetected: Bool = false
-    public var thumbTouchesInkMoat: Bool = false
-    public var marginThumbWarning: Bool = false
-    public var meshPointsUV: [CGPoint] = []
+    public var shouldFireShutter: Bool = false
+    public var hasQuad: Bool = false
+    /// Display-upright `[TL, TR, BL, BR]` corners in `[0, 1]^2` when `hasQuad == true`.
+    public var quadDisplayUV: [CGPoint] = []
 }
 
 /// Thread-safe holder for the C ABI `MacrodocEngineHandle*`.
@@ -166,9 +200,6 @@ internal enum BatchSaveOutcome: Sendable {
 }
 
 internal struct OpticalSensorSnapshot: Sendable {
-    var workingDistanceMm: Float = 0.0
-    var exposureTimeS: Float = 0.008
-    var iso: Float = 100.0
     var lensAperture: Float = 1.78
     var zoomFactor: Float = 1.0
     var videoFieldOfViewDeg: Float = 66.0
@@ -176,6 +207,9 @@ internal struct OpticalSensorSnapshot: Sendable {
     var intrinsicRefWidthPx: Float = 0.0
     var hasVariableAperture: Bool = false
     var estimatedLux: Float = 400.0
+    var afSettled: Bool = true
+    var rotationDeg: UInt32 = 90
+    var use15xRoi: Bool = true
 }
 
 internal struct ExternalFrameInput {
@@ -184,7 +218,10 @@ internal struct ExternalFrameInput {
     let height: UInt32
     let format: MacrodocPixelFormat
     let timestampNs: UInt64
-    let exposureTimeS: Float
     let focalLengthPx: Float
-    let workingDistanceMm: Float
+    let rotationDeg: UInt32
+    let afSettled: Bool
+    let use15xRoi: Bool
+    let externalQuadDisplayUV: [Float]?
+    let externalDocConfidence: Float
 }
