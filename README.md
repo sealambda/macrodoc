@@ -68,7 +68,7 @@ Start with [First Local Build and Synthetic Scan](docs/tutorials/first-local-bui
 - **How-To Guides:** [iOS](docs/how-to/build-and-deploy-ios.md) · [Android](docs/how-to/build-and-verify-android.md) · [Model Packs](docs/how-to/provision-model-packs.md) · [Sync E2E & Benchmarks](docs/how-to/run-sync-e2e-and-benchmarks.md) · [Clean-Room Training](docs/how-to/train-cleanroom-models.md)
 - **Reference:** [CLI & Commands](docs/reference/cli-and-commands.md) · [Workspace & FFI](docs/reference/workspace-and-ffi.md) · [Crypto & Storage](docs/reference/cryptography-and-storage-formats.md) · [Provenance & Budgets](docs/reference/cleanroom-provenance-and-budgets.md) · [Hardware Benchmarks](docs/reference/hardware-benchmarks.md)
 - **Explanation:** [Zero-Hallucination Pipeline](docs/explanation/zero-hallucination-pipeline.md) · [Security & Threat Model](docs/explanation/security-and-threat-model.md) · [Distribution & Sovereignty](docs/explanation/distribution-and-sovereignty.md)
-- **Architecture Decisions:** [`docs/decisions/README.md`](docs/decisions/README.md) (`ADR-0001` through `ADR-0012`)
+- **Architecture Decisions:** [`docs/decisions/README.md`](docs/decisions/README.md)
 
 ## License and Governance
 

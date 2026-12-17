@@ -2,6 +2,7 @@
 
 - **Status:** accepted
 - **Date:** 2026-12-15
+- **Amended by:** [ADR-0014](0014-local-first-vault-viewing-and-clean-share.md) (`<= 64 KiB` control plane)
 - **Scope:** `crates/macrodoc-ffi`, `crates/macrodoc-engine`, `apps/ios`, `apps/android`
 
 ## Context and Problem Statement

@@ -32,7 +32,7 @@ Chosen option: **Option 1**, because `PDF/A-3u` embeds `macrodoc.json` cleanly i
 - Good, because `macrodoc-vault` remains the sole `aws-lc-rs` owner through `seal_outbox_job_meta` and `open_outbox_job_meta` (domain-separated `HKDF` subkey from `K_job`). Deleting the unused Git sidecar types removes dead code (`ArtifactKind::SidecarDoc`, `GitPushDocument`).
 - Good, because Paperless-ngx sync resolves and tags `macrodoc:ocr-pending` and `macrodoc:ocr-review-needed` cleanly without requiring manual tag-creation opt-in.
 - Bad, because some archives prefer `PDF/A-2`. The [German Federal Archives](https://www.bundesarchiv.de/assets/bundesarchiv/de/Downloads/Erklaerungen/2026-01-01_Empfehlungen_des_Bundesarchivs_zur_Anwendung_der_PDFA-Versionen.pdf) advise against `PDF/A-3` unless the embedded files are in a durable format. We accept this so that the extracted data stays with the document. The page rules are the same in both parts.
-- Bad, because sharing a raw `PDF/A-3u` scan with third parties includes `macrodoc.json`, and this decision adds no step that removes it.
+- Bad, because sharing a raw `PDF/A-3u` scan with third parties includes `macrodoc.json`, and this decision adds no step that removes it. [ADR-0014](0014-local-first-vault-viewing-and-clean-share.md) adds default-ON lossless `3u -> 2u` clean sharing.
 
 ### Verification Seam
 
