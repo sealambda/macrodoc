@@ -204,6 +204,9 @@ in
     pkgs.runCommand "macrodoc-repo-static-qa"
       {
         nativeBuildInputs = [ m-check ];
+        # lychee builds its TLS client even with `offline = true`, and on Linux that
+        # client refuses to start without a root store; the sandbox has none.
+        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
       }
       ''
         set -euo pipefail
