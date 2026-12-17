@@ -4,7 +4,7 @@
 
 ## 1. Why `1.5×` Center ROI Optics Beat `0.5×` and `1.0×`
 
-Flagship `4:3` quad-Bayer main sensors (`8064×6048` on iPhone Pro, `8160×6144` on Pixel Pro, `24 mm`-equivalent lens) target an `88%` linear fill factor (`12%` margin for tremor and curl). That fill target fixes working distance `D`:
+Flagship `4:3` quad-Bayer main sensors (`8064×6048` on iPhone Pro, `8160×6144` on Pixel Pro, `24 mm`-equivalent lens) target an `88%` linear fill factor (`12%` margin for tremor and curl). The fill target fixes working distance `D`:
 
 ```text
 W_scene(D) = D * (34.61 mm / f_eq),    H_scene(D) = D * (25.96 mm / f_eq)

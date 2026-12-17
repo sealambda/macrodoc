@@ -25,7 +25,7 @@ Users expect natural queries such as `"dinner last friday > 50€"` or `"cena el
 
 ## Decision Outcome
 
-Chosen option: **Option 1**, because deterministic Tier-0 parsing solves temporal, numeric, and facet queries at `0.16 ms` median latency with zero extra RAM. On-demand Hold-to-Compare reuses the existing `6x6` Lanczos-3 tile resampling kernel with zero vault bloat.
+Chosen option: **Option 1**, because deterministic Tier-0 parsing solves temporal, numeric, and facet queries at `0.16 ms` median latency with zero extra RAM. On-demand Hold-to-Compare reuses the existing `6x6` `Lanczos-3` tile kernel with zero vault bloat.
 
 ### Offline Wave 5 Semantic Evaluation Evidence (2026-12-16)
 
@@ -38,16 +38,16 @@ An offline 150-query, 120-document `EN`/`ES`/`DE`/`FR` receipt evaluation tested
 | Tier-0 + `FTS5` + Granite-97M INT8 | 92.72% | 88.39% | 100.00% | 83.62% | 95.22% | 2.44 ms |
 
 - **Recall lift gate (`>= +15.0 pp`):** **PASS** (`+39.27 pp`, zero lexical regression on Strata A/B; Stratum E R-Precision `78.00%`).
-- **RSS constraint (`<= 418 MiB`):** Isolated ORT + `granite_embedding_97m.onnx` (`seq_len = 192`, `arena_shrinkage = cpu:0`) peaked at `305.39 MiB` (`+258.75 MiB` delta). Parsing the `25.3 MB` `tokenizer.json` into a JSON DOM added ~280 MiB. Any follow-up Wave 5 opt-in semantic pack must lazy-load only while Vault Search pauses camera capture, evict before 48 MP capture, and ship a compact binary tokenizer table. Schema `v3` stays free of `document_embeddings` until that follow-up ships.
+- **RSS constraint (`<= 418 MiB`):** Isolated ORT + `granite_embedding_97m.onnx` (`seq_len = 192`, `arena_shrinkage = cpu:0`) peaked at `305.39 MiB` (`+258.75 MiB` delta). Parsing the `25.3 MB` `tokenizer.json` into a JSON DOM added ~280 MiB. Any follow-up Wave 5 opt-in semantic pack must lazy-load only while Vault Search pauses camera capture. It must also evict before 48 MP capture and ship a compact binary tokenizer table. Schema `v3` stays free of `document_embeddings` until that follow-up ships.
 
 ### Consequences
 
 - Good, because shipping Tier-0 + `FTS5` + trigram delivers `100%` recall on exact and temporal/numeric/facet queries (`0.16 ms` p50) with zero extra binary size or RAM.
 - Good, because Hold-to-Compare works identically for resident and spooled multi-page captures without keeping `5–10 MiB` raw photos in `.mdocbackup`.
-- Good, because the empirical Wave 5 evaluation quantifies both the `+39.27 pp` cross-lingual lift and the exact `305 MiB` lazy-load and compact-tokenizer constraints before writing production ML indexing code.
+- Good, because the empirical Wave 5 evaluation quantifies the `+39.27 pp` cross-lingual lift before anyone writes production ML indexing code. It also quantifies the exact `305 MiB` lazy-load and compact-tokenizer constraints.
 - Bad, because conceptual cross-lingual queries without keyword overlap (`"black jeans"` matching `"denim trousers"`) wait for the opt-in Wave 5 semantic pack.
 
 ### Verification Seam
 
-- `macrodoc-vault` `tests/query_parser.rs` (EN/ES/DE/FR dates, rollovers, currency ranges, facets, UI filter precedence, end-to-end SQLCipher search).
+- `macrodoc-vault` `tests/query_parser.rs` (EN/ES/DE/FR dates, rollovers, currency ranges, facets, UI filter precedence, end-to-end `SQLCipher` search).
 - `macrodoc-ffi` `hold_to_compare_and_imported_rgba8_ingest_work_pixel_aligned` test.

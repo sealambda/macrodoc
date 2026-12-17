@@ -17,7 +17,7 @@ m-ios
 
 1. Regenerates Swift `UniFFI` bindings (`macrodoc_bindgen_uniffi`).
 2. Cross-compiles `libmacrodoc_ffi.a` for `aarch64-apple-ios` with sanitized host Xcode clang (zero Nix compiler flags leaked).
-3. Assembles `onnxruntime.framework` from the cached `ONNX Runtime` build, for Xcode to embed and sign.
+3. Assembles `onnxruntime.framework` from the cached `ONNX Runtime` build. Xcode embeds and signs that framework.
 4. Builds `Macrodoc-Full`, `MacrodocTests`, and `Macrodoc-Sideload` with `DerivedData` isolated inside `.direnv/cache/xcode/`.
 5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, `onnxruntime.framework` as the only entry in each app's `Frameworks/`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
 
@@ -31,7 +31,7 @@ m-ios --bundle-core-cv
 
 Enable Developer Mode on the iPhone and sign in to your Apple ID in Xcode (`Settings -> Accounts`). Store local signing variables inside gitignored `.direnv/secrets/signing.env` (`chmod 600`; see [Configure Release Signing](release-signing.md)); never commit Team IDs, `.p8` keys, or device `UDIDs` (`gitleaks` blocks them).
 
-To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first, and again after Rust changes: Xcode embeds and signs `onnxruntime.framework`, but does not rebuild it, `libmacrodoc_ffi.a`, or the Swift bindings. `m-ios-deploy` and `m-hw-ios` need the same `m-ios` outputs.
+To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first. Run `m-ios` again after Rust changes. Xcode embeds and signs `onnxruntime.framework`, but does not rebuild it, `libmacrodoc_ffi.a`, or the Swift bindings. `m-ios-deploy` and `m-hw-ios` need the same `m-ios` outputs.
 
 Dry-run first:
 

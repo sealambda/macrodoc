@@ -245,7 +245,7 @@ fn parses_iso_months_years_and_rollovers() {
     assert_eq!(bad_leap.date_from, None);
     assert_eq!(bad_leap.residual_query, "2026-02-29");
 
-    // UTC today ISO format sanity check.
+    // UTC today ISO format check.
     let today = utc_today_iso();
     assert_eq!(today.len(), 10);
     assert_eq!(&today[4..5], "-");

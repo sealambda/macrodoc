@@ -1,6 +1,6 @@
 # Architecture Decision Records (`MADR 4.0`)
 
-`Macrodoc` records binding architectural choices as [MADR 4.0](https://adr.github.io/madr/) documents. [`AGENTS.md`](../../AGENTS.md) states each current rule and its thresholds, and it wins where a record disagrees. A record states one decision as of its date. After acceptance, change only its `Status`, `Amends`, and `Amended by` lines, and write a changed decision as a new record.
+`Macrodoc` records binding architectural choices as [MADR 4.0](https://adr.github.io/madr/) documents. [`AGENTS.md`](../../AGENTS.md) states each current rule and its thresholds, and it wins where a record disagrees. A record states one decision as of its date. After acceptance, change only its `Status`, `Amends`, and `Amended by` lines, and write a changed decision as a new record. A wording fix that keeps the meaning is the one exception.
 
 ## Active Decisions
 
