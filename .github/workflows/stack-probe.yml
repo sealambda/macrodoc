@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Stack probe
+
+# Scratch workflow: prints what a workflow sees for a layer of a stack.
+"on":
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  probe:
+    name: stack probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE: ${{ toJSON(github.event.pull_request.base) }}
+      STACK: ${{ toJSON(github.event.pull_request.stack) }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      BASE_REF: ${{ github.base_ref }}
+      REF: ${{ github.ref }}
+      SHA: ${{ github.sha }}
+    steps:
+      - name: Print the payload
+        shell: bash
+        run: |
+          echo "base.ref=$(jq -r .ref <<< "$BASE") base.sha=$(jq -r .sha <<< "$BASE")"
+          echo "head.sha=$HEAD_SHA github.base_ref=$BASE_REF github.ref=$REF github.sha=$SHA"
+          echo "stack=$STACK"
