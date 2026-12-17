@@ -26,8 +26,8 @@ use crate::frame_plane::{
     macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
     macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_compare,
     macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_seal_import_fd_hpke,
-    macrodoc_frame_plane_submit_still_capture, macrodoc_vault_read_page_preview_webp,
-    macrodoc_vault_read_pdf_bytes,
+    macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
+    macrodoc_vault_read_page_preview_webp, macrodoc_vault_read_pdf_bytes,
 };
 
 struct TempTestDir(PathBuf);
@@ -206,6 +206,7 @@ impl TestFrameEngine {
                 rgba8.as_ptr(),
                 width,
                 height,
+                std::ptr::null(),
                 &mut page_id,
             )
         };
@@ -257,6 +258,25 @@ impl TestFrameEngine {
     ) -> Option<(f32, bool, macrodoc_imaging::CaptureProfile)> {
         // SAFETY: `self.0` is uniquely owned by this test wrapper and valid until `Drop`.
         unsafe { self.0.as_ref() }.page_warp_stats(page_id)
+    }
+
+    fn set_barcode_hint(&self, page_id: u64, bbox_norm: &[f32; 4]) -> i32 {
+        // SAFETY: `self.0` is live, the strings are NUL-terminated, and `bbox_norm` holds 4 floats.
+        unsafe {
+            macrodoc_frame_plane_set_page_barcode_hint(
+                self.0.as_ptr(),
+                page_id,
+                c"EAN_13".as_ptr(),
+                c"4006381333931".as_ptr(),
+                true,
+                bbox_norm.as_ptr(),
+            )
+        }
+    }
+
+    fn page_has_barcode_hint(&self, page_id: u64) -> Option<bool> {
+        // SAFETY: `self.0` is uniquely owned by this test wrapper and valid until `Drop`.
+        unsafe { self.0.as_ref() }.page_has_barcode_hint(page_id)
     }
 
     fn page_is_glare_occluded(&self, page_id: u64) -> Option<bool> {
@@ -320,8 +340,10 @@ fn make_nv12_frame(ptr: *const c_void, w: u32, h: u32, ts_ns: u64) -> MacrodocEx
         format: MacrodocPixelFormat::Nv12FullRange as u32,
         timestamp_ns: ts_ns,
         focal_length_px: 3100.0,
-        exposure_time_s: 0.008,
-        working_distance_mm: 310.0,
+        rotation_deg: 0,
+        flags: crate::frame_plane::FRAME_FLAG_HAS_EXTERNAL_QUAD,
+        external_quad_uv: [0.10, 0.10, 0.90, 0.10, 0.10, 0.90, 0.90, 0.90],
+        external_doc_confidence: 0.96,
     }
 }
 

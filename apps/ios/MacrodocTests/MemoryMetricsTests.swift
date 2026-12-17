@@ -88,8 +88,10 @@ final class MemoryMetricsTests: XCTestCase {
                         format: MDOC_PIXFMT_NV12_FULLRANGE,
                         timestamp_ns: 1_000_000,
                         focal_length_px: 3100.0,
-                        exposure_time_s: 0.008,
-                        working_distance_mm: 310.0
+                        rotation_deg: 0,
+                        flags: UInt32(MDOC_FRAME_FLAG_AF_SETTLED),
+                        external_quad_uv: (0, 0, 0, 0, 0, 0, 0, 0),
+                        external_doc_confidence: 0.0
                     )
                     var pageHandle: UInt64 = 0
                     XCTAssertEqual(macrodoc_frame_plane_submit_still_capture(eng, 1, &ext, &pageHandle), 0)
@@ -153,8 +155,10 @@ final class MemoryMetricsTests: XCTestCase {
                         format: MDOC_PIXFMT_NV12_FULLRANGE,
                         timestamp_ns: 2_000_000,
                         focal_length_px: 3100.0,
-                        exposure_time_s: 0.008,
-                        working_distance_mm: 310.0
+                        rotation_deg: 0,
+                        flags: UInt32(MDOC_FRAME_FLAG_AF_SETTLED),
+                        external_quad_uv: (0, 0, 0, 0, 0, 0, 0, 0),
+                        external_doc_confidence: 0.0
                     )
                     let t0 = CFAbsoluteTimeGetCurrent()
                     var pageHandle: UInt64 = 0

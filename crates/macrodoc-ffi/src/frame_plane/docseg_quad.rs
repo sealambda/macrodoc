@@ -357,6 +357,18 @@ fn extract_projective_quad_uv(
     Some(((fg_frac * 1.4).clamp(0.0, 1.0), out_uv))
 }
 
+/// Extracts a projective document quad `(confidence, [TL, TR, BL, BR])` in sensor-ROI UV space
+/// from `DocSeg` outputs alone (never OR-ed with a vacuous heuristic fallback, and with zero
+/// finger-halo hard-blocking).
+pub(super) fn extract_docseg_quad_sensor_uv(ds: &DocSegOutput) -> Option<(f32, [[f32; 2]; 4])> {
+    let (oh, ow) = (120usize, 160usize);
+    let plane = oh * ow;
+    if ds.p_doc.len() < plane {
+        return None;
+    }
+    extract_projective_quad_uv(&ds.p_doc, &ds.d_edge, oh, ow)
+}
+
 pub(super) fn apply_docseg_to_telemetry(
     ds: &DocSegOutput,
     doc_confidence: &mut f32,

@@ -12,18 +12,26 @@ use macrodoc_engine::page_pipeline::{
     ILLUM_H, ILLUM_W, PageSource, RESIDENT_BATCH_SOURCE_CAP_BYTES, SPOOL_STRIP_ROWS,
     SpooledSourceStrip, build_page_illumination, fit_page_dims,
 };
+use macrodoc_engine::{
+    RotationDeg, display_quad_to_sensor_uv, is_valid_display_quad, sensor_quad_to_display_uv,
+    upright_full_frame_quad_sensor_uv,
+};
 use macrodoc_imaging::CaptureProfile;
 use macrodoc_imaging::arap_solver::{ArapConfig, estimate_page_aspect_and_dims};
 use macrodoc_imaging::grid_raster::rasterize_displacement_grid;
 use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp, decode_barcodes_with_consensus};
 use macrodoc_vault::VolatileSpool;
 
-use super::docseg_quad::apply_docseg_to_telemetry;
+use super::docseg_quad::extract_docseg_quad_sensor_uv;
 use super::geometry::{build_arap_mesh_from_quad, render_dewarped_thumbnail_rgba8};
 use super::glare::compute_glare_clipped_ratio;
 use super::surface::LockedHardwareFrame;
-use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
-use super::{MACRODOC_ERR_INK_OVERLAP, MacrodocEngineHandle, StoredPage, VF_H, VF_W};
+use super::{
+    FRAME_FLAG_HAS_EXTERNAL_QUAD, MacrodocEngineHandle, MacrodocExternalFrame, StoredPage, VF_H,
+    VF_W,
+};
+
+const FULL_DISPLAY_QUAD: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
 
 /// Removes its spool handles on drop; clear `handles` once something else owns them.
 struct SpoolHandlesGuard<'a> {
@@ -46,6 +54,16 @@ impl Drop for SpoolHandlesGuard<'_> {
             self.spool.remove(h).ok();
         }
     }
+}
+
+pub(super) fn parse_external_quad(raw: &[f32; 8]) -> Option<[[f32; 2]; 4]> {
+    let quad = [
+        [raw[0], raw[1]],
+        [raw[2], raw[3]],
+        [raw[4], raw[5]],
+        [raw[6], raw[7]],
+    ];
+    is_valid_display_quad(quad, 0.01).then_some(quad)
 }
 
 fn capture_page_source_from_locked(
@@ -143,16 +161,65 @@ struct StillProxyAnalysis {
     proxy_w: u32,
     proxy_h: u32,
     source_barcode: Option<DecodedBarcode>,
-    quad_uv: [[f32; 2]; 4],
+    quad_display_uv: [[f32; 2]; 4],
+    sensor_quad_uv: [[f32; 2]; 4],
+    geometry_fallback: bool,
     glare_occluded: bool,
-    margin_thumb_warning: bool,
+}
+
+/// Picks the page quad as `(display quad, sensor quad, geometry_fallback)`: the shell's detector
+/// quad, then ONNX `DocSeg`, then the full upright frame flagged as a fallback.
+fn resolve_still_quad(
+    eng: &MacrodocEngineHandle,
+    frame: &MacrodocExternalFrame,
+    rotation_deg: RotationDeg,
+    locked: &LockedHardwareFrame,
+    roi: (u32, u32, u32, u32),
+    proxy_rgb8: &[u8],
+    proxy_dims: (u32, u32),
+) -> ([[f32; 2]; 4], [[f32; 2]; 4], bool) {
+    let (proxy_w, proxy_h) = proxy_dims;
+    if (frame.flags & FRAME_FLAG_HAS_EXTERNAL_QUAD) != 0
+        && let Some(ext_disp) = parse_external_quad(&frame.external_quad_uv)
+    {
+        return (
+            ext_disp,
+            display_quad_to_sensor_uv(ext_disp, rotation_deg),
+            false,
+        );
+    }
+
+    let vf_rgb = if proxy_w == VF_W && proxy_h == VF_H {
+        None
+    } else {
+        Some(locked.downsample_roi_rgb8(roi, VF_W, VF_H))
+    };
+    let nn_buf = build_docseg_ycrcb_hp(vf_rgb.as_deref().unwrap_or(proxy_rgb8), VF_W, VF_H);
+    if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf)
+        && let Some((_conf, sensor_quad)) = extract_docseg_quad_sensor_uv(&ds_out)
+    {
+        let disp_quad = sensor_quad_to_display_uv(sensor_quad, rotation_deg);
+        return (
+            disp_quad,
+            display_quad_to_sensor_uv(disp_quad, rotation_deg),
+            false,
+        );
+    }
+
+    (
+        FULL_DISPLAY_QUAD,
+        upright_full_frame_quad_sensor_uv(rotation_deg),
+        true,
+    )
 }
 
 fn analyze_still_capture_proxy(
     eng: &MacrodocEngineHandle,
+    frame: &MacrodocExternalFrame,
+    rotation_deg: RotationDeg,
     locked: &LockedHardwareFrame,
     roi: (u32, u32, u32, u32),
-) -> Result<StillProxyAnalysis, i32> {
+) -> StillProxyAnalysis {
     let (_cx, _cy, active_w, active_h) = roi;
     let (proxy_w, proxy_h) = if active_w > active_h {
         (ILLUM_W.min(active_w).max(32), ILLUM_H.min(active_h).max(32))
@@ -168,48 +235,33 @@ fn analyze_still_capture_proxy(
         .collect();
     let source_barcode =
         decode_barcodes_with_consensus(&proxy_luma, proxy_w as usize, proxy_h as usize, None);
-    let PreviewTelemetry {
-        mut doc_confidence,
-        glare_clipped_ratio,
-        mut thumb_touches_ink_moat,
-        mut margin_thumb_warning,
-        mut quad_uv,
-        ..
-    } = compute_preview_telemetry(&proxy_rgb8, proxy_w, proxy_h);
-    let vf_rgb = if proxy_w == VF_W && proxy_h == VF_H {
-        None
-    } else {
-        Some(locked.downsample_roi_rgb8(roi, VF_W, VF_H))
-    };
-    let nn_buf = build_docseg_ycrcb_hp(vf_rgb.as_deref().unwrap_or(&proxy_rgb8), VF_W, VF_H);
-    if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf) {
-        apply_docseg_to_telemetry(
-            &ds_out,
-            &mut doc_confidence,
-            &mut thumb_touches_ink_moat,
-            &mut margin_thumb_warning,
-            &mut quad_uv,
-        );
-    }
-    let _ = doc_confidence;
-    if thumb_touches_ink_moat {
-        return Err(MACRODOC_ERR_INK_OVERLAP);
-    }
-    Ok(StillProxyAnalysis {
+    let glare_clipped_ratio = compute_glare_clipped_ratio(&proxy_rgb8, proxy_w, proxy_h);
+    let (quad_display_uv, sensor_quad_uv, geometry_fallback) = resolve_still_quad(
+        eng,
+        frame,
+        rotation_deg,
+        locked,
+        roi,
+        &proxy_rgb8,
+        (proxy_w, proxy_h),
+    );
+    StillProxyAnalysis {
         proxy_rgb8,
         proxy_w,
         proxy_h,
         source_barcode,
-        quad_uv,
+        quad_display_uv,
+        sensor_quad_uv,
+        geometry_fallback,
         glare_occluded: glare_clipped_ratio > 0.10,
-        margin_thumb_warning,
-    })
+    }
 }
 
 pub(super) fn finalize_still_capture_page(
     eng: &MacrodocEngineHandle,
     batch_session_id: u64,
-    focal_length_px: f32,
+    frame: &MacrodocExternalFrame,
+    rotation_deg: RotationDeg,
     locked: &LockedHardwareFrame,
     roi: (u32, u32, u32, u32),
 ) -> Result<u64, i32> {
@@ -219,26 +271,27 @@ pub(super) fn finalize_still_capture_page(
         proxy_w,
         proxy_h,
         source_barcode,
-        quad_uv,
+        quad_display_uv,
+        sensor_quad_uv,
+        geometry_fallback,
         glare_occluded,
-        margin_thumb_warning,
-    } = analyze_still_capture_proxy(eng, locked, roi)?;
+    } = analyze_still_capture_proxy(eng, frame, rotation_deg, locked, roi);
 
     let sx_max = active_w.saturating_sub(1).max(1) as f32;
     let sy_max = active_h.saturating_sub(1).max(1) as f32;
     let corners_px = [
-        [quad_uv[0][0] * sx_max, quad_uv[0][1] * sy_max],
-        [quad_uv[1][0] * sx_max, quad_uv[1][1] * sy_max],
-        [quad_uv[2][0] * sx_max, quad_uv[2][1] * sy_max],
-        [quad_uv[3][0] * sx_max, quad_uv[3][1] * sy_max],
+        [sensor_quad_uv[0][0] * sx_max, sensor_quad_uv[0][1] * sy_max],
+        [sensor_quad_uv[1][0] * sx_max, sensor_quad_uv[1][1] * sy_max],
+        [sensor_quad_uv[2][0] * sx_max, sensor_quad_uv[2][1] * sy_max],
+        [sensor_quad_uv[3][0] * sx_max, sensor_quad_uv[3][1] * sy_max],
     ];
     let (_est_aspect, est_doc_dims) =
-        estimate_page_aspect_and_dims(corners_px, active_w, active_h, focal_length_px, None);
+        estimate_page_aspect_and_dims(corners_px, active_w, active_h, frame.focal_length_px, None);
 
     let mut strip_guard = SpoolHandlesGuard::new(&eng.spool);
     let page_source = capture_page_source_from_locked(eng, locked, roi, &mut strip_guard)?;
     let (mesh, solved) =
-        eng.solve_planar_mesh_from_sensor_quad(est_doc_dims, [active_w, active_h], quad_uv)?;
+        eng.solve_planar_mesh_from_sensor_quad(est_doc_dims, [active_w, active_h], sensor_quad_uv)?;
     let [doc_w, doc_h] = est_doc_dims;
     let (grid_w, grid_h) = if doc_h >= doc_w {
         (384, 512)
@@ -276,7 +329,11 @@ pub(super) fn finalize_still_capture_page(
             src_h: active_h,
             doc_w,
             doc_h,
-            focal_length_px,
+            focal_length_px: frame.focal_length_px,
+            rotation_deg,
+            quad_display_uv,
+            geometry_fallback,
+            profile_auto_forensic: false,
             source_barcode,
             barcode_hint_bbox_norm: None,
             source: page_source,
@@ -290,10 +347,10 @@ pub(super) fn finalize_still_capture_page(
             boundary_simple,
             profile: CaptureProfile::ProfileAMrc,
             glare_occluded,
-            margin_thumb_warning,
             thumbnail_rgba: Some(Arc::new(thumb_rgba)),
             thumb_w,
             thumb_h,
+            source_proxy_rgba: None,
             compare_cache: None,
         },
     );
@@ -301,85 +358,55 @@ pub(super) fn finalize_still_capture_page(
     Ok(page_id)
 }
 
-pub(super) fn apply_user_control_override_to_page(
+/// Applies a user-adjusted 4-corner display-upright quad (`[TL, TR, BL, BR]` in `[0, 1]^2`)
+/// onto `page`, converting to sensor coordinates via `page.rotation_deg`.
+pub(super) fn apply_user_quad_override_to_page(
     page: &mut StoredPage,
     floats: &[f32],
 ) -> Result<(), i32> {
-    if floats.iter().any(|f| !f.is_finite()) {
+    if floats.len() != 8 || floats.iter().any(|f| !f.is_finite()) {
         return Err(-2);
     }
-    let pairs: Vec<[f32; 2]> = floats.as_chunks::<2>().0.to_vec();
-    let all_normalized = pairs
-        .iter()
-        .all(|&[u, v]| (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v));
-    let to_src_px = |[u, v]: [f32; 2]| -> [f32; 2] {
-        if all_normalized {
-            [u * (page.src_w - 1) as f32, v * (page.src_h - 1) as f32]
-        } else {
-            [
-                u.clamp(0.0, (page.src_w - 1) as f32),
-                v.clamp(0.0, (page.src_h - 1) as f32),
-            ]
-        }
-    };
-
-    if pairs.len() == 4 {
-        let norm_quad = if all_normalized {
-            [pairs[0], pairs[1], pairs[2], pairs[3]]
-        } else {
-            let inv_w = 1.0 / (page.src_w - 1).max(1) as f32;
-            let inv_h = 1.0 / (page.src_h - 1).max(1) as f32;
-            [
-                [pairs[0][0] * inv_w, pairs[0][1] * inv_h],
-                [pairs[1][0] * inv_w, pairs[1][1] * inv_h],
-                [pairs[2][0] * inv_w, pairs[2][1] * inv_h],
-                [pairs[3][0] * inv_w, pairs[3][1] * inv_h],
-            ]
-        };
-        let sx_max = (page.src_w - 1).max(1) as f32;
-        let sy_max = (page.src_h - 1).max(1) as f32;
-        let corners_px = [
-            [norm_quad[0][0] * sx_max, norm_quad[0][1] * sy_max],
-            [norm_quad[1][0] * sx_max, norm_quad[1][1] * sy_max],
-            [norm_quad[2][0] * sx_max, norm_quad[2][1] * sy_max],
-            [norm_quad[3][0] * sx_max, norm_quad[3][1] * sy_max],
-        ];
-        let (_aspect, [new_doc_w, new_doc_h]) = estimate_page_aspect_and_dims(
-            corners_px,
-            page.src_w,
-            page.src_h,
-            page.focal_length_px,
-            None,
-        );
-        page.doc_w = new_doc_w;
-        page.doc_h = new_doc_h;
-        let mut updated = build_arap_mesh_from_quad(
-            page.mesh.rows,
-            page.mesh.cols,
-            page.doc_w,
-            page.doc_h,
-            page.src_w,
-            page.src_h,
-            norm_quad,
-        );
-        let (last_r, last_c) = (updated.rows - 1, updated.cols - 1);
-        for &(r, c) in &[(0, 0), (0, last_c), (last_r, 0), (last_r, last_c)] {
-            updated.vertex_weights[r * updated.cols + c] = 8.0;
-        }
-        page.mesh = updated;
-    } else if pairs.len() == page.mesh.cam_uv_init.len() {
-        for (idx, p) in pairs.into_iter().enumerate() {
-            page.mesh.cam_uv_init[idx] = to_src_px(p);
-            page.mesh.vertex_weights[idx] = 4.0;
-        }
-    } else {
-        let n = page.mesh.cam_uv_init.len();
-        for (k, p) in pairs.iter().enumerate() {
-            let idx = ((k * n) / pairs.len()).min(n - 1);
-            page.mesh.cam_uv_init[idx] = to_src_px(*p);
-            page.mesh.vertex_weights[idx] = 6.0;
-        }
+    let display_quad = [
+        [floats[0], floats[1]],
+        [floats[2], floats[3]],
+        [floats[4], floats[5]],
+        [floats[6], floats[7]],
+    ];
+    if !is_valid_display_quad(display_quad, 0.01) {
+        return Err(-2);
     }
+    let sensor_quad = display_quad_to_sensor_uv(display_quad, page.rotation_deg);
+    let sx_max = (page.src_w - 1).max(1) as f32;
+    let sy_max = (page.src_h - 1).max(1) as f32;
+    let corners_px = [
+        [sensor_quad[0][0] * sx_max, sensor_quad[0][1] * sy_max],
+        [sensor_quad[1][0] * sx_max, sensor_quad[1][1] * sy_max],
+        [sensor_quad[2][0] * sx_max, sensor_quad[2][1] * sy_max],
+        [sensor_quad[3][0] * sx_max, sensor_quad[3][1] * sy_max],
+    ];
+    let (_aspect, [new_doc_w, new_doc_h]) = estimate_page_aspect_and_dims(
+        corners_px,
+        page.src_w,
+        page.src_h,
+        page.focal_length_px,
+        None,
+    );
+    page.doc_w = new_doc_w;
+    page.doc_h = new_doc_h;
+    page.quad_display_uv = display_quad;
+    page.geometry_fallback = false;
+    // The hint is relative to the old crop. Without it, export scans the page once.
+    page.barcode_hint_bbox_norm = None;
+    page.mesh = build_arap_mesh_from_quad(
+        page.mesh.rows,
+        page.mesh.cols,
+        page.doc_w,
+        page.doc_h,
+        page.src_w,
+        page.src_h,
+        sensor_quad,
+    );
     Ok(())
 }
 
@@ -421,14 +448,38 @@ fn capture_rgb8_page_source(
     Ok(PageSource::SpooledRgb8Strips(strips))
 }
 
-/// Ingests an EXIF-stripped OS-decoded `RGBA8` image into the active batch session so it flows
-/// through DocSeg/UVDoc dewarp, interactive Batch Review, and Hold-to-Compare just like a scan.
+/// Picks the quad of an imported upright image as `(display quad, geometry_fallback)`: the
+/// shell's detector quad, then ONNX `DocSeg`, then the full frame flagged as a fallback.
+fn resolve_imported_quad(
+    eng: &MacrodocEngineHandle,
+    proxy_rgb8: &[u8],
+    proxy_dims: (u32, u32),
+    external_quad_display_uv: Option<[[f32; 2]; 4]>,
+) -> ([[f32; 2]; 4], bool) {
+    if let Some(q) = external_quad_display_uv
+        && is_valid_display_quad(q, 0.01)
+    {
+        return (q, false);
+    }
+    let (proxy_w, proxy_h) = proxy_dims;
+    let vf_rgb = macrodoc_engine::downsample_rgb8_box(proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
+    let nn_buf = build_docseg_ycrcb_hp(&vf_rgb, VF_W, VF_H);
+    if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf)
+        && let Some((_conf, q)) = extract_docseg_quad_sensor_uv(&ds_out)
+    {
+        return (q, false);
+    }
+    (FULL_DISPLAY_QUAD, true)
+}
+
+/// Ingests an EXIF-stripped OS-decoded `RGBA8` image (upright `Deg0`) into the active batch session.
 pub(super) fn ingest_imported_rgba8_page(
     eng: &MacrodocEngineHandle,
     batch_session_id: u64,
     rgba8: &[u8],
     width: u32,
     height: u32,
+    external_quad_display_uv: Option<[[f32; 2]; 4]>,
 ) -> Result<u64, i32> {
     if width < 32 || height < 32 || width > 8192 || height > 8192 {
         return Err(-2);
@@ -462,32 +513,24 @@ pub(super) fn ingest_imported_rgba8_page(
         decode_barcodes_with_consensus(&proxy_luma, proxy_w as usize, proxy_h as usize, None);
 
     let glare_clipped_ratio = compute_glare_clipped_ratio(&proxy_rgb8, proxy_w, proxy_h);
-    let PreviewTelemetry {
-        mut doc_confidence,
-        mut thumb_touches_ink_moat,
-        mut margin_thumb_warning,
-        mut quad_uv,
-        ..
-    } = compute_preview_telemetry(&proxy_rgb8, proxy_w, proxy_h);
-    let vf_rgb = macrodoc_engine::downsample_rgb8_box(&proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
-    let nn_buf = build_docseg_ycrcb_hp(&vf_rgb, VF_W, VF_H);
-    if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf) {
-        apply_docseg_to_telemetry(
-            &ds_out,
-            &mut doc_confidence,
-            &mut thumb_touches_ink_moat,
-            &mut margin_thumb_warning,
-            &mut quad_uv,
-        );
-    }
-    let _ = (doc_confidence, thumb_touches_ink_moat, margin_thumb_warning);
+    let (quad_display_uv, geometry_fallback) = resolve_imported_quad(
+        eng,
+        &proxy_rgb8,
+        (proxy_w, proxy_h),
+        external_quad_display_uv,
+    );
+
+    let sx_max = width.saturating_sub(1).max(1) as f32;
+    let sy_max = height.saturating_sub(1).max(1) as f32;
+    let corners_px = quad_display_uv.map(|[u, v]| [u * sx_max, v * sy_max]);
+    let (_aspect, [est_w, est_h]) =
+        estimate_page_aspect_and_dims(corners_px, width, height, 0.0, None);
+    let [doc_w, doc_h] = fit_page_dims(est_w, est_h);
 
     let mut strip_guard = SpoolHandlesGuard::new(&eng.spool);
     let page_source = capture_rgb8_page_source(eng, rgb8, width, height, &mut strip_guard)?;
-    let est_doc_dims = fit_page_dims(width, height);
     let (mesh, solved) =
-        eng.solve_planar_mesh_from_sensor_quad(est_doc_dims, [width, height], quad_uv)?;
-    let [doc_w, doc_h] = est_doc_dims;
+        eng.solve_planar_mesh_from_sensor_quad([doc_w, doc_h], [width, height], quad_display_uv)?;
     let (grid_w, grid_h) = if doc_h >= doc_w {
         (384, 512)
     } else {
@@ -524,6 +567,10 @@ pub(super) fn ingest_imported_rgba8_page(
             doc_w,
             doc_h,
             focal_length_px: 0.0,
+            rotation_deg: RotationDeg::Deg0,
+            quad_display_uv,
+            geometry_fallback,
+            profile_auto_forensic: false,
             source_barcode,
             barcode_hint_bbox_norm: None,
             source: page_source,
@@ -537,10 +584,10 @@ pub(super) fn ingest_imported_rgba8_page(
             boundary_simple,
             profile: CaptureProfile::ProfileAMrc,
             glare_occluded: glare_clipped_ratio > 0.10,
-            margin_thumb_warning: false,
             thumbnail_rgba: Some(Arc::new(thumb_rgba)),
             thumb_w,
             thumb_h,
+            source_proxy_rgba: None,
             compare_cache: None,
         },
     );

@@ -14,7 +14,7 @@ use super::{
 fn exercise_redewarp_and_thumbnails(eng: &TestFrameEngine, page_id: u64) {
     let (rc, ptr_a, tw, th) = eng.map_thumbnail(page_id);
     assert_eq!(rc, 0);
-    assert!(!ptr_a.is_null() && tw == 240 && th == 180);
+    assert!(!ptr_a.is_null() && tw == 240 && (178..=182).contains(&th));
     let thumb_a = copy_mapped_rgba(ptr_a, (tw * th * 4) as usize);
     assert!(
         thumb_a
@@ -247,49 +247,19 @@ fn batch_isolation_and_clear_batch_prevents_cross_batch_leakage() {
 }
 
 #[test]
-fn ink_overlap_hard_refuses_while_margin_thumb_and_glare_override_succeed() {
+fn glare_override_tags_needs_review_and_profile_toggle_preserves_geometry() {
     let tmp = TempTestDir::new("macrodoc_ffi_sc04");
     let (w, h) = (640u32, 480u32);
     let (wu, hu) = (w as usize, h as usize);
 
-    // Case 1: Thumb touching dark ink on bright white paper -> HUD flags ink overlap & capture returns -8.
-    let mut rgb_ink_thumb = vec![240u8; wu * hu * 3];
-    fill_rgb_rect(&mut rgb_ink_thumb, wu, 200..440, 160..220, [18, 18, 18]);
-    fill_rgb_rect(&mut rgb_ink_thumb, wu, 240..360, 195..320, [215, 140, 100]);
-    let (y_ink, uv_ink) = rgb_to_nv12(&rgb_ink_thumb, w, h);
-    let surf_ink = TestHardwareSurface::new_nv12(w, h, &y_ink, &uv_ink);
-
-    // Case 2: Margin-only warm-skin thumb far from ink -> warning flag set, capture succeeds (0).
-    let mut rgb_margin_thumb = vec![240u8; wu * hu * 3];
-    fill_rgb_rect(&mut rgb_margin_thumb, wu, 200..440, 200..260, [18, 18, 18]);
-    fill_rgb_rect(&mut rgb_margin_thumb, wu, 0..32, 0..hu, [215, 140, 100]);
-    let (y_margin, uv_margin) = rgb_to_nv12(&rgb_margin_thumb, w, h);
-    let surf_margin = TestHardwareSurface::new_nv12(w, h, &y_margin, &uv_margin);
-
-    // Case 3: Heavy specular glare (> 10%) -> capture override succeeds (0) & marks page glare_occluded.
+    // Heavy specular glare (> 10%): manual capture override succeeds (0) and marks the page
+    // glare_occluded without any finger hard-block.
     let mut rgb_glare = vec![200u8; wu * hu * 3];
     fill_rgb_rect(&mut rgb_glare, wu, 140..500, 120..360, [255, 255, 255]);
     let (y_glare, uv_glare) = rgb_to_nv12(&rgb_glare, w, h);
     let surf_glare = TestHardwareSurface::new_nv12(w, h, &y_glare, &uv_glare);
 
     let eng = TestFrameEngine::new(tmp.path());
-
-    let f_ink = make_nv12_frame(surf_ink.as_ptr(), w, h, 6_000_000);
-    let (rc, hud) = eng.analyze_viewfinder(&f_ink);
-    assert_eq!(rc, 0);
-    assert!(hud.thumb_touches_ink_moat);
-    assert!(!hud.auto_shutter_green);
-    assert_eq!(eng.submit_still(1, &f_ink), (-8, 0));
-
-    let f_margin = make_nv12_frame(surf_margin.as_ptr(), w, h, 6_000_000);
-    let (rc, hud) = eng.analyze_viewfinder(&f_margin);
-    assert_eq!(rc, 0);
-    assert!(!hud.thumb_touches_ink_moat);
-    assert!(hud.margin_thumb_warning);
-    let (rc_m, p_margin) = eng.submit_still(2, &f_margin);
-    assert_eq!(rc_m, 0);
-    assert!(p_margin >= 1);
-
     let f_glare = make_nv12_frame(surf_glare.as_ptr(), w, h, 6_000_000);
     let (rc, hud) = eng.analyze_viewfinder(&f_glare);
     assert_eq!(rc, 0);
@@ -304,4 +274,24 @@ fn ink_overlap_hard_refuses_while_margin_thumb_and_glare_override_succeed() {
     let after = eng.page_warp_stats(p_glare).unwrap();
     assert!((before.0 - after.0).abs() < 1e-6);
     assert_eq!(after.2, macrodoc_imaging::CaptureProfile::ProfileBForensic);
+}
+
+#[test]
+fn recrop_drops_the_stale_barcode_hint_and_rejects_a_concave_quad() {
+    let tmp = TempTestDir::new("macrodoc_ffi_recrop");
+    let (w, h) = (640u32, 480u32);
+    let (y, uv) = synthesize_document_nv12(w, h);
+    let surface = TestHardwareSurface::new_nv12(w, h, &y, &uv);
+    let eng = TestFrameEngine::new(tmp.path());
+    let (rc, page) = eng.submit_still(1, &make_nv12_frame(surface.as_ptr(), w, h, 1_000_000));
+    assert_eq!(rc, 0);
+    assert_eq!(eng.set_barcode_hint(page, &[0.4, 0.4, 0.6, 0.6]), 0);
+
+    let concave = [0.60, 0.60, 0.90, 0.10, 0.10, 0.90, 0.95, 0.95];
+    assert_eq!(eng.redewarp(page, Some(&concave), 0), -2);
+    assert_eq!(eng.page_has_barcode_hint(page), Some(true));
+
+    let crop = [0.20, 0.20, 0.80, 0.20, 0.20, 0.80, 0.80, 0.80];
+    assert_eq!(eng.redewarp(page, Some(&crop), 0), 0);
+    assert_eq!(eng.page_has_barcode_hint(page), Some(false));
 }

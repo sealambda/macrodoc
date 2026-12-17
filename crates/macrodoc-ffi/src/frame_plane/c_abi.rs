@@ -14,13 +14,14 @@ use std::sync::atomic::Ordering;
 use crate::lock_unpoisoned;
 
 use macrodoc_engine::page_pipeline::{PipelineError, build_page_illumination};
+use macrodoc_engine::{RotationDeg, recommended_roi_scale};
 use macrodoc_imaging::CaptureProfile;
 use macrodoc_imaging::arap_solver::{ArapConfig, solve_piecewise_arap};
 use macrodoc_imaging::grid_raster::rasterize_displacement_grid;
 use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp};
 use macrodoc_vault::seal_fd_hpke;
 
-use super::capture::{apply_user_control_override_to_page, finalize_still_capture_page};
+use super::capture::{apply_user_quad_override_to_page, finalize_still_capture_page};
 use super::docseg_quad::apply_docseg_to_telemetry;
 use super::export::export_engine_batch;
 use super::geometry::{map_camera_roi_bbox_to_doc_norm, render_dewarped_thumbnail_rgba8};
@@ -28,8 +29,9 @@ use super::surface::LockedHardwareFrame;
 use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
 use super::{
     ImuSample, MACRODOC_ERR_INVALID_ARG, MacrodocEngineHandle, MacrodocExternalFrame,
-    MacrodocHudTelemetry, MacrodocPixelFormat, VF_H, VF_W, catch_ffi_i32, catch_ffi_ptr,
-    catch_ffi_unit, engine_registry,
+    MacrodocHudTelemetry, MacrodocPixelFormat, PAGE_FLAG_AUTO_FORENSIC,
+    PAGE_FLAG_GEOMETRY_FALLBACK, PAGE_FLAG_GLARE_OCCLUDED, VF_H, VF_W, catch_ffi_i32,
+    catch_ffi_ptr, catch_ffi_unit, engine_registry,
 };
 
 /// # Safety
@@ -79,6 +81,20 @@ pub unsafe extern "C" fn macrodoc_engine_destroy(engine: *mut MacrodocEngineHand
             unsafe { drop(Arc::from_raw(engine)) };
         }
     });
+}
+
+/// Single-owner sensor-aware FOV policy exported to iOS and Android shells.
+/// Returns `1.5` for high-resolution (`>= 4000 px` short edge) sensors, else `1.0`.
+#[expect(
+    unsafe_code,
+    reason = "Exported C ABI entry point with panic unwind barrier"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn macrodoc_frame_plane_recommended_roi_scale(
+    max_still_w: u32,
+    max_still_h: u32,
+) -> f32 {
+    std::panic::catch_unwind(|| recommended_roi_scale(max_still_w, max_still_h)).unwrap_or(1.0)
 }
 
 // Push high-rate 200-400 Hz IMU sample into bounded ring
@@ -157,6 +173,9 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
             return -2;
         }
         let Some(format) = MacrodocPixelFormat::try_from_raw(frame.format) else {
+            return MACRODOC_ERR_INVALID_ARG;
+        };
+        let Some(_rotation_deg) = RotationDeg::try_from_u32(frame.rotation_deg) else {
             return MACRODOC_ERR_INVALID_ARG;
         };
 
@@ -290,6 +309,9 @@ pub unsafe extern "C" fn macrodoc_frame_plane_submit_still_capture(
         let Some(format) = MacrodocPixelFormat::try_from_raw(frame.format) else {
             return MACRODOC_ERR_INVALID_ARG;
         };
+        let Some(rotation_deg) = RotationDeg::try_from_u32(frame.rotation_deg) else {
+            return MACRODOC_ERR_INVALID_ARG;
+        };
         let bpp_num = match format {
             MacrodocPixelFormat::Nv12FullRange => 3usize,
         };
@@ -310,13 +332,8 @@ pub unsafe extern "C" fn macrodoc_frame_plane_submit_still_capture(
         let Ok(roi) = locked.resolve_roi(frame) else {
             return -2;
         };
-        match finalize_still_capture_page(
-            eng,
-            batch_session_id,
-            frame.focal_length_px,
-            &locked,
-            roi,
-        ) {
+        match finalize_still_capture_page(eng, batch_session_id, frame, rotation_deg, &locked, roi)
+        {
             Ok(page_id) => {
                 *out_handle = page_id;
                 0
@@ -365,8 +382,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_reorder_pages(
     })
 }
 
-// Query still-capture quality flags for `page_handle`:
-// bit 0 = `glare_occluded`, bit 1 = `margin_thumb_warning`.
+// Query still-capture quality flags for `page_handle` (bitmask of `PAGE_FLAG_*`).
 /// # Safety
 /// `engine` and `out_flags` must be valid non-null pointers.
 #[expect(
@@ -394,10 +410,13 @@ pub unsafe extern "C" fn macrodoc_frame_plane_get_page_flags(
         };
         let mut flags = 0u32;
         if page.glare_occluded {
-            flags |= 0x1;
+            flags |= PAGE_FLAG_GLARE_OCCLUDED;
         }
-        if page.margin_thumb_warning {
-            flags |= 0x2;
+        if page.geometry_fallback {
+            flags |= PAGE_FLAG_GEOMETRY_FALLBACK;
+        }
+        if page.profile_auto_forensic {
+            flags |= PAGE_FLAG_AUTO_FORENSIC;
         }
         *out = flags;
         0
@@ -540,12 +559,12 @@ pub unsafe extern "C" fn macrodoc_frame_plane_redewarp_page(
             return 0;
         }
 
-        let Some(float_len) = vertex_count.checked_mul(2) else {
+        if vertex_count != 4 || user_control_override_uv.is_null() {
             return -2;
-        };
-        // SAFETY: Header contracts `vertex_count * 2` floats when non-null.
-        let floats = unsafe { std::slice::from_raw_parts(user_control_override_uv, float_len) };
-        if let Err(code) = apply_user_control_override_to_page(page, floats) {
+        }
+        // SAFETY: Header contracts `4 * 2 = 8` floats when `vertex_count == 4` and non-null.
+        let floats = unsafe { std::slice::from_raw_parts(user_control_override_uv, 8) };
+        if let Err(code) = apply_user_quad_override_to_page(page, floats) {
             return code;
         }
         let Ok(solved) = solve_piecewise_arap(&page.mesh, ArapConfig::default()) else {

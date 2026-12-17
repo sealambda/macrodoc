@@ -89,15 +89,16 @@ pub mod android_exports {
         AHardwareBuffer_release, AHardwareBufferDesc,
     };
     use crate::frame_plane::{
-        MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, macrodoc_engine_create,
-        macrodoc_frame_plane_analyze_viewfinder, macrodoc_frame_plane_clear_batch,
-        macrodoc_frame_plane_export_active_batch_pdf_to_fd, macrodoc_frame_plane_get_page_flags,
-        macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
-        macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
-        macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
-        macrodoc_frame_plane_release_page_compare, macrodoc_frame_plane_release_page_thumbnail,
-        macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
-        macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
+        FRAME_FLAG_USE_15X_ROI, MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry,
+        macrodoc_engine_create, macrodoc_frame_plane_analyze_viewfinder,
+        macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
+        macrodoc_frame_plane_get_page_flags, macrodoc_frame_plane_ingest_imported_rgba8,
+        macrodoc_frame_plane_map_page_compare_rgba8, macrodoc_frame_plane_map_page_thumbnail_rgba8,
+        macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
+        macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_compare,
+        macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_reorder_pages,
+        macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_set_page_barcode_hint,
+        macrodoc_frame_plane_submit_still_capture,
     };
 
     #[link(name = "android")]
@@ -127,7 +128,6 @@ pub mod android_exports {
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        exposure_s: jfloat,
         working_dist_mm: jfloat,
     }
 
@@ -136,7 +136,7 @@ pub mod android_exports {
         hw_buffer: &JObject<'_>,
         p: AhbFrameParams,
     ) -> Result<(MacrodocExternalFrame, AhbAcquireGuard), jint> {
-        if hw_buffer.is_null() || p.crop_x < 0 || p.crop_y < 0 || p.crop_w <= 0 || p.crop_h <= 0 {
+        if hw_buffer.is_null() || p.crop_x < 0 || p.crop_y < 0 || p.crop_w < 0 || p.crop_h < 0 {
             return Err(-2);
         }
         // SAFETY: `env` and non-null `hw_buffer` are valid JNI handles for this call frame.
@@ -150,6 +150,14 @@ pub mod android_exports {
         let validated_fmt = validate_ahb_frame_format(p.pixel_format, desc.format)?;
         // SAFETY: `ahb` is a live `AHardwareBuffer` retained until `AhbAcquireGuard` drops.
         unsafe { AHardwareBuffer_acquire(ahb) };
+        let rotation_deg = if desc.width > desc.height { 90 } else { 0 };
+        // Bit 0 is `MDOC_FRAME_FLAG_AF_SETTLED`: the shell reports a non-negative focus distance
+        // once autofocus has settled.
+        let mut flags = u32::from(p.working_dist_mm >= 0.0);
+        // Applies only when the shell passes a zero crop size.
+        if macrodoc_engine::fov_uses_15x_roi(desc.width, desc.height) {
+            flags |= FRAME_FLAG_USE_15X_ROI;
+        }
         let frame = MacrodocExternalFrame {
             os_buffer_ptr: ahb.cast::<c_void>().cast_const(),
             width: desc.width,
@@ -161,8 +169,10 @@ pub mod android_exports {
             format: validated_fmt,
             timestamp_ns: p.timestamp_ns as u64,
             focal_length_px: p.focal_px,
-            exposure_time_s: p.exposure_s,
-            working_distance_mm: p.working_dist_mm,
+            rotation_deg,
+            flags,
+            external_quad_uv: [0.0; 8],
+            external_doc_confidence: 0.0,
         };
         Ok((frame, AhbAcquireGuard(ahb)))
     }
@@ -268,7 +278,7 @@ pub mod android_exports {
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        exposure_s: jfloat,
+        _exposure_s: jfloat,
         working_dist_mm: jfloat,
         out_hud_scalars: JFloatArray<'caller>,
         out_hud_flags: JBooleanArray<'caller>,
@@ -290,7 +300,6 @@ pub mod android_exports {
                         pixel_format,
                         timestamp_ns,
                         focal_px,
-                        exposure_s,
                         working_dist_mm,
                     },
                 ) {
@@ -338,7 +347,7 @@ pub mod android_exports {
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        exposure_s: jfloat,
+        _exposure_s: jfloat,
         working_dist_mm: jfloat,
     ) -> jlong {
         match unowned_env
@@ -357,7 +366,6 @@ pub mod android_exports {
                         pixel_format,
                         timestamp_ns,
                         focal_px,
-                        exposure_s,
                         working_dist_mm,
                     },
                 ) {
@@ -717,6 +725,7 @@ pub mod android_exports {
                         pixels.as_ptr(),
                         width as u32,
                         height as u32,
+                        ptr::null(),
                         &mut page_handle,
                     )
                 };
