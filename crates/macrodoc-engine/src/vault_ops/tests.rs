@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use std::path::Path;
+
 use macrodoc_vault::{
-    RecoveryKey, VAULT_SCHEMA_VERSION, VaultSessionKeyring, export_encrypted_backup_from_paths,
-    open_vault_db,
+    ArtifactKind, CasStore, DocumentOrigin, RecoveryKey, VAULT_SCHEMA_VERSION, VaultSessionKeyring,
+    export_encrypted_backup_from_paths, open_vault_db,
 };
 use zeroize::Zeroizing;
 
+use crate::page_pipeline::PipelineOutput;
 use crate::sync_paperless::PaperlessError;
+use crate::{OutboxJobState, OutboxManager, TargetKind};
 
 use super::git_delivery::{reject_unsupported_git_transport, sanitize_target_id_segment};
-use super::sync::classify_paperless_error;
+use super::sync::{apply_outbox_delivery_outcome, classify_paperless_error};
 use super::target_config::{JobDeliveryOutcome, SyncTargetConfig};
 use super::*;
 
@@ -162,4 +166,118 @@ fn paperless_429_and_503_honor_retry_after_header_and_clamp_to_24h() {
             ..
         }
     ));
+}
+
+const KEK_OUTBOX: [u8; 32] = [0x6b; 32];
+
+fn unlocked_keyring() -> VaultSessionKeyring {
+    VaultSessionKeyring::unlock([0x11; 16], Zeroizing::new([0x22; 32]))
+}
+
+fn save_one_page(root: &Path, batch_uuid: &str, target_id: Option<&str>) -> CommitSummary {
+    let keyring = unlocked_keyring();
+    let args = SaveBatchArgs {
+        vault_root: &root.join("vault"),
+        outbox_root: Some(&root.join("outbox")),
+        k_db: keyring.k_db().unwrap(),
+        k_cas: keyring.k_cas().unwrap(),
+        kek_outbox: Some(&KEK_OUTBOX),
+        batch_uuid,
+        title: batch_uuid,
+        doc_date_iso: "2026-12-11",
+        sync_target: target_id.map(|id| SaveSyncTarget {
+            target_id: id.to_owned(),
+            target_kind: TargetKind::PaperlessNgx,
+        }),
+        origin: DocumentOrigin::Scan,
+    };
+    let output = PipelineOutput {
+        pdf_bytes: format!("%PDF-1.7 {batch_uuid}").into_bytes(),
+        spool_handles: Vec::new(),
+        processed_tiles: 0,
+        min_det_j: 1.0,
+        boundary_simple: true,
+        jbig2_roundtrip_xor_zero: true,
+        decoded_barcodes: Vec::new(),
+        extractions: Vec::new(),
+        ocr_pending: false,
+        tags: Vec::new(),
+        page_ocr_texts: Vec::new(),
+        page_ocr_tokens: Vec::new(),
+        combined_ocr_text: String::new(),
+    };
+    save_batch(args, |_| Ok((output, Vec::new())), || {}).unwrap()
+}
+
+#[test]
+fn backup_holds_only_used_blobs_and_fails_when_one_is_missing() {
+    let tmp = std::env::temp_dir().join(format!("macrodoc_backup_blobs_{}", std::process::id()));
+    std::fs::remove_dir_all(&tmp).ok();
+    let saved = save_one_page(&tmp, "batch-a", None);
+    let vault_root = tmp.join("vault");
+    let keyring = unlocked_keyring();
+    let cas = CasStore::new(&vault_root).unwrap();
+    let mut conn = open_vault_db(
+        &vault_root.join("db/macrodoc.sqlite"),
+        keyring.k_db().unwrap(),
+    )
+    .unwrap();
+    let k_cas = keyring.k_cas().unwrap();
+    cas.commit_bytes(&mut conn, k_cas, ArtifactKind::ArchivalPdf, b"unused", 1)
+        .unwrap();
+    drop(conn);
+
+    let recovery_hex = RecoveryKey::generate().unwrap().to_hex();
+    let backup = tmp.join("vault.mdocbackup");
+    export_recovery_backup(&vault_root, &keyring, &recovery_hex, &backup).unwrap();
+    let (meta, _) = restore_recovery_backup(&tmp.join("new"), &recovery_hex, &backup).unwrap();
+    assert_eq!(meta.cas_blob_count, 2, "the PDF and its OCR tokens");
+
+    std::fs::remove_file(cas.blob_path_for_hex(&saved.pdf_sha256)).unwrap();
+    export_recovery_backup(&vault_root, &keyring, &recovery_hex, &backup).unwrap_err();
+    std::fs::remove_dir_all(&tmp).ok();
+}
+
+#[test]
+fn job_cancel_shreds_only_the_jobs_it_targets() {
+    let tmp = std::env::temp_dir().join(format!("macrodoc_job_cancel_{}", std::process::id()));
+    std::fs::remove_dir_all(&tmp).ok();
+    let outbox_root = tmp.join("outbox");
+    let deleted = save_one_page(&tmp, "deleted", Some("home"));
+    let kept = save_one_page(&tmp, "kept", Some("home"));
+    let legacy = save_one_page(&tmp, "legacy", Some("paperless-default"));
+    let job = |saved: &CommitSummary| {
+        let mgr = OutboxManager::open_readonly(&outbox_root, &outbox_root, "", &KEK_OUTBOX);
+        let record = mgr.unwrap().get_job(saved.job_id.as_ref().unwrap());
+        let record = record.unwrap();
+        let sealed = outbox_root.join(&record.sealed_spool_relpath);
+        (record.state, sealed.exists())
+    };
+
+    let cancelled = cancel_document_sync_jobs(&outbox_root, &KEK_OUTBOX, &deleted.doc_id);
+    assert_eq!(cancelled.unwrap(), 1);
+    assert_eq!(job(&deleted), (OutboxJobState::Cancelled, false));
+    assert_eq!(job(&legacy), (OutboxJobState::ReadyForSync, true));
+
+    let mut mgr = OutboxManager::open(&outbox_root, &outbox_root, "", &KEK_OUTBOX).unwrap();
+    let record = mgr.get_job(deleted.job_id.as_ref().unwrap()).unwrap();
+    let mut summary = FlushSummary {
+        attempted_count: 1,
+        succeeded_count: 0,
+        deferred_count: 0,
+        failed_count: 0,
+    };
+    let uploaded = JobDeliveryOutcome::Succeeded {
+        remote_ref: "doc:1".to_owned(),
+    };
+    apply_outbox_delivery_outcome(&mut mgr, &record, uploaded, &mut summary).unwrap();
+    assert_eq!(summary.succeeded_count, 0);
+    assert_eq!(job(&deleted).0, OutboxJobState::Cancelled);
+    drop(mgr);
+
+    let cancelled = cancel_legacy_placeholder_outbox_jobs(&outbox_root, &KEK_OUTBOX);
+    assert_eq!(cancelled.unwrap(), 1);
+    assert_eq!(job(&legacy), (OutboxJobState::Cancelled, false));
+    assert_eq!(job(&kept), (OutboxJobState::ReadyForSync, true));
+    std::fs::remove_dir_all(&tmp).ok();
 }

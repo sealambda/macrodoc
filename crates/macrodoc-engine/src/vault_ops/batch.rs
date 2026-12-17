@@ -1,47 +1,84 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Atomic batch commit into encrypted `MDOCSTR2` CAS + SQLCipher (`batch_uuid`-idempotent),
-//! vault PDF export, and off-UI orphan staging/CAS/outbox garbage collection.
+//! Atomic local-first batch commit into encrypted `MDOCSTR2` CAS + SQLCipher (`batch_uuid`-idempotent),
+//! optional outbox sync enqueueing (decoupled via frozen `sync_filename_stem`), vault data-plane
+//! PDF/preview reads (with `3u -> 2u` scrubbing of PDFs that Macrodoc made), and off-UI orphan GC.
 
+use std::collections::HashSet;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use macrodoc_imaging::{DocUlid, Sha256Digest, sanitize_git_relpath};
+use macrodoc_imaging::{DocUlid, ExtractionStatus, Sha256Digest, sanitize_git_relpath};
 use macrodoc_ml::grounded_validators::NormalizedFieldValue;
-use macrodoc_vault::rusqlite::{OptionalExtension, params};
+use macrodoc_vault::rusqlite::{OptionalExtension, ToSql, params};
 use macrodoc_vault::{
     ArtifactKind, CasStore, DocumentOrigin, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
     NewPageRecord, insert_document_aligned, open_sqlcipher_connection, open_vault_db,
 };
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use crate::page_pipeline::PipelineOutput;
+use crate::pdf_scrub::{PdfScrubMode, scrub_macrodoc_pdf_to_2u};
 use crate::sync_git::InboxLayoutConfig;
-use crate::{EnqueueOutboxRequest, OutboxManager, OutboxSyncMeta, TargetKind};
+use crate::{EnqueueOutboxRequest, OutboxManager, OutboxSyncMeta, SyncJobRecord, TargetKind};
 
-use super::{
-    CommitSummary, SweepSummary, VaultOpError, encode_placeholder_preview_webp, now_unix_ms,
-    slugify_title,
-};
+use super::{CommitSummary, SweepSummary, VaultOpError, now_unix_ms, slugify_title, utc_date_iso};
+
+#[derive(Debug, Clone)]
+pub struct SaveSyncTarget {
+    pub target_id: String,
+    pub target_kind: TargetKind,
+}
+
+pub struct SaveBatchArgs<'a> {
+    pub vault_root: &'a Path,
+    pub outbox_root: Option<&'a Path>,
+    pub k_db: &'a [u8; 32],
+    pub k_cas: &'a [u8; 32],
+    pub kek_outbox: Option<&'a [u8; 32]>,
+    pub batch_uuid: &'a str,
+    pub title: &'a str,
+    /// Empty string auto-selects the unique verified receipt/invoice date or falls back to today.
+    pub doc_date_iso: &'a str,
+    pub sync_target: Option<SaveSyncTarget>,
+    pub origin: DocumentOrigin,
+}
 
 fn compute_deterministic_filename(
     target_kind: TargetKind,
-    clean_date: &str,
-    slug: &str,
+    stem_date: &str,
+    stem_slug: &str,
     pdf_sha256: &Sha256Digest,
 ) -> Result<String, VaultOpError> {
     match target_kind {
         TargetKind::GitInbox => InboxLayoutConfig::default()
-            .deterministic_pdf_relpath(clean_date, slug, pdf_sha256)
+            .deterministic_pdf_relpath(stem_date, stem_slug, pdf_sha256)
             .map_err(|e| VaultOpError::InvalidIdentifier(e.to_string())),
         TargetKind::PaperlessNgx => sanitize_git_relpath(&format!(
-            "{clean_date}_{slug}_{}.pdf",
+            "{stem_date}_{stem_slug}_{}.pdf",
             pdf_sha256.short_prefix_8()
         ))
         .map_err(|e| VaultOpError::InvalidIdentifier(e.to_string())),
     }
+}
+
+fn split_frozen_stem(
+    stem: Option<&str>,
+    fallback_date: &str,
+    fallback_slug: &str,
+) -> (String, String) {
+    if let Some(raw) = stem
+        && raw.len() > 11
+        && raw.as_bytes()[4] == b'-'
+        && raw.as_bytes()[7] == b'-'
+        && raw.as_bytes()[10] == b'_'
+    {
+        return (raw[..10].to_owned(), raw[11..].to_owned());
+    }
+    (fallback_date.to_owned(), fallback_slug.to_owned())
 }
 
 fn validate_batch_uuid(batch_uuid: &str) -> Result<String, VaultOpError> {
@@ -75,17 +112,30 @@ fn normalize_doc_date(raw: &str) -> Result<String, VaultOpError> {
     Ok(s.to_owned())
 }
 
-pub struct SaveBatchArgs<'a> {
-    pub vault_root: &'a Path,
-    pub outbox_root: &'a Path,
-    pub k_db: &'a [u8; 32],
-    pub k_cas: &'a [u8; 32],
-    pub kek_outbox: &'a [u8; 32],
-    pub batch_uuid: &'a str,
-    pub title: &'a str,
-    pub doc_date_iso: &'a str,
-    pub target_id: &'a str,
-    pub target_kind: TargetKind,
+fn resolve_default_doc_date(
+    raw: &str,
+    out: &PipelineOutput,
+    now_ms: i64,
+) -> Result<String, VaultOpError> {
+    if !raw.trim().is_empty() {
+        return normalize_doc_date(raw);
+    }
+    let mut verified_dates: HashSet<&str> = HashSet::new();
+    for ext in &out.extractions {
+        if ext.status == ExtractionStatus::Verified
+            && let Some(NormalizedFieldValue::IsoDate { value }) = ext.normalized_value.as_ref()
+            && matches!(ext.field.as_str(), "invoice_date" | "receipt_date" | "date")
+        {
+            verified_dates.insert(value.as_str());
+        }
+    }
+    if verified_dates.len() == 1
+        && let Some(only) = verified_dates.into_iter().next()
+        && let Ok(valid) = normalize_doc_date(only)
+    {
+        return Ok(valid);
+    }
+    Ok(utc_date_iso(now_ms / 1000))
 }
 
 struct ExistingBatchRow {
@@ -93,6 +143,8 @@ struct ExistingBatchRow {
     pdf_sha256: String,
     title: String,
     doc_date: String,
+    slug: String,
+    sync_filename_stem: Option<String>,
 }
 
 fn recover_existing_batch(
@@ -103,13 +155,6 @@ fn recover_existing_batch(
 ) -> Result<CommitSummary, VaultOpError> {
     let pdf_digest = Sha256Digest::from_hex(&existing.pdf_sha256)
         .map_err(|e| VaultOpError::Unavailable(format!("corrupt pdf_sha256: {e}")))?;
-    let existing_slug = slugify_title(&existing.title);
-    let deterministic_filename = compute_deterministic_filename(
-        args.target_kind,
-        &existing.doc_date,
-        &existing_slug,
-        &pdf_digest,
-    )?;
     let plaintext_bytes: i64 = conn
         .query_row(
             "SELECT COALESCE(plaintext_bytes, 0) FROM cas_blobs WHERE sha256 = ?1 LIMIT 1",
@@ -118,75 +163,88 @@ fn recover_existing_batch(
         )
         .unwrap_or(0);
 
-    let staged_ingress = args.outbox_root.join("staged_ingress");
-    let mut mgr = OutboxManager::open(
-        args.outbox_root,
-        &staged_ingress,
-        "com.sealambda.macrodoc.outbox.kek.v1",
-        args.kek_outbox,
-    )
-    .map_err(|e| VaultOpError::Unavailable(format!("open outbox: {e}")))?;
-
-    let existing_job_id: Option<String> = {
-        let ob_conn =
-            open_sqlcipher_connection(&args.outbox_root.join("outbox.sqlite"), args.kek_outbox)
-                .map_err(|e| VaultOpError::Unavailable(format!("open outbox db: {e}")))?;
-        ob_conn
-            .query_row(
-                "SELECT job_id FROM sync_jobs WHERE doc_id = ?1 AND target_id = ?2 LIMIT 1",
-                params![existing.doc_id, args.target_id.trim()],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| VaultOpError::Unavailable(format!("query outbox retry: {e}")))?
-    };
-    let job_id = if let Some(jid) = existing_job_id {
-        jid
-    } else {
-        let pdf_bytes = cas
-            .read_blob(conn, args.k_cas, &pdf_digest)
-            .map_err(|e| VaultOpError::Unavailable(format!("CAS read for retry: {e}")))?;
-        let canonical_meta_sha256 = Sha256Digest(
-            Sha256::digest(
-                format!(
-                    "{}|{}|{}|{}",
-                    existing.doc_id, existing.title, existing.doc_date, args.target_id
-                )
-                .as_bytes(),
-            )
-            .into(),
+    let (job_id, deterministic_filename) = if let Some(ref target) = args.sync_target {
+        let outbox_root = args.outbox_root.ok_or_else(|| {
+            VaultOpError::InvalidConfig("outbox_root required when sync_target is set".to_owned())
+        })?;
+        let kek_outbox = args
+            .kek_outbox
+            .ok_or_else(|| VaultOpError::Unavailable("outbox key not registered".to_owned()))?;
+        let (stem_date, stem_slug) = split_frozen_stem(
+            existing.sync_filename_stem.as_deref(),
+            &existing.doc_date,
+            &existing.slug,
         );
-        let existing_tags: Vec<String> = {
-            let mut stmt = conn
-                .prepare("SELECT tag FROM document_tags WHERE doc_id = ?1 ORDER BY tag ASC")
-                .map_err(|e| VaultOpError::Unavailable(format!("query retry tags: {e}")))?;
-            stmt.query_map(params![&existing.doc_id], |r| r.get::<_, String>(0))
-                .map_err(|e| VaultOpError::Unavailable(format!("map retry tags: {e}")))?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| VaultOpError::Unavailable(format!("collect retry tags: {e}")))?
+        let det_name = compute_deterministic_filename(
+            target.target_kind,
+            &stem_date,
+            &stem_slug,
+            &pdf_digest,
+        )?;
+        let staged_ingress = outbox_root.join("staged_ingress");
+        let mut mgr = OutboxManager::open(
+            outbox_root,
+            &staged_ingress,
+            "com.sealambda.macrodoc.outbox.kek.v1",
+            kek_outbox,
+        )
+        .map_err(|e| VaultOpError::Unavailable(format!("open outbox: {e}")))?;
+        let existing_job_id: Option<String> = {
+            let ob_conn = open_sqlcipher_connection(&outbox_root.join("outbox.sqlite"), kek_outbox)
+                .map_err(|e| VaultOpError::Unavailable(format!("open outbox db: {e}")))?;
+            ob_conn
+                .query_row(
+                    "SELECT job_id FROM sync_jobs WHERE doc_id = ?1 AND target_id = ?2 LIMIT 1",
+                    params![existing.doc_id, target.target_id.trim()],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| VaultOpError::Unavailable(format!("query outbox retry: {e}")))?
         };
-        let sync_meta = OutboxSyncMeta {
-            title: existing.title.clone(),
-            doc_date: existing.doc_date.clone(),
-            tags: existing_tags,
+        let jid = if let Some(jid) = existing_job_id {
+            jid
+        } else {
+            let pdf_bytes = cas
+                .read_blob(conn, args.k_cas, &pdf_digest)
+                .map_err(|e| VaultOpError::Unavailable(format!("CAS read for retry: {e}")))?;
+            let existing_tags = query_doc_tags(conn, &existing.doc_id)?;
+            let sync_meta = OutboxSyncMeta {
+                title: existing.title,
+                doc_date: existing.doc_date,
+                tags: existing_tags,
+            };
+            let canonical_meta_sha256 = Sha256Digest(
+                Sha256::digest(
+                    format!(
+                        "{}|{}|{}|{}",
+                        existing.doc_id, sync_meta.title, sync_meta.doc_date, target.target_id
+                    )
+                    .as_bytes(),
+                )
+                .into(),
+            );
+            let job = mgr
+                .enqueue_and_preseal(
+                    kek_outbox,
+                    EnqueueOutboxRequest {
+                        doc_id: &existing.doc_id,
+                        target_id: target.target_id.trim(),
+                        target_kind: target.target_kind,
+                        canonical_meta_sha256: &canonical_meta_sha256,
+                        deterministic_filename: &det_name,
+                        payload_plaintext: &pdf_bytes,
+                        sync_meta: Some(&sync_meta),
+                        now_ms: now_unix_ms(),
+                    },
+                )
+                .map_err(|e| VaultOpError::Unavailable(format!("outbox enqueue retry: {e}")))?;
+            job.job_id
         };
-        let job = mgr
-            .enqueue_and_preseal(
-                args.kek_outbox,
-                EnqueueOutboxRequest {
-                    doc_id: &existing.doc_id,
-                    target_id: args.target_id.trim(),
-                    target_kind: args.target_kind,
-                    canonical_meta_sha256: &canonical_meta_sha256,
-                    deterministic_filename: &deterministic_filename,
-                    payload_plaintext: &pdf_bytes,
-                    sync_meta: Some(&sync_meta),
-                    now_ms: now_unix_ms(),
-                },
-            )
-            .map_err(|e| VaultOpError::Unavailable(format!("outbox enqueue retry: {e}")))?;
-        job.job_id
+        (Some(jid), Some(det_name))
+    } else {
+        (None, None)
     };
+
     Ok(CommitSummary {
         doc_id: existing.doc_id,
         pdf_sha256: existing.pdf_sha256,
@@ -195,6 +253,19 @@ fn recover_existing_batch(
         plaintext_bytes: plaintext_bytes.max(0) as u64,
         staging_wiped: true,
     })
+}
+
+fn query_doc_tags(
+    conn: &macrodoc_vault::rusqlite::Connection,
+    doc_id: &str,
+) -> Result<Vec<String>, VaultOpError> {
+    let mut stmt = conn
+        .prepare("SELECT tag FROM document_tags WHERE doc_id = ?1 ORDER BY tag ASC")
+        .map_err(|e| VaultOpError::Unavailable(format!("query doc tags: {e}")))?;
+    stmt.query_map(params![doc_id], |r| r.get::<_, String>(0))
+        .map_err(|e| VaultOpError::Unavailable(format!("map doc tags: {e}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| VaultOpError::Unavailable(format!("collect doc tags: {e}")))
 }
 
 fn build_batch_page_records(
@@ -206,28 +277,23 @@ fn build_batch_page_records(
     previews: &[Vec<u8>],
     now_ms: i64,
 ) -> Result<Vec<NewPageRecord>, VaultOpError> {
-    let fallback_preview = if previews.is_empty() {
-        Some(encode_placeholder_preview_webp()?)
-    } else {
-        None
-    };
     let num_pages = previews.len().max(out.page_ocr_texts.len()).max(1);
     let mut page_records = Vec::with_capacity(num_pages);
     for idx in 0..num_pages {
-        let preview_webp = previews
-            .get(idx)
-            .or_else(|| previews.first())
-            .or(fallback_preview.as_ref())
-            .ok_or_else(|| VaultOpError::Unavailable("missing rendered preview".to_owned()))?;
-        let preview_commit = cas
-            .commit_bytes(
-                conn,
-                k_cas,
-                ArtifactKind::PagePreviewWebp,
-                preview_webp,
-                now_ms,
-            )
-            .map_err(|e| VaultOpError::Unavailable(format!("CAS commit preview: {e}")))?;
+        let preview_sha256 = if let Some(preview_webp) = previews.get(idx) {
+            let preview_commit = cas
+                .commit_bytes(
+                    conn,
+                    k_cas,
+                    ArtifactKind::PagePreviewWebp,
+                    preview_webp,
+                    now_ms,
+                )
+                .map_err(|e| VaultOpError::Unavailable(format!("CAS commit preview: {e}")))?;
+            Some(preview_commit.sha256.to_hex())
+        } else {
+            None
+        };
         let page_tokens = out.page_ocr_tokens.get(idx).cloned().unwrap_or_default();
         let page_text = out.page_ocr_texts.get(idx).cloned().unwrap_or_default();
         let ocr_json = serde_json::to_vec(&serde_json::json!({
@@ -242,7 +308,7 @@ fn build_batch_page_records(
             .map_err(|e| VaultOpError::Unavailable(format!("CAS commit ocr json: {e}")))?;
         page_records.push(NewPageRecord {
             page_num: (idx as i64) + 1,
-            preview_sha256: Some(preview_commit.sha256.to_hex()),
+            preview_sha256,
             ocr_json_sha256: ocr_commit.sha256.to_hex(),
             ocr_plain_text: page_text,
         });
@@ -309,54 +375,104 @@ fn collect_extracted_fields_and_barcodes(
     (fields, barcodes)
 }
 
-fn enqueue_batch_pdf_to_outbox(
-    args: &SaveBatchArgs<'_>,
-    doc_id: &str,
-    sync_meta: &OutboxSyncMeta,
-    deterministic_filename: &str,
-    pdf_bytes: &[u8],
+struct OutboxEnqueueParams<'a> {
+    outbox_root: &'a Path,
+    kek_outbox: &'a [u8; 32],
+    target: &'a SaveSyncTarget,
+    doc_id: &'a str,
+    sync_meta: &'a OutboxSyncMeta,
+    deterministic_filename: &'a str,
+    pdf_bytes: &'a [u8],
     now_ms: i64,
-) -> Result<String, VaultOpError> {
-    let staged_ingress = args.outbox_root.join("staged_ingress");
+}
+
+fn enqueue_pdf_to_outbox(p: OutboxEnqueueParams<'_>) -> Result<SyncJobRecord, VaultOpError> {
+    let staged_ingress = p.outbox_root.join("staged_ingress");
     let mut mgr = OutboxManager::open(
-        args.outbox_root,
+        p.outbox_root,
         &staged_ingress,
         "com.sealambda.macrodoc.outbox.kek.v1",
-        args.kek_outbox,
+        p.kek_outbox,
     )
     .map_err(|e| VaultOpError::Unavailable(format!("open outbox: {e}")))?;
 
     let canonical_meta_sha256 = Sha256Digest(
         Sha256::digest(
             format!(
-                "{doc_id}|{}|{}|{}",
-                sync_meta.title, sync_meta.doc_date, args.target_id
+                "{}|{}|{}|{}",
+                p.doc_id, p.sync_meta.title, p.sync_meta.doc_date, p.target.target_id
             )
             .as_bytes(),
         )
         .into(),
     );
-    let job = mgr
-        .enqueue_and_preseal(
-            args.kek_outbox,
-            EnqueueOutboxRequest {
-                doc_id,
-                target_id: args.target_id.trim(),
-                target_kind: args.target_kind,
-                canonical_meta_sha256: &canonical_meta_sha256,
-                deterministic_filename,
-                payload_plaintext: pdf_bytes,
-                sync_meta: Some(sync_meta),
-                now_ms,
-            },
-        )
-        .map_err(|e| VaultOpError::Unavailable(format!("outbox enqueue: {e}")))?;
-    Ok(job.job_id)
+    mgr.enqueue_and_preseal(
+        p.kek_outbox,
+        EnqueueOutboxRequest {
+            doc_id: p.doc_id,
+            target_id: p.target.target_id.trim(),
+            target_kind: p.target.target_kind,
+            canonical_meta_sha256: &canonical_meta_sha256,
+            deterministic_filename: p.deterministic_filename,
+            payload_plaintext: p.pdf_bytes,
+            sync_meta: Some(p.sync_meta),
+            now_ms: p.now_ms,
+        },
+    )
+    .map_err(|e| VaultOpError::Unavailable(format!("outbox enqueue: {e}")))
+}
+
+struct BatchSyncCandidate<'a> {
+    doc_id: &'a str,
+    clean_title: &'a str,
+    clean_date: &'a str,
+    slug: &'a str,
+    tags: &'a [String],
+    pdf_sha256: &'a Sha256Digest,
+    pdf_bytes: &'a [u8],
+    now_ms: i64,
+}
+
+fn maybe_enqueue_batch_sync(
+    args: &SaveBatchArgs<'_>,
+    cand: &BatchSyncCandidate<'_>,
+) -> Result<(Option<String>, Option<String>), VaultOpError> {
+    let Some(ref target) = args.sync_target else {
+        return Ok((None, None));
+    };
+    let outbox_root = args.outbox_root.ok_or_else(|| {
+        VaultOpError::InvalidConfig("outbox_root required when sync_target is set".to_owned())
+    })?;
+    let kek_outbox = args
+        .kek_outbox
+        .ok_or_else(|| VaultOpError::Unavailable("outbox key not registered".to_owned()))?;
+    let det_name = compute_deterministic_filename(
+        target.target_kind,
+        cand.clean_date,
+        cand.slug,
+        cand.pdf_sha256,
+    )?;
+    let sync_meta = OutboxSyncMeta {
+        title: cand.clean_title.to_owned(),
+        doc_date: cand.clean_date.to_owned(),
+        tags: cand.tags.to_vec(),
+    };
+    let job = enqueue_pdf_to_outbox(OutboxEnqueueParams {
+        outbox_root,
+        kek_outbox,
+        target,
+        doc_id: cand.doc_id,
+        sync_meta: &sync_meta,
+        deterministic_filename: &det_name,
+        pdf_bytes: cand.pdf_bytes,
+        now_ms: cand.now_ms,
+    })?;
+    Ok((Some(job.job_id), Some(det_name)))
 }
 
 /// Atomically exports the active capture batch straight into encrypted `MDOCSTR2` CAS,
 /// indexes full FTS5/fields/barcodes in SQLCipher (idempotent on `documents.batch_uuid`),
-/// pre-seals an outbox delivery job under `KEK_outbox`, and invokes `clear_batch`.
+/// optionally pre-seals an outbox delivery job only when `sync_target` is `Some`, and invokes `clear_batch`.
 pub fn save_batch<FExport, FClear>(
     args: SaveBatchArgs<'_>,
     export_batch: FExport,
@@ -367,10 +483,14 @@ where
     FClear: FnOnce(),
 {
     let clean_batch_uuid = validate_batch_uuid(args.batch_uuid)?;
-    let clean_date = normalize_doc_date(args.doc_date_iso)?;
-    if args.target_id.trim().is_empty() {
+    if !args.doc_date_iso.trim().is_empty() {
+        let _ = normalize_doc_date(args.doc_date_iso)?;
+    }
+    if let Some(ref t) = args.sync_target
+        && t.target_id.trim().is_empty()
+    {
         return Err(VaultOpError::InvalidConfig(
-            "target_id must be non-empty".to_owned(),
+            "sync_target.target_id must be non-empty".to_owned(),
         ));
     }
 
@@ -379,11 +499,10 @@ where
     let cas = CasStore::new(args.vault_root)
         .map_err(|e| VaultOpError::Unavailable(format!("open CAS store: {e}")))?;
 
-    // Crash-safe idempotency: if `batch_uuid` was already committed in SQLCipher, recover/return
-    // without duplicating documents, CAS blobs, or outbox jobs.
     if let Some(existing) = conn
         .query_row(
-            "SELECT doc_id, pdf_sha256, title, doc_date FROM documents WHERE batch_uuid = ?1 LIMIT 1",
+            "SELECT doc_id, pdf_sha256, title, doc_date, slug, sync_filename_stem
+             FROM documents WHERE batch_uuid = ?1 LIMIT 1",
             [&clean_batch_uuid],
             |r| {
                 Ok(ExistingBatchRow {
@@ -391,6 +510,8 @@ where
                     pdf_sha256: r.get(1)?,
                     title: r.get(2)?,
                     doc_date: r.get(3)?,
+                    slug: r.get(4)?,
+                    sync_filename_stem: r.get(5)?,
                 })
             },
         )
@@ -411,6 +532,7 @@ where
     }
 
     let now_ms = now_unix_ms();
+    let clean_date = resolve_default_doc_date(args.doc_date_iso, &out, now_ms)?;
     let doc_id = DocUlid::new().to_string();
     let clean_title = if args.title.trim().is_empty() {
         format!("Scan {clean_date}")
@@ -432,8 +554,6 @@ where
         &mut conn, &cas, args.k_cas, &doc_id, &out, &previews, now_ms,
     )?;
     let (fields, barcodes) = collect_extracted_fields_and_barcodes(&out);
-    let deterministic_filename =
-        compute_deterministic_filename(args.target_kind, &clean_date, &slug, &pdf_commit.sha256)?;
     let sync_stem = format!("{clean_date}_{slug}");
 
     insert_document_aligned(
@@ -442,14 +562,14 @@ where
             doc_id: doc_id.clone(),
             batch_uuid: Some(clean_batch_uuid),
             title: clean_title.clone(),
-            slug,
+            slug: slug.clone(),
             doc_date: clean_date.clone(),
             correspondent_name: None,
             doc_type_name: None,
             tags: out.tags.clone(),
             asn: None,
             pdf_sha256: pdf_commit.sha256.to_hex(),
-            origin: DocumentOrigin::Scan,
+            origin: args.origin,
             has_embedded_af: true,
             has_digital_sig: false,
             sync_filename_stem: Some(sync_stem),
@@ -462,18 +582,18 @@ where
     .map_err(|e| VaultOpError::Unavailable(format!("insert vault document: {e}")))?;
     drop(conn);
 
-    let sync_meta = OutboxSyncMeta {
-        title: clean_title,
-        doc_date: clean_date,
-        tags: out.tags,
-    };
-    let job_id = enqueue_batch_pdf_to_outbox(
+    let (job_id, deterministic_filename) = maybe_enqueue_batch_sync(
         &args,
-        &doc_id,
-        &sync_meta,
-        &deterministic_filename,
-        &out.pdf_bytes,
-        now_ms,
+        &BatchSyncCandidate {
+            doc_id: &doc_id,
+            clean_title: &clean_title,
+            clean_date: &clean_date,
+            slug: &slug,
+            tags: &out.tags,
+            pdf_sha256: &pdf_commit.sha256,
+            pdf_bytes: &out.pdf_bytes,
+            now_ms,
+        },
     )?;
 
     clear_batch();
@@ -486,6 +606,230 @@ where
         plaintext_bytes: out.pdf_bytes.len() as u64,
         staging_wiped: true,
     })
+}
+
+/// Enqueues an already-saved vault document onto a configured sync target using its frozen
+/// `sync_filename_stem`, so subsequent local Inspector edits never duplicate remote uploads.
+pub fn enqueue_document_sync(
+    vault_root: &Path,
+    outbox_root: &Path,
+    k_db: &[u8; 32],
+    k_cas: &[u8; 32],
+    kek_outbox: &[u8; 32],
+    doc_id: &str,
+    target: &SaveSyncTarget,
+) -> Result<SyncJobRecord, VaultOpError> {
+    let clean_doc_id = doc_id.trim();
+    if clean_doc_id.is_empty() || target.target_id.trim().is_empty() {
+        return Err(VaultOpError::InvalidIdentifier(
+            "doc_id and target_id must be non-empty".to_owned(),
+        ));
+    }
+    let conn = open_vault_db(&vault_root.join("db/macrodoc.sqlite"), k_db)
+        .map_err(|e| VaultOpError::Unavailable(format!("open vault db: {e}")))?;
+    let row_opt: Option<(String, String, String, String, Option<String>)> = conn
+        .query_row(
+            "SELECT pdf_sha256, title, doc_date, slug, sync_filename_stem
+             FROM documents WHERE doc_id = ?1",
+            params![clean_doc_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()
+        .map_err(|e| VaultOpError::Unavailable(format!("query doc for sync: {e}")))?;
+    let Some((pdf_sha_hex, title, doc_date, slug, frozen_stem)) = row_opt else {
+        return Err(VaultOpError::InvalidIdentifier(format!(
+            "document not found in vault: {clean_doc_id}"
+        )));
+    };
+    let digest = Sha256Digest::from_hex(&pdf_sha_hex)
+        .map_err(|e| VaultOpError::Unavailable(format!("corrupt pdf_sha256: {e}")))?;
+    let cas = CasStore::new(vault_root)
+        .map_err(|e| VaultOpError::Unavailable(format!("open CAS: {e}")))?;
+    let pdf_bytes = cas
+        .read_blob(&conn, k_cas, &digest)
+        .map_err(|e| VaultOpError::Unavailable(format!("read PDF from CAS: {e}")))?;
+    let tags = query_doc_tags(&conn, clean_doc_id)?;
+    let (stem_date, stem_slug) = split_frozen_stem(frozen_stem.as_deref(), &doc_date, &slug);
+    let det_name =
+        compute_deterministic_filename(target.target_kind, &stem_date, &stem_slug, &digest)?;
+    let sync_meta = OutboxSyncMeta {
+        title,
+        doc_date,
+        tags,
+    };
+    enqueue_pdf_to_outbox(OutboxEnqueueParams {
+        outbox_root,
+        kek_outbox,
+        target,
+        doc_id: clean_doc_id,
+        sync_meta: &sync_meta,
+        deterministic_filename: &det_name,
+        pdf_bytes: &pdf_bytes,
+        now_ms: now_unix_ms(),
+    })
+}
+
+/// Cancels legacy orphaned placeholder outbox rows (`paperless-default` / `local-default`)
+/// created by pre-local-first shells and shreds their sealed payloads and keys.
+pub fn cancel_legacy_placeholder_outbox_jobs(
+    outbox_root: &Path,
+    kek_outbox: &[u8; 32],
+) -> Result<u32, VaultOpError> {
+    let placeholders = "target_id IN ('paperless-default', 'local-default')";
+    cancel_open_jobs(outbox_root, kek_outbox, placeholders, params![])
+}
+
+/// Cancels the open sync jobs of one document and shreds their sealed payloads and keys, so a
+/// document that the user deletes from the vault does not stay readable or upload later. An upload
+/// that is already running can still finish.
+pub fn cancel_document_sync_jobs(
+    outbox_root: &Path,
+    kek_outbox: &[u8; 32],
+    doc_id: &str,
+) -> Result<u32, VaultOpError> {
+    cancel_open_jobs(
+        outbox_root,
+        kek_outbox,
+        "doc_id = ?1",
+        params![doc_id.trim()],
+    )
+}
+
+fn cancel_open_jobs(
+    outbox_root: &Path,
+    kek_outbox: &[u8; 32],
+    job_filter_sql: &str,
+    filter_params: &[&dyn ToSql],
+) -> Result<u32, VaultOpError> {
+    let db_path = outbox_root.join("outbox.sqlite");
+    if !db_path.is_file() {
+        return Ok(0);
+    }
+    let conn = open_sqlcipher_connection(&db_path, kek_outbox)
+        .map_err(|e| VaultOpError::Unavailable(format!("open outbox db: {e}")))?;
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT job_id, sealed_spool_relpath FROM sync_jobs
+             WHERE {job_filter_sql} AND state NOT IN ('succeeded', 'cancelled')"
+        ))
+        .map_err(|e| VaultOpError::Unavailable(format!("query open jobs: {e}")))?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map(filter_params, |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| VaultOpError::Unavailable(format!("map open jobs: {e}")))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| VaultOpError::Unavailable(format!("collect open jobs: {e}")))?;
+    drop(stmt);
+
+    let now_ms = now_unix_ms();
+    let mut cancelled = 0u32;
+    for (job_id, relpath) in rows {
+        let p = outbox_root.join(&relpath);
+        std::fs::remove_file(&p).ok();
+        if let Some(parent) = p.parent() {
+            std::fs::remove_dir(parent).ok();
+        }
+        conn.execute(
+            "UPDATE sync_jobs
+             SET state = 'cancelled', wrapped_job_key = X'', sealed_job_meta = X'', updated_at_ms = ?2
+             WHERE job_id = ?1",
+            params![job_id, now_ms],
+        )
+        .map_err(|e| VaultOpError::Unavailable(format!("cancel job: {e}")))?;
+        cancelled += 1;
+    }
+    if cancelled > 0 {
+        conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").ok();
+    }
+    Ok(cancelled)
+}
+
+/// Reads a decrypted vault PDF from encrypted CAS. `PdfScrubMode::CleanShare2u` applies the lossless
+/// `PDF/A-3u -> PDF/A-2u` scrubber to PDFs that Macrodoc made (`Scan` and `ImportImage`).
+/// Third-party imported PDFs (`origin == DocumentOrigin::ImportPdf`) are always returned verbatim.
+/// Every plaintext copy is wiped on drop.
+pub fn read_vault_pdf_bytes(
+    vault_root: &Path,
+    k_db: &[u8; 32],
+    k_cas: &[u8; 32],
+    doc_id: &str,
+    scrub_mode: PdfScrubMode,
+) -> Result<(Zeroizing<Vec<u8>>, DocumentOrigin), VaultOpError> {
+    let clean_doc_id = doc_id.trim();
+    if clean_doc_id.is_empty() {
+        return Err(VaultOpError::InvalidIdentifier(
+            "doc_id must be non-empty".to_owned(),
+        ));
+    }
+    let conn = open_vault_db(&vault_root.join("db/macrodoc.sqlite"), k_db)
+        .map_err(|e| VaultOpError::Unavailable(format!("open vault db: {e}")))?;
+    let row_opt: Option<(String, String)> = conn
+        .query_row(
+            "SELECT pdf_sha256, origin FROM documents WHERE doc_id = ?1",
+            params![clean_doc_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| VaultOpError::Unavailable(format!("query document: {e}")))?;
+    let Some((pdf_sha_hex, origin_str)) = row_opt else {
+        return Err(VaultOpError::InvalidIdentifier(format!(
+            "document not found in vault: {clean_doc_id}"
+        )));
+    };
+    let origin = DocumentOrigin::parse(&origin_str);
+    let digest = Sha256Digest::from_hex(&pdf_sha_hex)
+        .map_err(|e| VaultOpError::Unavailable(format!("corrupt pdf_sha256: {e}")))?;
+    let cas = CasStore::new(vault_root)
+        .map_err(|e| VaultOpError::Unavailable(format!("open CAS store: {e}")))?;
+    let raw_pdf = cas
+        .read_blob(&conn, k_cas, &digest)
+        .map(Zeroizing::new)
+        .map_err(|e| VaultOpError::Unavailable(format!("read PDF from CAS: {e}")))?;
+
+    let final_bytes = match (scrub_mode, origin) {
+        (PdfScrubMode::CleanShare2u, DocumentOrigin::Scan | DocumentOrigin::ImportImage) => {
+            scrub_macrodoc_pdf_to_2u(&raw_pdf)
+                .map_err(|e| VaultOpError::Unavailable(format!("PDF clean scrub failed: {e}")))?
+        }
+        _ => raw_pdf,
+    };
+    Ok((final_bytes, origin))
+}
+
+/// Reads a cached encrypted WebP page preview from CAS (`None` if not yet cached for imported PDFs).
+pub fn read_vault_page_preview_webp(
+    vault_root: &Path,
+    k_db: &[u8; 32],
+    k_cas: &[u8; 32],
+    doc_id: &str,
+    page_num: u32,
+) -> Result<Option<Zeroizing<Vec<u8>>>, VaultOpError> {
+    let clean_doc_id = doc_id.trim();
+    if clean_doc_id.is_empty() || page_num == 0 {
+        return Err(VaultOpError::InvalidIdentifier(
+            "doc_id must be non-empty and page_num >= 1".to_owned(),
+        ));
+    }
+    let conn = open_vault_db(&vault_root.join("db/macrodoc.sqlite"), k_db)
+        .map_err(|e| VaultOpError::Unavailable(format!("open vault db: {e}")))?;
+    let sha_opt: Option<Option<String>> = conn
+        .query_row(
+            "SELECT preview_sha256 FROM document_pages WHERE doc_id = ?1 AND page_num = ?2",
+            params![clean_doc_id, i64::from(page_num)],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| VaultOpError::Unavailable(format!("query page preview: {e}")))?;
+    let Some(Some(prev_hex)) = sha_opt else {
+        return Ok(None);
+    };
+    let digest = Sha256Digest::from_hex(&prev_hex)
+        .map_err(|e| VaultOpError::Unavailable(format!("corrupt preview_sha256: {e}")))?;
+    let cas = CasStore::new(vault_root)
+        .map_err(|e| VaultOpError::Unavailable(format!("open CAS store: {e}")))?;
+    let bytes = cas
+        .read_blob(&conn, k_cas, &digest)
+        .map_err(|e| VaultOpError::Unavailable(format!("read preview from CAS: {e}")))?;
+    Ok(Some(Zeroizing::new(bytes)))
 }
 
 fn sweep_matching_files_older_than<F>(

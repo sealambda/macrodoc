@@ -73,8 +73,10 @@ pub use transport_tls::{
     validate_outbound_https_url, validate_outbound_https_url_with_policy, validate_resolved_ip,
 };
 pub use vault_ops::{
-    CommitSummary, FlushSummary, RestoredBackupMeta, SaveBatchArgs, SweepSummary, VaultOpError,
+    CommitSummary, FlushSummary, RestoredBackupMeta, SaveBatchArgs, SaveSyncTarget, SweepSummary,
+    VaultOpError, cancel_document_sync_jobs, cancel_legacy_placeholder_outbox_jobs,
     create_paperless_tag_approved, drain_hpke_ingress, drain_hpke_ingress_dir,
-    export_recovery_backup, export_vault_pdf, flush_outbox, parse_uuid_16, restore_recovery_backup,
-    save_batch, sweep_orphans,
+    enqueue_document_sync, export_recovery_backup, export_vault_pdf, flush_outbox, parse_uuid_16,
+    read_vault_page_preview_webp, read_vault_pdf_bytes, restore_recovery_backup, save_batch,
+    sweep_orphans,
 };

@@ -239,12 +239,16 @@ pub(super) fn classify_paperless_error(err: PaperlessError) -> JobDeliveryOutcom
     }
 }
 
-fn apply_outbox_delivery_outcome(
+pub(super) fn apply_outbox_delivery_outcome(
     mgr: &mut OutboxManager,
     job: &SyncJobRecord,
     outcome: JobDeliveryOutcome,
     summary: &mut FlushSummary,
 ) -> Result<(), VaultOpError> {
+    // Deleting a document during its upload cancels the job. The other jobs must still run.
+    if matches!(mgr.get_job(&job.job_id), Ok(j) if j.state == OutboxJobState::Cancelled) {
+        return Ok(());
+    }
     let done_ms = now_unix_ms();
     match outcome {
         JobDeliveryOutcome::Succeeded { remote_ref } => {

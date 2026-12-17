@@ -12,11 +12,14 @@ mod target_config;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use macrodoc_vault::encode_webp_preview_lossless;
 use thiserror::Error;
 
 pub use backup::{export_recovery_backup, restore_recovery_backup};
-pub use batch::{SaveBatchArgs, export_vault_pdf, save_batch, sweep_orphans};
+pub use batch::{
+    SaveBatchArgs, SaveSyncTarget, cancel_document_sync_jobs,
+    cancel_legacy_placeholder_outbox_jobs, enqueue_document_sync, export_vault_pdf,
+    read_vault_page_preview_webp, read_vault_pdf_bytes, save_batch, sweep_orphans,
+};
 pub use ingress::{drain_hpke_ingress, drain_hpke_ingress_dir};
 pub use sync::{create_paperless_tag_approved, flush_outbox};
 
@@ -36,8 +39,8 @@ pub enum VaultOpError {
 pub struct CommitSummary {
     pub doc_id: String,
     pub pdf_sha256: String,
-    pub job_id: String,
-    pub deterministic_filename: String,
+    pub job_id: Option<String>,
+    pub deterministic_filename: Option<String>,
     pub plaintext_bytes: u64,
     pub staging_wiped: bool,
 }
@@ -122,12 +125,6 @@ pub(super) fn slugify_title(title: &str) -> String {
     } else {
         trimmed.chars().take(48).collect()
     }
-}
-
-pub(super) fn encode_placeholder_preview_webp() -> Result<Vec<u8>, VaultOpError> {
-    let neutral = [242u8; 4 * 4 * 3];
-    encode_webp_preview_lossless(&neutral, 4, 4)
-        .map_err(|e| VaultOpError::Unavailable(format!("placeholder preview webp encode: {e}")))
 }
 
 #[cfg(test)]
