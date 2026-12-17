@@ -21,11 +21,13 @@ m-ios
 4. Builds `Macrodoc-Full`, `MacrodocTests`, and `Macrodoc-Sideload` with `DerivedData` isolated inside `.direnv/cache/xcode/`.
 5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, `onnxruntime.framework` as the only entry in each app's `Frameworks/`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
 
-Pass `--bundle-core-cv` to embed SHA-256-verified `core-cv` `.onnx` weights inside the app bundle (default builds omit all `.onnx` blobs):
+Both apps bundle the SHA-256-verified `ppocrv5-base` OCR pack, so that a fresh install saves searchable PDFs. Run `m-models hydrate` and `m-models pack` once to [create the pack](provision-model-packs.md). To build without the pack, pass `--no-bundle-ocr`:
 
 ```bash
-m-ios --bundle-core-cv
+m-ios --no-bundle-ocr
 ```
+
+`m-ios-deploy build` and `m-ios-deploy archive` bundle the same pack and accept the same option. The app then warns that it saves PDFs without searchable text until you install the pack.
 
 ## 2. Sign and Deploy to a Connected Physical iPhone
 

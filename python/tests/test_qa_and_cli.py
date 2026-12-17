@@ -103,19 +103,37 @@ def test_apple_audit_bundle_and_icon_helpers(tmp_path: Path) -> None:
     }
     plist_path.write_bytes(plistlib.dumps(payload))
 
-    verify_ios_bundle_plist(plist_path, bundle_core_cv=False)
+    verify_ios_bundle_plist(plist_path, bundle_ocr=False)
 
     (app_dir / "PrivacyInfo.xcprivacy").unlink()
     with pytest.raises(ValueError, match=r"PrivacyInfo\.xcprivacy"):
-        verify_ios_bundle_plist(plist_path, bundle_core_cv=False)
+        verify_ios_bundle_plist(plist_path, bundle_ocr=False)
     (app_dir / "PrivacyInfo.xcprivacy").write_bytes(plistlib.dumps(privacy_payload))
 
     with pytest.raises(ValueError, match="missing bundled"):
-        verify_ios_bundle_plist(plist_path, bundle_core_cv=True)
+        verify_ios_bundle_plist(plist_path, bundle_ocr=True)
+    ocr_dir = app_dir / "ppocrv5-base"
+    ocr_dir.mkdir()
+    with pytest.raises(ValueError, match="unexpected ppocrv5-base"):
+        verify_ios_bundle_plist(plist_path, bundle_ocr=False)
+    for fname in (
+        "ppocrv5_mobile_det.onnx",
+        "ppocrv5_mobile_rec.onnx",
+        "ppocrv5_keys.txt",
+        "pp_doclayout_s.onnx",
+        "ppocrv5-base-models.sha256",
+    ):
+        (ocr_dir / fname).write_bytes(b"MODEL")
+    verify_ios_bundle_plist(plist_path, bundle_ocr=True)
+
+    (app_dir / "core-cv").mkdir()
+    with pytest.raises(ValueError, match="unexpected core-cv"):
+        verify_ios_bundle_plist(plist_path, bundle_ocr=True)
+    (app_dir / "core-cv").rmdir()
 
     (app_dir / "Assets.car").unlink()
     with pytest.raises(ValueError, match=r"Assets\.car"):
-        verify_ios_bundle_plist(plist_path, bundle_core_cv=False)
+        verify_ios_bundle_plist(plist_path, bundle_ocr=True)
 
     valid_sips = "\n".join(
         [

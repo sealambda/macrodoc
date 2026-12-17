@@ -11,7 +11,7 @@ Every rectified pixel comes strictly from backward sampling camera measurements 
 > 2. Flagship-only OS floors apply by design: `iOS 27.0+` (`Xcode 27`, `Swift 6.4`) and `Google Pixel Android 17+` (`API 37`, `NDK r30 LTS`, `arm64-v8a` only).
 > 3. Physical `iPhone 16 Pro Max` (`iOS 27.2.1`) runs verify `4096×5120` capture (`879 ms` warm, `207.7 MiB` steady RSS, zero-warning `PDFKit`). Physical `Pixel` Android 17 profiling (`m-hw-android`) and the 24-sheet multi-app benchmark remain open pre-`1.0` gates.
 > 4. Upstream `F-Droid` submission (`packaging/fdroid/com.sealambda.macrodoc.fdroid.yml`) waits on the blockers in [`packaging/fdroid/README.md`](packaging/fdroid/README.md). Any binary APK or IPA release must also bundle a generated third-party `NOTICE` file. Local offline `m-android` builds already pass `0x4000` ELF alignment, `zipalign -P 16`, and dual-build `diffoscope` reproducibility.
-> 5. Zero `.onnx` weights live in Git. Clean-room `MobileNetV4-DocSeg-320` passed all accuracy and latency gates. Full 100k-scene `UVDoc-Crease-65x45` convergence (`<= 1.3–1.8 px` EPE) remains open; when absent, the engine uses its deterministic 4-corner `homography` fallback.
+> 5. Zero `.onnx` weights live in Git. Clean-room `MobileNetV4-DocSeg-320` passed all accuracy and latency gates. Full 100k-scene `UVDoc-Crease-65x45` convergence (`<= 1.3–1.8 px` EPE) remains open, so the engine rectifies every page with the planar 4-corner `homography`.
 
 ## Core Guarantees
 

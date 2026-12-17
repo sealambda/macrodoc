@@ -34,18 +34,13 @@ flowchart TD
 
 ### Data Plane (`crates/macrodoc-ffi/include/macrodoc_frame_ffi.h`)
 
-The C11 / C++20 header exports `extern "C"` functions compiled cleanly under `-std=c11 -Wc++-compat -Werror` and `-std=c++20 -Werror`. Every function passes opaque handles (`IOSurfaceRef` / `AHardwareBuffer*`), POSIX `int fd`, or small fixed structs and runs inside a `catch_unwind` barrier:
+The C11 / C++20 header is the list of `extern "C"` functions, and it compiles cleanly under `-std=c11 -Wc++-compat -Werror` and `-std=c++20 -Werror`. Every function passes opaque handles (`IOSurfaceRef` / `AHardwareBuffer*`), POSIX `int fd`, bounded buffers, or small fixed structs, and runs inside a `catch_unwind` barrier:
 
-| Group | Exported C Functions |
+| Name Prefix | Purpose |
 | :--- | :--- |
-| Lifecycle (2) | `macrodoc_engine_create`, `macrodoc_engine_destroy` |
-| Viewfinder & IMU (2) | `macrodoc_frame_plane_push_imu_sample`, `macrodoc_frame_plane_analyze_viewfinder` |
-| Still Capture & Batch (5) | `macrodoc_frame_plane_submit_still_capture`, `macrodoc_frame_plane_clear_batch`, `macrodoc_frame_plane_reorder_pages`, `macrodoc_frame_plane_get_page_flags`, `macrodoc_frame_plane_set_page_barcode_hint` |
-| Interactive Review & Thumbnails (3) | `macrodoc_frame_plane_redewarp_page`, `macrodoc_frame_plane_map_page_thumbnail_rgba8`, `macrodoc_frame_plane_release_page_thumbnail` |
-| Hold-to-Compare & Image Import (3) | `macrodoc_frame_plane_map_page_compare_rgba8`, `macrodoc_frame_plane_release_page_compare`, `macrodoc_frame_plane_ingest_imported_rgba8` |
-| POSIX FD Import / Export (2) | `macrodoc_frame_plane_seal_import_fd_hpke`, `macrodoc_frame_plane_export_active_batch_pdf_to_fd` |
-| Vault Viewing & Sharing (4) | `macrodoc_vault_read_pdf_bytes`, `macrodoc_vault_read_page_preview_webp`, `macrodoc_vault_stream_pdf_to_fd`, `macrodoc_vault_store_page_preview_rgba8` |
-| OS Pressure (1) | `macrodoc_frame_plane_notify_system_pressure` |
+| `macrodoc_engine_` | Create and destroy the engine handle |
+| `macrodoc_frame_plane_` | `IMU` samples, viewfinder analysis, still capture, page review buffers, import, export, and OS pressure |
+| `macrodoc_vault_` | Saved PDFs and page previews |
 
 ### Direct Rust Android `JNI` (`crates/macrodoc-ffi/src/android_jni.rs`)
 

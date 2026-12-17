@@ -12,7 +12,7 @@ Two-plane mobile foreign-function boundary exposing a thin `UniFFI` (`0.33.0`) c
 | Module / Asset | Responsibility | Key Invariant |
 | :--- | :--- | :--- |
 | `lib` (`control_*`) | `UniFFI` wire records and `< 10 Hz`, paginated `<= 64 KiB` vault, gallery, model-pack, and outbox commands | Zero pixels, tensors, displacement grids, or PDF bytes cross `RustBuffer` |
-| `frame_plane` | `extern "C"` functions for IMU ring, viewfinder HUD, still capture, thumbnail and compare maps, image ingest, FD streaming | Every exported C entry point wraps execution in `catch_unwind` (`panic = "unwind"`) |
+| `frame_plane` | `extern "C"` functions for IMU ring, viewfinder HUD, still capture, page review buffers, FD streaming | Every exported C entry point wraps execution in `catch_unwind` (`panic = "unwind"`) |
 | `android_jni` | Direct `Java_com_sealambda_macrodoc_NativeFrameBridge_*` `JNI` exports compiled into `libmacrodoc_ffi.so` | Zero C11 JNI glue layer; linked with `16 KiB` (`0x4000`) `ELF` `LOAD` alignment |
 | `include/macrodoc_frame_ffi.h` | Canonical C11 / C++20 data-plane header consumed by Xcode and validated in `m-check` | Compiles cleanly under `-std=c11 -Wc++-compat -Werror` and `-std=c++20 -Werror` |
 | `bin/uniffi_bindgen` | Offline Swift and Kotlin `UniFFI` binding generator (`--features bindgen-cli`) | Driven through `scripts/m-common.sh` (`macrodoc_bindgen_uniffi`) |

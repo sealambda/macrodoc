@@ -51,6 +51,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
     @Published public var previewRoiScale: CGFloat = 1.5
     @Published public var recommendedStopFNumber: Float = 2.8
     @Published public var estimatedLux: Float = 400.0
+    @Published public var hasOcrPackInstalled: Bool = true
     @Published public var hud: HudSnapshot = HudSnapshot()
     @Published public var capturedPages: [CapturedPageItem] = []
     @Published public var statusBanner: String?
@@ -531,6 +532,11 @@ public final class CameraSessionController: NSObject, ObservableObject {
 }
 
 extension CameraSessionController {
+    public func refreshOcrAvailability(modelsRoot: String) {
+        let installed = (try? macrodocControlListModelPacks(modelsRoot: modelsRoot)) ?? []
+        hasOcrPackInstalled = installed.contains { $0.packId == "ppocrv5-base" && $0.installed }
+    }
+
     /// Binds `AVCaptureDevice.RotationCoordinator` to the live preview layer so both preview
     /// display rotation and `MacrodocExternalFrame.rotation_deg` stay horizon-level across
     /// portrait, landscape, and iPad orientations.
@@ -659,9 +665,90 @@ extension CameraSessionController {
             }
         }
     }
-}
 
-extension CameraSessionController {
+    /// Loads the upright uncropped source proxy and current 4-corner display-space quad for the
+    /// interactive Batch Review crop editor, releasing the pinned native buffer immediately.
+    public func loadSourceProxyAndQuad(
+        pageHandle: UInt64
+    ) async -> (image: UIImage?, cornersDisplayUV: [CGPoint], isCropped: Bool) {
+        let engine = engineBox
+        return await withCheckedContinuation { continuation in
+            pipelineQueue.async {
+                var rgbaPtr: UnsafePointer<UInt8>?
+                var w: UInt32 = 0
+                var h: UInt32 = 0
+                var image: UIImage?
+                if macrodoc_frame_plane_map_page_source_proxy_rgba8(
+                    engine.ptr, pageHandle, &rgbaPtr, &w, &h
+                ) == 0, let base = rgbaPtr, w > 0, h > 0 {
+                    image = Self.makeRgbaUIImage(from: base, width: w, height: h)
+                    _ = macrodoc_frame_plane_release_page_source_proxy(engine.ptr, pageHandle)
+                }
+                var quad = [Float](repeating: 0, count: 8)
+                var isCropped = false
+                let qRc = quad.withUnsafeMutableBufferPointer { buf in
+                    macrodoc_frame_plane_get_page_quad_uv(engine.ptr, pageHandle, buf.baseAddress, &isCropped)
+                }
+                let corners: [CGPoint] =
+                    if qRc == 0 {
+                        [
+                            CGPoint(x: CGFloat(quad[0]), y: CGFloat(quad[1])),
+                            CGPoint(x: CGFloat(quad[2]), y: CGFloat(quad[3])),
+                            CGPoint(x: CGFloat(quad[4]), y: CGFloat(quad[5])),
+                            CGPoint(x: CGFloat(quad[6]), y: CGFloat(quad[7])),
+                        ]
+                    } else {
+                        [
+                            CGPoint(x: 0.05, y: 0.05),
+                            CGPoint(x: 0.95, y: 0.05),
+                            CGPoint(x: 0.05, y: 0.95),
+                            CGPoint(x: 0.95, y: 0.95),
+                        ]
+                    }
+                continuation.resume(returning: (image, corners, isCropped))
+            }
+        }
+    }
+
+    /// Re-solves planar homography from 4 user-dragged display-space corners `[TL, TR, BL, BR]`.
+    public func applyCornerOverride(pageHandle: UInt64, cornersDisplayUV: [CGPoint]) async -> Bool {
+        guard cornersDisplayUV.count == 4,
+            let idx = capturedPages.firstIndex(where: { $0.id == pageHandle })
+        else {
+            return false
+        }
+        let profile = capturedPages[idx].profile
+        let flat: [Float] = cornersDisplayUV.flatMap { pt in
+            [Float(min(max(pt.x, 0.0), 1.0)), Float(min(max(pt.y, 0.0), 1.0))]
+        }
+        let engine = engineBox
+        let expectedBatch = batchSessionId
+        pendingPipelineJobs += 1
+        let (rc, updatedThumb): (Int32, UIImage?) = await withCheckedContinuation { continuation in
+            pipelineQueue.async {
+                let code: Int32 = flat.withUnsafeBufferPointer { buf in
+                    guard let base = buf.baseAddress else { return -2 }
+                    return macrodoc_frame_plane_redewarp_page(
+                        engine.ptr, pageHandle, base, 4, profile.rawValue)
+                }
+                let thumb =
+                    code == 0
+                    ? Self.loadZeroCopyPageThumbnail(engine: engine, pageHandle: pageHandle)
+                    : nil
+                continuation.resume(returning: (code, thumb))
+            }
+        }
+        pendingPipelineJobs -= 1
+        guard rc == 0, expectedBatch == batchSessionId,
+            let currentIdx = capturedPages.firstIndex(where: { $0.id == pageHandle })
+        else {
+            return false
+        }
+        capturedPages[currentIdx].thumbnail = updatedThumb
+        capturedPages[currentIdx].isCropped = true
+        return true
+    }
+
     private func prepareHaptics() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
         hapticEngine = try? CHHapticEngine()
