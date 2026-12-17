@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: MPL-2.0
+name: CI
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  flake-check:
+    name: nix flake check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      - run: nix flake check --no-write-lock-file
+
+  # The hub scanner uses the default gitleaks rules over every branch and tag,
+  # and ignores `.gitleaks.toml`. `m-check` still applies the repository rules
+  # to the working tree. `.gitleaksignore` lists the reviewed false positives.
+  secrets:
+    uses: sealambda/.github/.github/workflows/secrets.yml@467db2002c9e9ee93f689f8d47b2effd7ef02495 # main
+    permissions:
+      contents: read
+
+  # Pull requests land by squash, so the title becomes the commit subject on
+  # `main`. The per-commit loop is the DCO 1.1 evidence, because the squashed
+  # commit is written by whoever merges. The job reads the title when it runs:
+  # re-run it after editing the title.
+  change-text:
+    name: pull request title and commit sign-off
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read # `gh pr view` reads the pull request title.
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      - name: Read the pull request title
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr view "$PR_NUMBER" --json title --jq .title | tr -d '\r' > "$RUNNER_TEMP/title.txt"
+      - name: Check that the title is a Conventional Commit
+        shell: bash
+        run: nix shell --inputs-from . nixpkgs#commitlint --command commitlint < "$RUNNER_TEMP/title.txt"
+      - name: Check every commit for DCO sign-off and AI co-authors
+        shell: bash
+        run: |
+          fail=0
+          for sha in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
+            msg="$(git log -1 --format=%B "$sha")"
+            if ! printf '%s\n' "$msg" | grep -qE '^Signed-off-by: .+ <[^<>@]+@[^<>@]+>$'; then
+              echo "::error::$sha has no DCO 1.1 'Signed-off-by: Name <email>' trailer (git commit -s)."
+              fail=1
+            fi
+            if printf '%s\n' "$msg" | grep -qiE '^Co-authored-by:.*(claude|anthropic|gemini|openai|gpt|copilot|antigravity)'; then
+              echo "::error::$sha names an AI as Co-authored-by; use 'Assisted-by: <tool> (<model>)'."
+              fail=1
+            fi
+          done
+          exit "$fail"
+
+  # The one required status check. It fails unless every needed job succeeded.
+  # Only `change-text` may be skipped, and only on a push.
+  ci:
+    name: ci
+    if: always()
+    needs: [flake-check, secrets, change-text]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every needed job to succeed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: >-
+          echo "$NEEDS" | jq -e --arg event "$EVENT_NAME"
+          'to_entries | all(.[]; .value.result == "success"
+          or (.key == "change-text" and .value.result == "skipped" and $event == "push"))'
