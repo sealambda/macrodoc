@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-15
 - **Scope:** `crates/macrodoc-imaging`, `crates/macrodoc-ffi`, `apps/ios`, `apps/android`
+- **Amended by:** [ADR-0016](0016-flatbed-photometry-planar-geometry-and-rust-capture-contracts.md), which replaces the fixed `1.5×` framing, the post-`OIS` gate, the linear-light division, and the finger-over-ink refusal.
 
 ## Context and Problem Statement
 
