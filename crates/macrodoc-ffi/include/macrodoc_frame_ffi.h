@@ -25,7 +25,21 @@ enum {
     MDOC_FRAME_FLAG_AF_SETTLED = 1u << 0,
     MDOC_FRAME_FLAG_HAS_EXTERNAL_QUAD = 1u << 1,
     MDOC_FRAME_FLAG_USE_15X_ROI = 1u << 2,
+    // Auto-shutter is on and no capture is in flight: the app captures when should_fire_shutter is
+    // set. Without this flag the shutter never fires and stays armed.
+    MDOC_FRAME_FLAG_CAPTURE_READY = 1u << 3,
 };
+
+// Guidance codes emitted in MacrodocHudTelemetry.guidance
+typedef enum {
+    MDOC_GUIDANCE_READY = 0,
+    MDOC_GUIDANCE_ALIGN_DOCUMENT = 1,
+    MDOC_GUIDANCE_MOVE_CLOSER = 2,
+    MDOC_GUIDANCE_FOCUSING = 3,
+    MDOC_GUIDANCE_HOLD_STEADY = 4,
+    MDOC_GUIDANCE_GLARE_DETECTED = 5,
+    MDOC_GUIDANCE_CAPTURED_MOVE_NEXT = 6,
+} MacrodocShutterGuidance;
 
 // Bitflags returned by macrodoc_frame_plane_get_page_flags
 enum {
@@ -55,11 +69,13 @@ typedef struct {
 typedef struct {
     float doc_confidence;
     float glare_clipped_ratio;
-    float post_ois_omega_rad_s;
-    float angular_accel_rad_s2;
-    float tilt_deg;
+    float rms_omega_rad_s;
+    float dwell_progress; // [0, 1] auto-shutter dwell fill
+    uint32_t guidance;    // MacrodocShutterGuidance
     bool auto_shutter_green;
-    float mesh_vertices_uv[16 * 12 * 2]; // 60/120 Hz IMU-propagated 3D HUD wireframe
+    bool should_fire_shutter; // One-shot trigger edge (disarmed immediately at emission)
+    bool has_quad;
+    float quad_display_uv[8]; // Display-upright [TL, TR, BL, BR] in [0, 1]^2 when has_quad
 } MacrodocHudTelemetry;
 
 // Lifecycle helpers (used by native shells)
@@ -69,7 +85,7 @@ void macrodoc_engine_destroy(MacrodocEngineHandle* engine);
 // Single-owner sensor-aware FOV policy: returns 1.5 for 48-50 MP sensors, 1.0 for 12 MP sensors.
 float macrodoc_frame_plane_recommended_roi_scale(uint32_t max_still_w, uint32_t max_still_h);
 
-// 200-400 Hz Lock-Free IMU Ring & 60fps Zero-Copy Viewfinder Gating
+// 200-400 Hz Lock-Free IMU Ring & Zero-Copy Viewfinder Gating
 void macrodoc_frame_plane_push_imu_sample(MacrodocEngineHandle* engine, uint64_t timestamp_ns,
                                           const float gyro_xyz_rad_s[3],
                                           const float gravity_xyz[3]);

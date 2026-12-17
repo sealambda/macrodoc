@@ -90,6 +90,16 @@ fn is_pack_installed_at(
             && resolve_verified_model_file(root, Some(pack), "uvdoc_crease_65x45.onnx", None)
                 .is_ok();
     }
+    if *pack == ModelPackKind::PpOcrV5Base {
+        return [
+            "ppocrv5_mobile_det.onnx",
+            "ppocrv5_mobile_rec.onnx",
+            "ppocrv5_keys.txt",
+            "pp_doclayout_s.onnx",
+        ]
+        .iter()
+        .all(|fname| resolve_verified_model_file(root, Some(pack), fname, None).is_ok());
+    }
     false
 }
 
@@ -139,6 +149,20 @@ pub(crate) fn list_model_packs(
                 .filter_map(|f| std::fs::metadata(root.join("core-cv").join(f)).ok())
                 .map(|m| m.len())
                 .sum();
+            (true, bytes)
+        } else if entry.pack == ModelPackKind::PpOcrV5Base
+            && is_pack_installed_at(&root, &entry.pack, &HashSet::new())
+        {
+            let bytes = [
+                "ppocrv5_mobile_det.onnx",
+                "ppocrv5_mobile_rec.onnx",
+                "ppocrv5_keys.txt",
+                "pp_doclayout_s.onnx",
+            ]
+            .iter()
+            .filter_map(|f| std::fs::metadata(root.join("ppocrv5-base").join(f)).ok())
+            .map(|m| m.len())
+            .sum();
             (true, bytes)
         } else {
             (false, 0)

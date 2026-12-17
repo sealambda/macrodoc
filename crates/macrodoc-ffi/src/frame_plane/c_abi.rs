@@ -16,7 +16,7 @@ use crate::lock_unpoisoned;
 use macrodoc_engine::page_pipeline::{PipelineError, build_page_illumination};
 #[cfg(not(target_os = "ios"))]
 use macrodoc_engine::sensor_quad_to_display_uv;
-use macrodoc_engine::{RotationDeg, recommended_roi_scale};
+use macrodoc_engine::{AutoShutterFrameInput, ImuRateSample, RotationDeg, recommended_roi_scale};
 use macrodoc_imaging::CaptureProfile;
 use macrodoc_imaging::arap_solver::{ArapConfig, solve_piecewise_arap};
 use macrodoc_imaging::grid_raster::rasterize_displacement_grid;
@@ -26,20 +26,20 @@ use macrodoc_ml::build_docseg_ycrcb_hp;
 use macrodoc_vault::seal_fd_hpke;
 
 use super::capture::{
-    FULL_DISPLAY_QUAD, apply_user_quad_override_to_page, finalize_still_capture_page,
-    parse_external_quad,
+    apply_user_quad_override_to_page, finalize_still_capture_page, parse_external_quad,
 };
 #[cfg(not(target_os = "ios"))]
 use super::docseg_quad::extract_docseg_quad_sensor_uv;
 use super::export::export_engine_batch;
 use super::geometry::{map_camera_roi_bbox_to_doc_norm, render_dewarped_thumbnail_rgba8};
-use super::glare::compute_glare_clipped_ratio;
 use super::surface::LockedHardwareFrame;
+use super::telemetry::compute_glare_clipped_ratio;
 use super::{
-    FRAME_FLAG_HAS_EXTERNAL_QUAD, ImuSample, MACRODOC_ERR_INVALID_ARG, MacrodocEngineHandle,
-    MacrodocExternalFrame, MacrodocHudTelemetry, MacrodocPixelFormat, PAGE_FLAG_AUTO_FORENSIC,
-    PAGE_FLAG_GEOMETRY_FALLBACK, PAGE_FLAG_GLARE_OCCLUDED, VF_H, VF_W, catch_ffi_i32,
-    catch_ffi_ptr, catch_ffi_unit, engine_registry,
+    FRAME_FLAG_AF_SETTLED, FRAME_FLAG_CAPTURE_READY, FRAME_FLAG_HAS_EXTERNAL_QUAD,
+    MACRODOC_ERR_INVALID_ARG, MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry,
+    MacrodocPixelFormat, PAGE_FLAG_AUTO_FORENSIC, PAGE_FLAG_GEOMETRY_FALLBACK,
+    PAGE_FLAG_GLARE_OCCLUDED, VF_H, VF_W, catch_ffi_i32, catch_ffi_ptr, catch_ffi_unit,
+    engine_registry,
 };
 
 /// # Safety
@@ -124,34 +124,30 @@ pub unsafe extern "C" fn macrodoc_frame_plane_push_imu_sample(
         let Some(eng) = (unsafe { engine.as_ref() }) else {
             return;
         };
-        if gyro_xyz_rad_s.is_null() || gravity_xyz.is_null() {
+        if gyro_xyz_rad_s.is_null() {
             return;
         }
+        let _ = gravity_xyz;
         // SAFETY: Header contracts a fixed 3-element `f32` array when non-null.
         let g = unsafe { std::slice::from_raw_parts(gyro_xyz_rad_s, 3) };
-        // SAFETY: Header contracts a fixed 3-element `f32` array when non-null.
-        let grav = unsafe { std::slice::from_raw_parts(gravity_xyz, 3) };
         let omega_xy = g[0].hypot(g[1]);
-        let g_norm = (grav[0] * grav[0] + grav[1] * grav[1] + grav[2] * grav[2])
-            .sqrt()
-            .max(1e-5);
-        let cos_t = (grav[2].abs() / g_norm).clamp(0.0, 1.0);
-        let tilt_deg = cos_t.acos().to_degrees();
+        if !omega_xy.is_finite() {
+            return;
+        }
 
         let mut ring = lock_unpoisoned(&eng.imu_ring);
         if ring.len() >= 128 {
             ring.remove(0);
         }
-        ring.push(ImuSample {
+        ring.push(ImuRateSample {
             timestamp_ns,
             omega_xy,
-            gyro_xy: [g[0], g[1]],
-            tilt_deg,
         });
+        eng.imu_seq.fetch_add(1, Ordering::Relaxed);
     });
 }
 
-// Analyze zero-copy 60fps viewfinder frame & apply post-OIS shutter gate.
+// Analyze zero-copy viewfinder frame & evaluate unified `AutoShutterMachine`.
 /// # Safety
 /// `engine`, `preview_frame`, and `out_hud` must be non-null aligned pointers for the call.
 #[expect(
@@ -195,7 +191,6 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
             return -2;
         };
         let preview_rgb = locked.downsample_roi_rgb8(roi, VF_W, VF_H);
-
         let glare_clipped_ratio = compute_glare_clipped_ratio(&preview_rgb, VF_W, VF_H);
 
         let (doc_confidence, quad_display_uv) = if (frame.flags & FRAME_FLAG_HAS_EXTERNAL_QUAD) != 0
@@ -226,47 +221,33 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
             }
         };
 
-        let ring = lock_unpoisoned(&eng.imu_ring);
-        let (omega, jerk, tilt) = match ring.as_slice() {
-            [.., prev, last] if last.timestamp_ns > prev.timestamp_ns => {
-                let dt = ((last.timestamp_ns - prev.timestamp_ns) as f32) * 1e-9;
-                let dx = (last.gyro_xy[0] - prev.gyro_xy[0]) / dt.max(1e-5);
-                let dy = (last.gyro_xy[1] - prev.gyro_xy[1]) / dt.max(1e-5);
-                (last.omega_xy, dx.hypot(dy), last.tilt_deg)
-            }
-            [.., last] => (last.omega_xy, 0.0, last.tilt_deg),
-            [] => (0.0, 0.0, 0.0),
-        };
+        let imu_samples = lock_unpoisoned(&eng.imu_ring).clone();
+        let imu_seq = eng.imu_seq.load(Ordering::Relaxed);
+        let af_settled = (frame.flags & FRAME_FLAG_AF_SETTLED) != 0;
+        let dec = lock_unpoisoned(&eng.auto_shutter).evaluate(&AutoShutterFrameInput {
+            frame_ts_ns: frame.timestamp_ns,
+            quad_display_uv,
+            doc_confidence,
+            glare_clipped_ratio,
+            af_settled,
+            capture_ready: (frame.flags & FRAME_FLAG_CAPTURE_READY) != 0,
+            imu_seq,
+            imu_samples: &imu_samples,
+        });
 
         hud.doc_confidence = doc_confidence;
         hud.glare_clipped_ratio = glare_clipped_ratio;
-        hud.post_ois_omega_rad_s = omega;
-        hud.angular_accel_rad_s2 = jerk;
-        hud.tilt_deg = tilt;
-        // Post-OIS shutter gate (`||omega_xy|| < 0.08 rad/s && ||d_omega_xy|| < 1.5 rad/s^2`) + tilt <= 22 deg
-        let gate_open = omega < 0.08
-            && jerk < 1.5
-            && tilt <= 22.0
-            && doc_confidence >= 0.45
-            && glare_clipped_ratio < 0.25;
-        if !gate_open {
-            eng.auto_shutter_armed.store(true, Ordering::Relaxed);
-        }
-        hud.auto_shutter_green = gate_open && eng.auto_shutter_armed.load(Ordering::Relaxed);
-
-        let [tl, tr, bl, br] = quad_display_uv.unwrap_or(FULL_DISPLAY_QUAD);
-        for r in 0..12 {
-            let v = r as f32 / 11.0;
-            for c in 0..16 {
-                let u = c as f32 / 15.0;
-                let i = (r * 16 + c) * 2;
-                let top_x = tl[0] * (1.0 - u) + tr[0] * u;
-                let top_y = tl[1] * (1.0 - u) + tr[1] * u;
-                let bot_x = bl[0] * (1.0 - u) + br[0] * u;
-                let bot_y = bl[1] * (1.0 - u) + br[1] * u;
-                hud.mesh_vertices_uv[i] = top_x * (1.0 - v) + bot_x * v;
-                hud.mesh_vertices_uv[i + 1] = top_y * (1.0 - v) + bot_y * v;
-            }
+        hud.rms_omega_rad_s = dec.rms_omega_rad_s;
+        hud.dwell_progress = dec.dwell_progress;
+        hud.guidance = dec.guidance as u32;
+        hud.auto_shutter_green = dec.auto_shutter_green;
+        hud.should_fire_shutter = dec.fire;
+        if let Some([tl, tr, bl, br]) = quad_display_uv {
+            hud.has_quad = true;
+            hud.quad_display_uv = [tl[0], tl[1], tr[0], tr[1], bl[0], bl[1], br[0], br[1]];
+        } else {
+            hud.has_quad = false;
+            hud.quad_display_uv = [0.0; 8];
         }
         0
     })
@@ -318,6 +299,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_submit_still_capture(
         let Some(rotation_deg) = RotationDeg::try_from_u32(frame.rotation_deg) else {
             return MACRODOC_ERR_INVALID_ARG;
         };
+        lock_unpoisoned(&eng.auto_shutter).disarm();
         let bpp_num = match format {
             MacrodocPixelFormat::Nv12FullRange => 3usize,
         };
@@ -388,7 +370,8 @@ pub unsafe extern "C" fn macrodoc_frame_plane_reorder_pages(
     })
 }
 
-// Query still-capture quality flags for `page_handle` (bitmask of `PAGE_FLAG_*`).
+// Query still-capture quality flags for `page_handle`:
+// a bitmask of `PAGE_FLAG_*`.
 /// # Safety
 /// `engine` and `out_flags` must be valid non-null pointers.
 #[expect(
@@ -564,7 +547,6 @@ pub unsafe extern "C" fn macrodoc_frame_plane_redewarp_page(
             page.compare_cache = None;
             return 0;
         }
-
         if vertex_count != 4 || user_control_override_uv.is_null() {
             return -2;
         }

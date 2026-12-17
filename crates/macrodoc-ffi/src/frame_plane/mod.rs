@@ -18,8 +18,8 @@ mod compare_import;
 mod docseg_quad;
 mod export;
 mod geometry;
-mod glare;
 mod surface;
+mod telemetry;
 #[cfg(test)]
 mod tests;
 mod vault_io;
@@ -29,13 +29,13 @@ use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::lock_unpoisoned;
 
 use macrodoc_engine::page_pipeline::PageSource;
-use macrodoc_engine::{MemoryGovernor, RotationDeg};
+use macrodoc_engine::{AutoShutterMachine, ImuRateSample, MemoryGovernor, RotationDeg};
 use macrodoc_imaging::arap_solver::{
     ArapConfig, ArapInputMesh, ArapSolveResult, solve_piecewise_arap,
 };
@@ -83,8 +83,10 @@ pub(crate) use vault_io::read_while_unlocked;
 pub(crate) use vault_io::{read_unlocked_vault_pdf_bytes, read_unlocked_vault_preview_webp};
 
 const MACRODOC_ERR_INVALID_ARG: i32 = -2;
+pub(crate) const FRAME_FLAG_AF_SETTLED: u32 = 1 << 0;
 pub(crate) const FRAME_FLAG_HAS_EXTERNAL_QUAD: u32 = 1 << 1;
 pub(crate) const FRAME_FLAG_USE_15X_ROI: u32 = 1 << 2;
+pub(crate) const FRAME_FLAG_CAPTURE_READY: u32 = 1 << 3;
 pub(crate) const PAGE_FLAG_GLARE_OCCLUDED: u32 = 1 << 0;
 pub(crate) const PAGE_FLAG_GEOMETRY_FALLBACK: u32 = 1 << 1;
 pub(crate) const PAGE_FLAG_AUTO_FORENSIC: u32 = 1 << 2;
@@ -133,7 +135,7 @@ pub struct MacrodocExternalFrame {
     pub focal_length_px: f32,
     /// Clockwise degrees to upright display orientation (`0`, `90`, `180`, or `270`).
     pub rotation_deg: u32,
-    /// Bitmask of `FRAME_FLAG_*` (`AF_SETTLED`, `HAS_EXTERNAL_QUAD`, `USE_15X_ROI`).
+    /// Bitmask of `FRAME_FLAG_*` (`AF_SETTLED`, `HAS_EXTERNAL_QUAD`, `USE_15X_ROI`, `CAPTURE_READY`).
     pub flags: u32,
     /// Display-upright `[TL, TR, BL, BR]` normalized quad in `[0, 1]^2` when `HAS_EXTERNAL_QUAD`.
     pub external_quad_uv: [f32; 8],
@@ -146,11 +148,13 @@ pub struct MacrodocExternalFrame {
 pub struct MacrodocHudTelemetry {
     pub doc_confidence: f32,
     pub glare_clipped_ratio: f32,
-    pub post_ois_omega_rad_s: f32,
-    pub angular_accel_rad_s2: f32,
-    pub tilt_deg: f32,
+    pub rms_omega_rad_s: f32,
+    pub dwell_progress: f32,
+    pub guidance: u32,
     pub auto_shutter_green: bool,
-    pub mesh_vertices_uv: [f32; 16 * 12 * 2],
+    pub should_fire_shutter: bool,
+    pub has_quad: bool,
+    pub quad_display_uv: [f32; 8],
 }
 
 /// Host-only test buffer descriptor used exclusively when compiling/testing on targets without
@@ -176,14 +180,6 @@ pub const HOST_TEST_PLANE_MAGIC: u64 = 0x4D44_4F43_484F_5354; // "MDOCHOST"
 // ============================================================================
 // Engine State & Output Tile Pool
 // ============================================================================
-
-#[derive(Debug, Clone)]
-struct ImuSample {
-    timestamp_ns: u64,
-    omega_xy: f32,
-    gyro_xy: [f32; 2],
-    tilt_deg: f32,
-}
 
 type ComparePair = (Arc<Vec<u8>>, Arc<Vec<u8>>);
 type CompareCacheEntry = (Arc<Vec<u8>>, Arc<Vec<u8>>, u32, u32);
@@ -252,7 +248,9 @@ impl CachedCvSessions {
 pub struct MacrodocEngineHandle {
     governor: Mutex<MemoryGovernor>,
     spool: VolatileSpool,
-    imu_ring: Mutex<Vec<ImuSample>>,
+    imu_ring: Mutex<Vec<ImuRateSample>>,
+    imu_seq: AtomicU64,
+    auto_shutter: Mutex<AutoShutterMachine>,
     pages: Mutex<HashMap<u64, StoredPage>>,
     /// Keeps mapped thumbnail buffers pinned alive across concurrent `clear_batch`/`redewarp_page`
     /// calls until the caller explicitly invokes `macrodoc_frame_plane_release_page_thumbnail`.
@@ -264,9 +262,6 @@ pub struct MacrodocEngineHandle {
     active_batch_session_id: Mutex<Option<u64>>,
     next_page_id: Mutex<u64>,
     tile_scheduler: Mutex<OutputTilePoolScheduler>,
-    /// Cleared when a page is captured and set again once the viewfinder leaves the green gate,
-    /// so a page that stays in view is not captured over and over.
-    auto_shutter_armed: AtomicBool,
     #[cfg(not(target_os = "ios"))]
     cv_sessions: Mutex<CachedCvSessions>,
     #[cfg(test)]
@@ -299,7 +294,9 @@ impl MacrodocEngineHandle {
         Ok(Self {
             governor: Mutex::new(MemoryGovernor::default()),
             spool,
-            imu_ring: Mutex::new(Vec::with_capacity(64)),
+            imu_ring: Mutex::new(Vec::with_capacity(128)),
+            imu_seq: AtomicU64::new(0),
+            auto_shutter: Mutex::new(AutoShutterMachine::new()),
             pages: Mutex::new(HashMap::new()),
             mapped_thumbnails: Mutex::new(HashMap::new()),
             mapped_source_proxies: Mutex::new(HashMap::new()),
@@ -307,7 +304,6 @@ impl MacrodocEngineHandle {
             active_batch_session_id: Mutex::new(None),
             next_page_id: Mutex::new(1),
             tile_scheduler: Mutex::new(OutputTilePoolScheduler::new()),
-            auto_shutter_armed: AtomicBool::new(true),
             #[cfg(not(target_os = "ios"))]
             cv_sessions: Mutex::new(CachedCvSessions::default()),
             #[cfg(test)]
@@ -397,6 +393,7 @@ impl MacrodocEngineHandle {
         if *active == Some(batch_session_id) {
             *active = None;
         }
+        lock_unpoisoned(&self.auto_shutter).rearm();
     }
 
     pub fn page_warp_stats(&self, page_handle: u64) -> Option<(f32, bool, CaptureProfile)> {

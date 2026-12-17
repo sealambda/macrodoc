@@ -4,7 +4,7 @@ use macrodoc_engine::{RotationDeg, rotate_rgb8_to_display_rgba8};
 use macrodoc_ml::{DocSegOutput, build_docseg_ycrcb_hp};
 
 use super::docseg_quad::extract_docseg_quad_sensor_uv;
-use super::glare::compute_glare_clipped_ratio;
+use super::telemetry::compute_glare_clipped_ratio;
 use super::{VF_H, VF_W, resolve_ort_runtime_config};
 
 #[test]
