@@ -44,48 +44,32 @@ public struct ScannerView: View {
                     ZStack {
                         CameraPreviewSurface(
                             session: camera.session,
-                            interaction: camera.makeCameraControlInteraction()
+                            interaction: camera.makeCameraControlInteraction(),
+                            onPreviewLayerReady: { layer in
+                                camera.attachPreviewLayer(layer)
+                            }
                         )
                         .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                        // Show exactly the 1.5x center ROI that `buildExternalFrame` crops for the engine.
-                        .scaleEffect(1.5)
+                        // Match the single Rust-owned sensor-aware ROI scale (`1.5x` on 48 MP, `1.0x` on 12 MP).
+                        .scaleEffect(camera.previewRoiScale)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         .overlay {
-                            MeshWireframeOverlay(
-                                points: camera.hud.meshPointsUV, isGreen: camera.hud.autoShutterGreen)
+                            QuadOverlay(
+                                corners: camera.hud.quadDisplayUV,
+                                isGreen: camera.hud.autoShutterGreen
+                            )
                         }
                         .overlay(alignment: .bottom) {
-                            if camera.hud.thumbTouchesInkMoat {
-                                Label(
-                                    "Finger overlaps text — move thumb off ink",
-                                    systemImage: "hand.raised.fill"
-                                )
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .glassEffect(.regular, in: Capsule())
-                                .padding(.bottom, 10)
-                            } else if camera.hud.glareClippedRatio > 0.10 {
-                                Label(
-                                    "Glare detected — tilt or tap shutter to capture anyway",
-                                    systemImage: "sun.max.trianglebadge.exclamationmark"
-                                )
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .glassEffect(.regular, in: Capsule())
-                                .padding(.bottom, 10)
-                            } else if camera.hud.marginThumbWarning {
-                                Label(
-                                    "Thumb on page margin — tap shutter to capture anyway",
-                                    systemImage: "hand.raised"
-                                )
-                                .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .glassEffect(.regular, in: Capsule())
-                                .padding(.bottom, 10)
+                            VStack(spacing: 6) {
+                                if let banner = camera.hud.guidance.bannerText {
+                                    Label(banner, systemImage: camera.hud.guidance.symbolName)
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .glassEffect(.regular, in: Capsule())
+                                }
                             }
+                            .padding(.bottom, 10)
                         }
                     }
                     .frame(maxHeight: h * 0.62)
@@ -238,21 +222,7 @@ public struct ScannerView: View {
                     .accessibilityLabel("Import PDF or Image")
                     .glassEffect(.regular, in: Circle())
 
-                    // Shutter Button (post-OIS gated indicator)
-                    Button {
-                        camera.triggerShutterIfStable(forceManual: true)
-                    } label: {
-                        ZStack {
-                            Circle()
-                                .strokeBorder(
-                                    camera.hud.autoShutterGreen ? Color.green : Color.white, lineWidth: 4
-                                )
-                                .frame(width: 72, height: 72)
-                            Circle()
-                                .fill(camera.hud.autoShutterGreen ? Color.green.opacity(0.9) : Color.white)
-                                .frame(width: 58, height: 58)
-                        }
-                    }
+                    shutterButton
 
                     // Batch Counter / Review Morph Pill
                     Button {
@@ -309,6 +279,34 @@ public struct ScannerView: View {
         .frame(minHeight: height * 0.85, alignment: .bottom)
     }
 
+    private var shutterButton: some View {
+        Button {
+            camera.triggerShutterIfStable(forceManual: true)
+        } label: {
+            ZStack {
+                Circle()
+                    .strokeBorder(
+                        camera.hud.autoShutterGreen ? Color.green.opacity(0.45) : Color.white,
+                        lineWidth: 4
+                    )
+                    .frame(width: 72, height: 72)
+                if camera.autoShutterEnabled && camera.hud.dwellProgress > 0 {
+                    Circle()
+                        .trim(from: 0, to: CGFloat(camera.hud.dwellProgress))
+                        .stroke(
+                            Color.green,
+                            style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
+                        )
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: 72, height: 72)
+                }
+                Circle()
+                    .fill(camera.hud.autoShutterGreen ? Color.green.opacity(0.9) : Color.white)
+                    .frame(width: 58, height: 58)
+            }
+        }
+    }
+
     private var captureModeStrip: some View {
         // Capture Mode Strip (`Auto`, `Book 2-Page`, `2-Side ID`)
         HStack(spacing: 6) {
@@ -355,12 +353,16 @@ public struct ScannerView: View {
 private struct CameraPreviewSurface: UIViewRepresentable {
     let session: AVCaptureSession
     let interaction: AVCaptureEventInteraction
+    let onPreviewLayerReady: (AVCaptureVideoPreviewLayer) -> Void
 
     func makeUIView(context: Context) -> PreviewUIView {
         let view = PreviewUIView()
         view.previewLayer?.session = session
         view.previewLayer?.videoGravity = .resizeAspectFill
         view.addInteraction(interaction)
+        if let layer = view.previewLayer {
+            onPreviewLayerReady(layer)
+        }
         return view
     }
 
@@ -376,33 +378,36 @@ private struct CameraPreviewSurface: UIViewRepresentable {
     }
 }
 
-private struct MeshWireframeOverlay: View {
-    let points: [CGPoint]
+private struct QuadOverlay: View {
+    let corners: [CGPoint]
     let isGreen: Bool
 
     var body: some View {
         Canvas { ctx, size in
-            guard points.count == 16 * 12 else { return }
-            var path = Path()
-            let cols = 16
-            let rows = 12
-            for r in 0..<rows {
-                for c in 0..<cols {
-                    let pt = points[r * cols + c]
-                    let mapped = CGPoint(x: pt.x * size.width, y: pt.y * size.height)
-                    if c < cols - 1 {
-                        let right = points[r * cols + (c + 1)]
-                        path.move(to: mapped)
-                        path.addLine(to: CGPoint(x: right.x * size.width, y: right.y * size.height))
-                    }
-                    if r < rows - 1 {
-                        let down = points[(r + 1) * cols + c]
-                        path.move(to: mapped)
-                        path.addLine(to: CGPoint(x: down.x * size.width, y: down.y * size.height))
-                    }
-                }
+            guard corners.count == 4 else { return }
+            let tl = CGPoint(x: corners[0].x * size.width, y: corners[0].y * size.height)
+            let tr = CGPoint(x: corners[1].x * size.width, y: corners[1].y * size.height)
+            let bl = CGPoint(x: corners[2].x * size.width, y: corners[2].y * size.height)
+            let br = CGPoint(x: corners[3].x * size.width, y: corners[3].y * size.height)
+
+            var quad = Path()
+            quad.move(to: tl)
+            quad.addLine(to: tr)
+            quad.addLine(to: br)
+            quad.addLine(to: bl)
+            quad.closeSubpath()
+
+            let tint = isGreen ? Color.green : Color.cyan
+            ctx.fill(quad, with: .color(tint.opacity(0.14)))
+            ctx.stroke(
+                quad,
+                with: .color(tint.opacity(0.92)),
+                style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round)
+            )
+            for pt in [tl, tr, bl, br] {
+                let dot = CGRect(x: pt.x - 4.5, y: pt.y - 4.5, width: 9, height: 9)
+                ctx.fill(Path(ellipseIn: dot), with: .color(tint))
             }
-            ctx.stroke(path, with: .color((isGreen ? Color.green : Color.cyan).opacity(0.65)), lineWidth: 1.0)
         }
         .allowsHitTesting(false)
     }
