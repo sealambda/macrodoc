@@ -27,3 +27,4 @@ jobs:
           echo "base.ref=$(jq -r .ref <<< "$BASE") base.sha=$(jq -r .sha <<< "$BASE")"
           echo "head.sha=$HEAD_SHA github.base_ref=$BASE_REF github.ref=$REF github.sha=$SHA"
           echo "stack=$STACK"
+          echo "layer=2"
