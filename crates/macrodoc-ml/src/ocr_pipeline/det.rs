@@ -109,7 +109,7 @@ impl OcrDetSession {
     }
 }
 
-fn extract_connected_text_boxes(
+pub(super) fn extract_connected_text_boxes(
     prob_map: &[f32],
     map_w: usize,
     map_h: usize,
@@ -135,16 +135,19 @@ fn extract_connected_text_boxes(
                 flood_fill_text_component(prob_map, map_w, map_h, thresh, &mut visited, &mut stack);
 
             if area >= 6 {
+                // Canonical DBNet (`DBPostProcess`, `unclip_ratio = 1.5`): expand the shrunk
+                // probability component by `area * unclip_ratio / perimeter` in map space before
+                // scaling to document pixels so ascenders, caps, and serifs are never clipped.
+                let comp_w = (max_x - min_x + 1) as f32;
+                let comp_h = (max_y - min_y + 1) as f32;
+                let unclip = (comp_w * comp_h * 1.5) / (2.0 * (comp_w + comp_h));
                 let raw_x0 = (min_x as f32 * sx).floor() as u32;
                 let raw_y0 = (min_y as f32 * sy).floor() as u32;
                 let raw_x1 = ((max_x as f32 + 1.0) * sx).ceil().min(page_w as f32) as u32;
                 let raw_y1 = ((max_y as f32 + 1.0) * sy).ceil().min(page_h as f32) as u32;
                 if raw_x1 > raw_x0 + 4 && raw_y1 > raw_y0 + 4 {
-                    // DBNet shrinks ground-truth text polygons inward; apply proportional unclip padding
-                    // so outer stroke serifs and punctuation remain intact inside line crops.
-                    let box_h = (raw_y1 - raw_y0) as f32;
-                    let pad_x = (box_h * 0.35).round().max(6.0) as u32;
-                    let pad_y = (box_h * 0.20).round().max(4.0) as u32;
+                    let pad_x = (unclip * sx).round().max(6.0) as u32;
+                    let pad_y = (unclip * sy).round().max(4.0) as u32;
                     let x0 = raw_x0.saturating_sub(pad_x);
                     let y0 = raw_y0.saturating_sub(pad_y);
                     let x1 = (raw_x1 + pad_x).min(page_w);
