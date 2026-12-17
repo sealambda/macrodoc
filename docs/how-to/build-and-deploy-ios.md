@@ -1,9 +1,9 @@
 # How to Build and Deploy iOS
 
-`Macrodoc` builds two native `iOS 27.0+` (`Xcode 27`, `Swift 6.4`, `SwiftUI`) app flavors from `apps/ios/project.yml`:
+`Macrodoc` builds two native `SwiftUI` app flavors from `apps/ios/project.yml`. [`AGENTS.md`](../../AGENTS.md) invariant 10 states the required iOS, Xcode, and Swift versions.
 
-- **`Macrodoc-Full`:** Includes `MacrodocShareExt.appex` (pure-Swift `CryptoKit.HPKE`, zero `libmacrodoc_ffi.a` linkage) and App Group ingress for notarized marketplaces and paid Apple Developer accounts.
-- **`Macrodoc-Sideload`:** Strictly `1-App-ID`, zero `.appex`, zero App Groups, and omitted `kSecAttrAccessGroup` for free Personal Team accounts, `SideStore`, and `AltStore Classic`.
+- **`Macrodoc-Full`:** Includes the pure-Swift `MacrodocShareExt.appex` and App Group ingress for notarized marketplaces and paid Apple Developer accounts. [`AGENTS.md`](../../AGENTS.md) invariant 6 states the extension rule.
+- **`Macrodoc-Sideload`:** A single-App-ID build with no extension and no App Group, for free Personal Team accounts, `SideStore`, and `AltStore Classic`. [`AGENTS.md`](../../AGENTS.md) invariant 11 states the packaging rule.
 
 ## 1. Build Both iOS Targets Offline
 

@@ -3,6 +3,7 @@
 - **Status:** proposed
 - **Date:** YYYY-MM-DD
 - **Scope:** crates, apps, or tooling affected
+- **Amends:** links to the earlier records that this decision changes, or delete this line
 
 ## Context and Problem Statement
 

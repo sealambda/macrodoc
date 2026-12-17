@@ -14,44 +14,54 @@ W_scene(D) = D * (34.61 mm / f_eq),    H_scene(D) = D * (25.96 mm / f_eq)
 | :--- | :--- | :---: | :---: | :--- |
 | `0.5×` Ultra-Wide (`13 mm`) | `8064×6048` | `12.3 / 12.7 cm` | `< 290` corners | Severe overhead phone shadow and `> 2.1×` corner keystone stretch |
 | `1.0×` Full Main (`24 mm`) | `8064×6048` / `8160×6144` | `22.7 / 23.4 cm` | `610–636` | Near `~20 cm` minimum focus distance; cast shadows and corner field curvature |
-| **`1.5×` Center ROI (`36 mm`)** | **`5376×4032` / `5440×4096`** | **`34.0 / 35.1 cm`** | **`405–424`** | **Default:** clears overhead shadow cones, discards outer `55.6%` aberration zone, delivers `2.38×` deeper DoF than `1.0×` |
+| **`1.5×` Center ROI (`36 mm`)** | **`5376×4032` / `5440×4096`** | **`34.0 / 35.1 cm`** | **`405–424`** | **Default on high-resolution sensors:** clears overhead shadow cones, discards outer `55.6%` aberration zone, delivers `2.38×` deeper DoF than `1.0×` |
 | `2.0×` Center Crop (`48 mm`) | `4032×3024` / `4080×3072` | `45.4 / 46.8 cm` | `303–318` | Secondary ID/A5 and anti-shadow standoff (`450–1,020+ DPI` on ID-1 cards) |
 
 `1.5×` ROI keeps raw capture buffers compact (`~31 MiB` `NV12` versus `~70 MiB` full sensor and `372 MiB` decoded `ProRAW`) while delivering true `> 400 DPI` resolution across A4 and US Letter.
 
-## 2. Post-`OIS` Handheld Shutter Gating and Sensor Limits
+The `1.5×` ROI is not a fixed rule. Rust selects the ROI scale from the sensor size, and a `12 MP` sensor captures the full frame. [`AGENTS.md`](../../AGENTS.md) invariant 8 states the rule, and [ADR-0016](../decisions/0016-flatbed-photometry-planar-geometry-and-rust-capture-contracts.md) records the decision.
 
-Normal human handheld tremor spans `0.02–0.07 rad/s` (`2–12 Hz`). Modeling the camera as rigidly attached to the chassis would deadlock handheld capture (`< 0.0078 rad/s`). Because 3D sensor-shift and voice-coil `OIS` attenuate `2–12 Hz` tremor by roughly `8×–11×` (`G_OIS ≈ 0.095`), post-`OIS` focal-plane blur stays below `0.35 px` under the gate enforced on both `CMMotionManager` and `TYPE_GYROSCOPE_UNCALIBRATED`:
+## 2. Rust-Owned Auto-Shutter Gating and Sensor Limits
 
-```text
-||omega_xy(t)|| < 0.08 rad/s    AND    ||omega_dot_xy(t)|| < 1.5 rad/s^2
-```
+Swift and Kotlin once kept separate dwell timers and an unfiltered gyroscope derivative. The two shells therefore fired at different moments for the same input. `macrodoc-engine::capture_contracts` now owns one auto-shutter state machine for both shells:
+
+- The machine fires only after a dwell in which the quad is stable, the lens focus has settled, and windowed RMS rotation stays low.
+- The machine holds on stale IMU data and disarms when it emits the trigger, so a shell cannot fire twice.
+- A manual capture always succeeds, because no heuristic can refuse it.
+
+[`AGENTS.md`](../../AGENTS.md) invariant 10 states the thresholds, and [ADR-0016](../decisions/0016-flatbed-photometry-planar-geometry-and-rust-capture-contracts.md) records why this gate replaced the post-`OIS` limits.
 
 `Macrodoc` explicitly rejects two common sensor myths:
 
-- **Mobile `dToF` `LiDAR` cannot resolve paper creases:** iPhone `LiDAR` projects `576` discrete infrared points (`~14.6 mm` spacing at `35 cm`, `±3–5 mm` Z-noise) and Pixel lacks `LiDAR` entirely. Resolving a `0.3–1.0 mm` tri-fold crease requires `<= 0.25 mm` sampling (`58×` denser linearly). `Macrodoc` uses `LiDAR` / `LDAF` strictly for working-distance calibration (`D` in millimeters) and auto-focus assist, never as a `dewarp` mesh input.
-- **Double-integrating IMU acceleration drifts quadratically:** A `0.3°` gravity-tilt error drifts `16.4 mm` (`265 px` at `410 DPI`) over `0.8 s`. `Macrodoc` uses the 6-axis IMU strictly for shutter gating, gravity orientation, and `16.67 ms` pure-rotation viewfinder wireframe propagation (`H_gyro = K R(omega * dt) K^-1`).
+- **Mobile `dToF` `LiDAR` cannot resolve paper creases:** iPhone `LiDAR` samples depth far more sparsely than a paper crease requires, and Pixel lacks `LiDAR` entirely. `Macrodoc` never uses `LiDAR` depth as a `dewarp` mesh input.
+- **Double-integrating IMU acceleration drifts quadratically:** A small gravity-tilt error grows into a large position error within one second. `Macrodoc` uses the gyroscope for shutter gating and never tracks position from the IMU.
 
-## 3. Single-Pose `NV12` Cleanup and Backward `G = H + delta` Geometry
+## 3. Single-Pose `NV12` Cleanup and Backward Planar `H` Geometry
 
-The pipeline computes every rectified output pixel solely by backward `Lanczos-3` sampling over measured sensor data (`G = H + delta`):
+The pipeline computes every rectified output pixel solely by backward `Lanczos-3` sampling over measured sensor data:
 
-1. **Exact projective decomposition:** `macrodoc-imaging::arap_solver` solves an exact closed-form 8-DoF `homography` `H` (fast-pathing flat pages directly through planar `H`) plus crease-weighted Laplacian smoothing for `65×45` residual `delta`. Physical aspect snaps to ISO 216 or ANSI only within `±1.5%` when all four corners stay interior.
-2. **Bounded-domain `Meisters-Olech` univalence:** Every mesh must preserve `det J_G / det J_H >= 0.15`, consistent orientation, and a simple boundary both before and after sampling so grids never fold inside-out.
-3. **Smooth linear-light envelope division:** Lighting normalizes through smooth linear-light photometric envelope division over a single ISP `NV12` capture (never `GAN`, diffusion, or pixel-synthesizing `U-Net` decoders). Glare (`glare_clipped_ratio > 0.10`) and margin-only thumbs emit non-blocking HUD warnings with `glare_occluded = true` (`NEEDS_REVIEW` + `macrodoc:ocr-review-needed`). The camera refuses capture only when a finger overlaps document ink, and the pipeline never paints in occluded regions.
+1. **Exact planar `homography`:** Every shipped page rectifies through an exact 8-DoF `homography` `H`. The engine solves `H` from the detected quad or from four corners that the user drags. The non-planar residual `delta` stays deferred until a model passes real-photo gates, so a creased page keeps its curvature.
+2. **Bounded-domain `Meisters-Olech` univalence:** Every backward map must keep a bounded Jacobian ratio, consistent orientation, and a simple boundary, so a grid never folds inside-out.
+3. **Flatbed photometry:** A paper-masked normalized convolution over a single ISP `NV12` capture normalizes lighting, and one shared tone curve feeds Compare, thumbnails, and export. The pipeline never uses `GAN`, diffusion, or pixel-synthesizing `U-Net` decoders. Glare emits a non-blocking HUD warning and tags the page for review. The camera never refuses a capture on a finger heuristic, and the pipeline never paints in occluded regions.
 
-## 4. Lossless `Segment Type 39` `JBIG2` and `PDF/A-2b` `MRC`
+[`AGENTS.md`](../../AGENTS.md) invariants 1 and 2 state the thresholds for the aspect snap, the univalence bound, and the glare warning. [ADR-0016](../decisions/0016-flatbed-photometry-planar-geometry-and-rust-capture-contracts.md) records the move to planar-only geometry.
 
-Lossy `JBIG2` symbol dictionaries (`Segment Type 0`) caused the infamous Xerox digit-substitution bug (`6 <-> 8`). `Macrodoc` compiles **only** `ITU-T T.88` Clause 7.3 `Segment Type 39` (`Immediate Lossless Generic Region`, 3-row rolling shift register) in pure-Rust `jbig2_seg39`, framed with `ISO 32000-1 §7.4.7` `Type 48`/`49` and lossless 1-bit `/FlateDecode` (`/Decode [1.0 0.0]`) fallback:
+## 4. Lossless `Segment Type 39` `JBIG2` and `PDF/A-3u` `MRC`
 
-- `m-check` and `m-pdfa` verify bit-exact `decoded ^ input == 0` parity against an independent decoder (`hayro-jbig2`), strict `verapdf --flavour 2b`, `Poppler` `pdftoppm`, and iOS `PDFKit` (`sRGB-v4.icc`, zero `ColorSync` warnings).
+Lossy `JBIG2` symbol dictionaries (`Segment Type 0`) caused the infamous Xerox digit-substitution bug (`6 <-> 8`). `Macrodoc` compiles **only** the lossless generic region (`Segment Type 39`) in pure-Rust `jbig2_seg39`, with a lossless 1-bit `/FlateDecode` fallback:
+
+- `m-check` and `m-pdfa` verify bit-exact `decoded ^ input == 0` parity against an independent decoder (`hayro-jbig2`), strict `verapdf --flavour 3u`, `Poppler` `pdftoppm`, and iOS `PDFKit`.
 - The punctuation and thin-stroke rescue pass protects decimal points, commas, and accents from dropping out of the 1-bit foreground mask.
-- Layer 2/3 planes scale down by masked box averaging to `100/150 DPI` before harmonic fill, keeping colored Layer 3 text at `150 DPI 4:4:4`. Layer 2 short-circuits only when connected background residual stays `<= 0.04` (`area >= 24 px`).
+- The background and colored-text layers scale down by masked box averaging before harmonic fill, so mask pixels never bleed into them.
+
+[`AGENTS.md`](../../AGENTS.md) invariant 3 states the stream framing, the layer resolutions, and the short-circuit thresholds. [ADR-0004](../decisions/0004-lossless-jbig2-seg39-and-pdfa2b-mrc.md) and [ADR-0013](../decisions/0013-pdfa3u-and-canonical-document-metadata.md) record the decisions.
 
 ## 5. LM-Free Calibrated `CTC` `OCR` and Deterministic Witnesses
 
-Language-model spell-correction (`usesLanguageCorrection = true`) or auto-regressive `SLMs` silently replace rare names, invoice numbers, and totals with plausible guesses. `Macrodoc` runs `PP-OCRv5_mobile_rec` visual `CTC` decoding with temperature scaling (`T > 1`) and zero LM auto-correction:
+Language-model spell-correction (`usesLanguageCorrection = true`) or auto-regressive `SLMs` silently replace rare names, invoice numbers, and totals with plausible guesses. `Macrodoc` runs `PP-OCRv5_mobile_rec` visual `CTC` decoding with temperature scaling and zero LM auto-correction:
 
 - Candidate digit, currency, or identifier lines trigger lazy two-perturbation consensus with normalized token boundary alignment.
-- `macrodoc-ml::grounded_validators` emits `VERIFIED` only when calibrated visual confidence passes **and** a deterministic witness confirms the value. Accepted witnesses include whole-batch arithmetic (`sum(lines) == total`, `base + VAT == total`, `total == payment`, `tendered - change == total`), check digits (`ISO 13616` IBAN, `Luhn`, `GS1`, `ICAO 9303`), strict dates, or `rxing` barcode consensus (`>= 3` agreeing scan lines on checksum-free 1D formats).
-- Unwitnessed keyword-anchored matches emit `CANDIDATE_PREFILL`; ambiguous or glare-occluded tokens emit `null` / `NEEDS_REVIEW`, always storing exact `[token_start, token_end]` OCR pointers.
+- `macrodoc-ml::grounded_validators` emits `VERIFIED` only when calibrated visual confidence passes **and** a deterministic witness confirms the value. A witness is whole-batch arithmetic, a check digit, a strict date, or barcode consensus.
+- Unwitnessed keyword-anchored matches emit `CANDIDATE_PREFILL`; ambiguous or glare-occluded tokens emit a value-free `NEEDS_REVIEW`, always storing exact `[token_start, token_end]` OCR pointers.
+
+[`AGENTS.md`](../../AGENTS.md) invariant 4 lists the accepted witnesses and their thresholds.

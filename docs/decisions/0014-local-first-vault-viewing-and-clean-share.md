@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-16
 - **Scope:** `crates/macrodoc-vault`, `crates/macrodoc-engine`, `crates/macrodoc-ffi`, `apps/ios`, `apps/android`
+- **Amends:** [ADR-0001](0001-native-shells-and-two-plane-rust-ffi.md)
 
 ## Context and Problem Statement
 

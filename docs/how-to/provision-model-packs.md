@@ -1,6 +1,6 @@
 # How to Provision Model Packs
 
-Zero `.onnx` or binary model weights live in Git. `Macrodoc` distributes optional and core CV weights as signed deterministic `.tar.zst` packs (`Ed25519` / `minisign` with `pack=<id>` trusted-comment binding) verified before decompression and re-hashed on disk.
+Zero `.onnx` or binary model weights live in Git ([`AGENTS.md`](../../AGENTS.md) invariant 5). `Macrodoc` distributes optional and core CV weights as signed deterministic `.tar.zst` packs (`Ed25519` / `minisign` with `pack=<id>` trusted-comment binding) verified before decompression and re-hashed on disk.
 
 ## 1. Hydrate Local Model Weights (`m-models`)
 
@@ -19,7 +19,7 @@ Build deterministic signed `.tar.zst` archives and `catalog.json` (preferring lo
 m-models pack
 ```
 
-Verify installed packs end-to-end against `live_models_e2e` (checking SHA-256 digests, `DocSegSession <= 8.0 ms`, `UvDocSession <= 25.0 ms`, and `PDF/A-2b` output):
+Verify installed packs end-to-end against `live_models_e2e` (checking SHA-256 digests, the latency budgets in [Clean-Room Provenance and Budgets](../reference/cleanroom-provenance-and-budgets.md), and `PDF/A-3u` output):
 
 ```bash
 m-models verify

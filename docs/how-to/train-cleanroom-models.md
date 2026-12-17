@@ -1,6 +1,6 @@
 # How to Train Clean-Room Models
 
-`Macrodoc` trains `MobileNetV4-DocSeg-320` and `UVDoc-Crease-65x45` from random initialization exclusively on clean-room `MacroDoc-Synth3D-CC0` scenes (`Typst` `Apache-2.0` documents + `SIL OFL-1.1` fonts + `CC0-1.0` `Poly Haven` `HDRIs`, PBR textures, and static hand meshes). The policy forbids external document datasets and pre-trained hub weights.
+`Macrodoc` trains `MobileNetV4-DocSeg-320` and `UVDoc-Crease-65x45` from random initialization exclusively on clean-room `MacroDoc-Synth3D-CC0` scenes (`Typst` `Apache-2.0` documents + `SIL OFL-1.1` fonts + `CC0-1.0` `Poly Haven` `HDRIs`, PBR textures, and static hand meshes). The policy forbids external document datasets and pre-trained hub weights ([`AGENTS.md`](../../AGENTS.md) invariant 5).
 
 ## 1. Set Up the Isolated Local ML Environment
 
@@ -27,8 +27,8 @@ m-train parity --count 32
 This parity gate verifies:
 
 - Compiled Rust 0-LSB `YCbCr + LocalHighPass` (`307,200 B` SHA-256) parity between `macrodoc-ml`, `macrodoc-ffi`, and Python.
-- `90°` CW landscape-to-portrait `UVDoc` rotation parity and Rust `macrodoc-validate-mesh` (`det J_G / det J_H >= 0.15`, simple boundary).
-- `CJK` ink coverage, `>= 38%` white-on-white hard negatives, disjoint `90/10` train/validation splits (`(((idx % 8) * 3 + (idx // 8)) % 10) == 9`), and `distill + QAT` static `QDQ INT8` + `FP16` export latency (`DocSeg <= 8.0 ms`, `UVDoc <= 25.0 ms`).
+- `90°` CW landscape-to-portrait `UVDoc` rotation parity and Rust `macrodoc-validate-mesh` (the univalence checks of [`AGENTS.md`](../../AGENTS.md) invariant 1).
+- `CJK` ink coverage, `>= 38%` white-on-white hard negatives, disjoint `90/10` train/validation splits (`(((idx % 8) * 3 + (idx // 8)) % 10) == 9`), and `distill + QAT` static `QDQ INT8` + `FP16` export latency (budgets in [Clean-Room Provenance and Budgets](../reference/cleanroom-provenance-and-budgets.md)).
 
 ## 3. Run Local Sub-Stages
 

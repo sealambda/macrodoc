@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-16
 - **Scope:** `crates/macrodoc-imaging`, `crates/macrodoc-ml`, `crates/macrodoc-engine`, `crates/macrodoc-vault`, `scripts/m-pdfa.sh`
+- **Amends:** [ADR-0004](0004-lossless-jbig2-seg39-and-pdfa2b-mrc.md), [ADR-0008](0008-split-key-vault-mdocstr2-and-hpke-ingress.md), [ADR-0009](0009-direct-band-streaming-and-os-pressure-governor.md)
 
 ## Context and Problem Statement
 

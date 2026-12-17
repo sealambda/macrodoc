@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-15
 - **Scope:** `crates/macrodoc-vault`, `crates/macrodoc-engine`, `apps/ios`, `apps/android`
+- **Amended by:** [ADR-0013](0013-pdfa3u-and-canonical-document-metadata.md)
 
 ## Context and Problem Statement
 
