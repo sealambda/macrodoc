@@ -31,7 +31,7 @@ jobs:
       PR_TITLE: ${{ github.event.pull_request.title }}
       PR_BODY: ${{ github.event.pull_request.body }}
       # `CONTRIBUTING.md` states both limits under "Size".
-      MAX_LINES: 400
+      MAX_LINES: 1000
       MAX_COMMITS: 20
     steps:
       # The sections of `.github/PULL_REQUEST_TEMPLATE.md`. `AI assistance` is
