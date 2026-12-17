@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.sealambda.macrodoc
 
+import com.sealambda.macrodoc.ui.ScannerUiState
 import com.sealambda.macrodoc.ui.SyncTargetDraft
 import java.io.File
 import java.nio.ByteBuffer
@@ -62,6 +63,16 @@ class VaultLocalFirstHelpersTest {
         assertEquals(false, mayCancelPlaceholderJobs(true, null), "unreadable config")
         assertEquals(true, mayCancelPlaceholderJobs(true, blank), "config without endpoint")
         assertEquals(true, mayCancelPlaceholderJobs(false, null), "no config")
+    }
+
+    @MacrodocTest
+    fun lateDecryptedResultIsDroppedAfterLock() {
+        val busy = ScannerUiState(vaultUnlocked = true, galleryBusy = true, detailBusy = true)
+        val load = { st: ScannerUiState -> st.copy(vaultTags = listOf("tax")) }
+        assertEquals(listOf("tax"), busy.withDecrypted(load).vaultTags, "unlocked")
+        val locked = busy.copy(vaultUnlocked = false).withDecrypted(load)
+        assertEquals(emptyList<String>(), locked.vaultTags, "locked")
+        assertEquals(false, locked.galleryBusy || locked.detailBusy, "busy flags")
     }
 
     @MacrodocTest

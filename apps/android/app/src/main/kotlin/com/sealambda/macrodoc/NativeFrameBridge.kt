@@ -125,11 +125,28 @@ object NativeFrameBridge {
 
     external fun notifySystemPressure(enginePtr: Long, osAvailBytes: Long, thermalTier: Int)
 
+    external fun openVaultPdfMemfd(vaultRoot: String, docId: String): Int
+
     external fun streamVaultPdfToFd(
         vaultRoot: String,
         docId: String,
         destFd: Int,
         scrubMode: Int,
+    ): Int
+
+    external fun readVaultPagePreviewWebp(
+        vaultRoot: String,
+        docId: String,
+        pageNum: Int,
+    ): ByteArray?
+
+    external fun storeVaultPagePreviewRgba8(
+        vaultRoot: String,
+        docId: String,
+        pageNum: Int,
+        rgbaBytes: ByteArray,
+        width: Int,
+        height: Int,
     ): Int
 }
 
@@ -155,6 +172,14 @@ fun NativeFrameBridge.copyCompareBitmap(
     val dims = IntArray(2)
     val rgba = copyPageCompareRgba8(enginePtr, pageHandle, showOriginal, dims)
     return rgba8BytesToBitmap(rgba, dims[0], dims[1])
+}
+
+fun NativeFrameBridge.openVaultPdfParcelFd(
+    vaultRoot: String,
+    docId: String,
+): ParcelFileDescriptor? {
+    val fd = openVaultPdfMemfd(vaultRoot, docId)
+    return if (fd >= 0) ParcelFileDescriptor.adoptFd(fd) else null
 }
 
 private fun rgba8BytesToBitmap(rgba: ByteArray?, width: Int, height: Int): Bitmap? {

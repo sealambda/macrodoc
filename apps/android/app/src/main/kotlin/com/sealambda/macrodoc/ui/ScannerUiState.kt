@@ -4,6 +4,8 @@ package com.sealambda.macrodoc.ui
 import com.sealambda.macrodoc.camera.PixelCameraController
 import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import uniffi.macrodoc_ffi.FfiCaptureProfile
+import uniffi.macrodoc_ffi.FfiDocumentDetail
+import uniffi.macrodoc_ffi.FfiDocumentListItem
 import uniffi.macrodoc_ffi.FfiDocumentOrigin
 import uniffi.macrodoc_ffi.FfiFlushSummary
 import uniffi.macrodoc_ffi.FfiLanPackCatalogEntry
@@ -39,6 +41,17 @@ data class BatchPageItem(
     val marginThumbWarning: Boolean = false,
 )
 
+data class GalleryFilterState(
+    val query: String = "",
+    val needsReviewOnly: Boolean = false,
+    val hasBarcodeOnly: Boolean = false,
+    val selectedOrigin: FfiDocumentOrigin? = null,
+    val selectedTag: String? = null,
+) {
+    val isAllSelected: Boolean
+        get() = !needsReviewOnly && !hasBarcodeOnly && selectedOrigin == null && selectedTag == null
+}
+
 data class ScannerUiState(
     val autoShutterEnabled: Boolean = true,
     val batchPageCount: Int = 0,
@@ -56,6 +69,17 @@ data class ScannerUiState(
     val hud: PixelCameraController.HudState = PixelCameraController.HudState(),
     val diagnostics: StrongBoxKeystoreBridge.UpdateSecurityDiagnostics? = null,
     val vaultStatus: FfiVaultStatus? = null,
+    val galleryFilter: GalleryFilterState = GalleryFilterState(),
+    val galleryItems: List<FfiDocumentListItem> = emptyList(),
+    val galleryHasMore: Boolean = false,
+    val galleryNextCursorDate: String? = null,
+    val galleryNextCursorRowid: Long? = null,
+    val galleryBusy: Boolean = false,
+    val vaultTags: List<String> = emptyList(),
+    val selectedDocId: String? = null,
+    val selectedDocumentDetail: FfiDocumentDetail? = null,
+    val detailBusy: Boolean = false,
+    val previewCacheEpoch: Int = 0,
     val searchQuery: String = "",
     val searchHits: List<FfiSearchHit> = emptyList(),
     val searchBusy: Boolean = false,
