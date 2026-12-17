@@ -1,14 +1,30 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.sealambda.macrodoc.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -16,8 +32,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.sealambda.macrodoc.resolveConfiguredSyncTarget
@@ -33,6 +61,10 @@ fun ReviewBatchPane(
     vaultActions: VaultSyncActions,
     onBack: () -> Unit,
 ) {
+    var selectedPageIndex by remember(uiState.activeBatchPages.size) { mutableIntStateOf(0) }
+    val safeIndex =
+        selectedPageIndex.coerceIn(0, (uiState.activeBatchPages.size - 1).coerceAtLeast(0))
+    val selectedPage = uiState.activeBatchPages.getOrNull(safeIndex)
     val configuredSync = resolveConfiguredSyncTarget(uiState.targetDraft)
 
     Column(
@@ -51,6 +83,29 @@ fun ReviewBatchPane(
                 selected = uiState.profile == FfiCaptureProfile.PROFILE_B_FORENSIC,
                 onClick = { captureActions.onToggleProfile(FfiCaptureProfile.PROFILE_B_FORENSIC) },
                 label = { Text("Profile B (Forensic)") },
+            )
+        }
+
+        if (selectedPage != null) {
+            HoldToCompareCard(
+                page = selectedPage,
+                pageIndex = safeIndex,
+                previewVersion = uiState.batchPreviewVersion,
+                onLoadPageCompare = captureActions.onLoadPageCompare,
+            )
+        }
+
+        if (uiState.activeBatchPages.isNotEmpty()) {
+            BatchThumbnailStrip(
+                pages = uiState.activeBatchPages,
+                selectedIndex = safeIndex,
+                previewVersion = uiState.batchPreviewVersion,
+                onSelectPage = { selectedPageIndex = it },
+                onMovePage = { from, to ->
+                    captureActions.onMoveBatchPage(from, to)
+                    selectedPageIndex = to
+                },
+                onLoadPageThumbnail = captureActions.onLoadPageThumbnail,
             )
         }
 
@@ -113,6 +168,215 @@ private fun BatchReviewHeader(
             )
         }
         OutlinedButton(onClick = onBack) { Text("Back") }
+    }
+}
+
+@Composable
+private fun HoldToCompareCard(
+    page: BatchPageItem,
+    pageIndex: Int,
+    previewVersion: Int,
+    onLoadPageCompare: suspend (pageHandle: Long, showOriginal: Boolean) -> Bitmap?,
+) {
+    var processedBitmap by
+        remember(page.pageHandle, previewVersion) { mutableStateOf<Bitmap?>(null) }
+    var originalBitmap by
+        remember(page.pageHandle, previewVersion) { mutableStateOf<Bitmap?>(null) }
+    var holdingOriginal by remember(page.pageHandle, previewVersion) { mutableStateOf(false) }
+
+    LaunchedEffect(page.pageHandle, previewVersion) {
+        processedBitmap = onLoadPageCompare(page.pageHandle, false)
+        originalBitmap = onLoadPageCompare(page.pageHandle, true)
+    }
+
+    val activeBitmap = if (holdingOriginal) originalBitmap ?: processedBitmap else processedBitmap
+    val modeLabel = if (holdingOriginal) "Original" else "Processed"
+    val badgeBg = if (holdingOriginal) Color(0xFFE65100) else MaterialTheme.colorScheme.primary
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(300.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF14181F))
+                        .pointerInput(page.pageHandle, previewVersion) {
+                            detectTapGestures(
+                                onPress = {
+                                    holdingOriginal = true
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        holdingOriginal = false
+                                    }
+                                }
+                            )
+                        },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (activeBitmap != null) {
+                    Image(
+                        bitmap = activeBitmap.asImageBitmap(),
+                        contentDescription = "Page ${pageIndex + 1} $modeLabel preview",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                } else {
+                    Text(
+                        text = "Rendering compare preview...",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+
+                Box(
+                    modifier =
+                        Modifier.align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(badgeBg)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = modeLabel,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
+            Text(
+                text =
+                    "Page ${pageIndex + 1} · Press and hold preview to toggle Original vs Processed.",
+                style = MaterialTheme.typography.labelMedium,
+            )
+            if (page.glareOccluded || page.marginThumbWarning) {
+                val flagsText =
+                    buildList {
+                            if (page.glareOccluded) add("Glare occluded (NEEDS_REVIEW)")
+                            if (page.marginThumbWarning) add("Margin thumb detected")
+                        }
+                        .joinToString(" · ")
+                Text(
+                    text = flagsText,
+                    color = Color(0xFFE65100),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchThumbnailStrip(
+    pages: List<BatchPageItem>,
+    selectedIndex: Int,
+    previewVersion: Int,
+    onSelectPage: (Int) -> Unit,
+    onMovePage: (fromIndex: Int, toIndex: Int) -> Unit,
+    onLoadPageThumbnail: suspend (pageHandle: Long) -> Bitmap?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Pages (Tap to Compare · Arrows to Reorder)",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(pages, key = { _, page -> page.pageHandle }) { index, page ->
+                BatchThumbnailCard(
+                    page = page,
+                    index = index,
+                    totalCount = pages.size,
+                    selected = index == selectedIndex,
+                    previewVersion = previewVersion,
+                    onSelect = { onSelectPage(index) },
+                    onMoveLeft = { onMovePage(index, index - 1) },
+                    onMoveRight = { onMovePage(index, index + 1) },
+                    onLoadPageThumbnail = onLoadPageThumbnail,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatchThumbnailCard(
+    page: BatchPageItem,
+    index: Int,
+    totalCount: Int,
+    selected: Boolean,
+    previewVersion: Int,
+    onSelect: () -> Unit,
+    onMoveLeft: () -> Unit,
+    onMoveRight: () -> Unit,
+    onLoadPageThumbnail: suspend (pageHandle: Long) -> Bitmap?,
+) {
+    var thumb by remember(page.pageHandle, previewVersion) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(page.pageHandle, previewVersion) { thumb = onLoadPageThumbnail(page.pageHandle) }
+
+    val borderColor =
+        if (selected) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outlineVariant
+
+    Card(
+        modifier =
+            Modifier.width(126.dp)
+                .border(2.dp, borderColor, RoundedCornerShape(12.dp))
+                .clickable(onClick = onSelect),
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier =
+                    Modifier.size(width = 112.dp, height = 132.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1A1E26)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = thumb
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Batch page ${index + 1} thumbnail",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Text(
+                        "Pg ${index + 1}",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            Text(
+                text = if (page.glareOccluded) "Pg ${index + 1} !" else "Page ${index + 1}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            )
+            if (totalCount > 1) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton(onClick = onMoveLeft, enabled = index > 0) { Text("<") }
+                    OutlinedButton(onClick = onMoveRight, enabled = index + 1 < totalCount) {
+                        Text(">")
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.sealambda.macrodoc.ui
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.view.Surface
 import uniffi.macrodoc_ffi.FfiCaptureProfile
@@ -12,6 +13,9 @@ data class ScannerCaptureActions(
     val onToggleAutoShutter: (Boolean) -> Unit,
     val onManualShutter: () -> Unit,
     val onToggleProfile: (FfiCaptureProfile) -> Unit,
+    val onMoveBatchPage: (fromIndex: Int, toIndex: Int) -> Unit,
+    val onLoadPageThumbnail: suspend (pageHandle: Long) -> Bitmap?,
+    val onLoadPageCompare: suspend (pageHandle: Long, showOriginal: Boolean) -> Bitmap?,
     val onSaveBatch: () -> Unit,
 )
 

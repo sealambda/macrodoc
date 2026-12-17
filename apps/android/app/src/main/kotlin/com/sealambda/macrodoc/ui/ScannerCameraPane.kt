@@ -296,7 +296,7 @@ private fun DualPaneDewarpedPreview(
                 }
             }
             OutlinedButton(onClick = onOpenReview, modifier = Modifier.fillMaxWidth()) {
-                Text("Inspect Batch, Target & Profile A/B")
+                Text("Inspect Batch, Compare & Profile A/B")
             }
         }
     }
