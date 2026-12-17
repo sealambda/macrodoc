@@ -80,6 +80,12 @@ final class AppCoordinator: ObservableObject {
     }
 
     func handleIncomingDocumentURL(_ url: URL) {
+        if isImageImportURL(url) {
+            if camera.ingestImportedImageURL(url), url.path.contains("/Documents/Inbox/") {
+                camera.inboxCopiesInBatch.append(url)
+            }
+            return
+        }
         // Seal immediately to HPKE ingress before any unlock prompt.
         guard sealSecurityScopedImport(url: url, roots: keystore.roots) != nil else {
             // Keep the OS copy: it is the only one left when sealing fails.

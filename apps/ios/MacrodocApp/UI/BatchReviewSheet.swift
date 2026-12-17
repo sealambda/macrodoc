@@ -2,7 +2,7 @@
 import SwiftUI
 
 /// Page reorder, non-destructive `Profile A <-> Profile B` toggle,
-/// `NEEDS_REVIEW` amber badge, and inert barcode confirmation.
+/// pixel-aligned Hold-to-Compare preview, `NEEDS_REVIEW` amber badge, and inert barcode confirmation.
 public struct BatchReviewSheet: View {
     @ObservedObject var camera: CameraSessionController
     @ObservedObject var keystore: IosKeystoreBridge
@@ -10,6 +10,7 @@ public struct BatchReviewSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var pendingHttpsURL: URL?
+    @State private var comparingPage: CapturedPageItem?
 
     public init(
         camera: CameraSessionController,
@@ -45,49 +46,7 @@ public struct BatchReviewSheet: View {
 
                 Section("Pages (\(camera.capturedPages.count))") {
                     ForEach(camera.capturedPages) { page in
-                        HStack(spacing: 12) {
-                            if let thumb = page.thumbnail {
-                                Image(uiImage: thumb)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 52, height: 68)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                            } else {
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(.secondary.opacity(0.2))
-                                    .frame(width: 52, height: 68)
-                            }
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text("Page \(page.pageIndex)")
-                                        .font(.headline)
-                                    if page.needsReview {
-                                        Text("NEEDS_REVIEW")
-                                            .font(.caption2.weight(.bold))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.orange.opacity(0.22), in: Capsule())
-                                            .foregroundStyle(.orange)
-                                    }
-                                }
-                                Text(page.profile.label)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-
-                                ForEach(page.detectedBarcodes) { barcode in
-                                    barcodeRow(barcode)
-                                }
-                            }
-
-                            Spacer()
-
-                            Button(page.profile == .profileAMrc ? "Switch B" : "Switch A") {
-                                camera.toggleProfileForPage(page.id)
-                            }
-                            .buttonStyle(.bordered)
-                            .font(.caption.weight(.semibold))
-                        }
+                        pageRow(page)
                     }
                     .onMove { src, dst in
                         camera.reorderPages(from: src, to: dst)
@@ -100,14 +59,13 @@ public struct BatchReviewSheet: View {
                     EditButton()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save PDF/A-3u") {
-                        let target = syncScheduler.preferredOutboxTarget()
+                    Button("Save") {
+                        let target = syncScheduler.configuredSyncTarget()
                         Task {
-                            if await camera.saveCurrentBatchAsPdfA(
+                            if let summary = await camera.saveCurrentBatchAsPdfA(
                                 keystore: keystore,
-                                targetId: target.targetId,
-                                targetKind: target.targetKind
-                            ) != nil {
+                                syncTarget: target
+                            ), summary.jobId != nil {
                                 syncScheduler.kickImmediateBackgroundFlush()
                             }
                         }
@@ -115,6 +73,9 @@ public struct BatchReviewSheet: View {
                     }
                     .disabled(camera.capturedPages.isEmpty)
                 }
+            }
+            .sheet(item: $comparingPage) { page in
+                PageCompareSheet(page: page, camera: camera)
             }
             .alert(
                 "Open External HTTPS Barcode?",
@@ -156,6 +117,166 @@ public struct BatchReviewSheet: View {
                 .font(.caption2.monospaced())
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
+        }
+    }
+
+    private func pageRow(_ page: CapturedPageItem) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                comparingPage = page
+            } label: {
+                ZStack(alignment: .bottomTrailing) {
+                    if let thumb = page.thumbnail {
+                        Image(uiImage: thumb)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 52, height: 68)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    } else {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(.secondary.opacity(0.2))
+                            .frame(width: 52, height: 68)
+                    }
+                    Image(systemName: "rectangle.on.rectangle")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(3)
+                        .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+                        .padding(3)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Compare Page \(page.pageIndex) Original vs Processed")
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text("Page \(page.pageIndex)")
+                        .font(.headline)
+                    if page.needsReview {
+                        Text("NEEDS_REVIEW")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.22), in: Capsule())
+                            .foregroundStyle(.orange)
+                    }
+                }
+                Text(page.profile.label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                ForEach(page.detectedBarcodes) { barcode in
+                    barcodeRow(barcode)
+                }
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 6) {
+                Button("Compare") {
+                    comparingPage = page
+                }
+                .buttonStyle(.bordered)
+                .font(.caption2.weight(.semibold))
+
+                Button(page.profile == .profileAMrc ? "Switch B" : "Switch A") {
+                    camera.toggleProfileForPage(page.id)
+                }
+                .buttonStyle(.bordered)
+                .font(.caption2.weight(.semibold))
+            }
+        }
+    }
+}
+
+/// Full-bleed pixel-aligned Hold-to-Compare preview (`Before` vs `After` sampled through the
+/// page's backward displacement grid) releasing pinned Rust buffers immediately on dismiss.
+private struct PageCompareSheet: View {
+    let page: CapturedPageItem
+    @ObservedObject var camera: CameraSessionController
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var originalImage: UIImage?
+    @State private var processedImage: UIImage?
+    @State private var isHoldingOriginal = false
+    @State private var isLoading = true
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+
+                if isLoading {
+                    ProgressView("Rendering aligned comparison...")
+                        .tint(.white)
+                        .foregroundStyle(.white)
+                } else if let active = (isHoldingOriginal ? originalImage : processedImage)
+                    ?? processedImage ?? originalImage
+                {
+                    Image(uiImage: active)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { _ in
+                                    if !isHoldingOriginal {
+                                        isHoldingOriginal = true
+                                    }
+                                }
+                                .onEnded { _ in
+                                    isHoldingOriginal = false
+                                }
+                        )
+                } else {
+                    Text("Comparison preview unavailable for this page.")
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack {
+                    Text(isHoldingOriginal ? "Original" : "Processed")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(
+                            (isHoldingOriginal ? Color.orange : Color.green).opacity(0.85),
+                            in: Capsule()
+                        )
+                        .padding(.top, 12)
+
+                    Spacer()
+
+                    Text("Press and hold anywhere on the page to view Original")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(.black.opacity(0.6), in: Capsule())
+                        .padding(.bottom, 20)
+                }
+                .allowsHitTesting(false)
+            }
+            .navigationTitle("Page \(page.pageIndex) Compare")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .task {
+                isLoading = true
+                let pair = await camera.loadComparePair(pageHandle: page.id)
+                originalImage = pair.before
+                processedImage = pair.after
+                isLoading = false
+            }
+            .onDisappear {
+                originalImage = nil
+                processedImage = nil
+                camera.releaseCompareCache(pageHandle: page.id)
+            }
         }
     }
 }

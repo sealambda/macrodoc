@@ -53,21 +53,14 @@ public final class CameraSessionController: NSObject, ObservableObject {
 
     var batchSessionId: UInt64 = 1
     private var currentBatchUuid: String?
+    /// `Documents/Inbox/` copies of images in the unsaved batch; deleted only after the batch commits.
+    var inboxCopiesInBatch: [URL] = []
     var dwellStartTime: ContinuousClock.Instant?
     private var isConfigured = false
     private var lastFrameSubmitUptime: TimeInterval = 0
     /// Capture ingests and batch saves queued or running on `pipelineQueue`; the shutter and Save
     /// wait for zero so a save never exports a batch that is still gaining pages.
     var pendingPipelineJobs = 0
-
-    private static let isoDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .iso8601)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(secondsFromGMT: 0)
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
 
     public init(spoolRootURL: URL) {
         self.engineBox = EngineHandleBox(spoolRoot: spoolRootURL.path)
@@ -390,15 +383,15 @@ public final class CameraSessionController: NSObject, ObservableObject {
         }
     }
 
-    /// One-tap `"Save"`, run on `pipelineQueue`:
-    /// Atomically exports and commits directly to `SQLCipher`/`CAS`/`outbox_spool` via `macrodocControlSaveBatch`
-    /// with `batch_uuid` idempotency and zero plaintext staging PDFs on flash.
+    /// One-tap local-first `"Save"`, run on `pipelineQueue`:
+    /// Atomically exports PDF/A-3u and commits directly to `SQLCipher`/`CAS` (plus `outbox_spool`
+    /// only when an explicit `syncTarget` is configured) via `macrodocControlSaveBatch`.
     @discardableResult
     public func saveCurrentBatchAsPdfA(
         keystore: IosKeystoreBridge,
         title: String? = nil,
-        targetId: String = "default-paperless",
-        targetKind: FfiSyncTargetKind = .paperlessNgx
+        docDateIso: String = "",
+        syncTarget: FfiSyncTargetRef? = nil
     ) async -> FfiCommitSummary? {
         guard !capturedPages.isEmpty, pendingPipelineJobs == 0 else { return nil }
         if !keystore.isUnlocked {
@@ -411,7 +404,9 @@ public final class CameraSessionController: NSObject, ObservableObject {
 
         let batchUuid: String
         do {
-            try keystore.ensureOutboxOpen()
+            if syncTarget != nil {
+                try keystore.ensureOutboxOpen()
+            }
             if let existingUuid = currentBatchUuid {
                 batchUuid = existingUuid
             } else {
@@ -427,13 +422,16 @@ public final class CameraSessionController: NSObject, ObservableObject {
             return nil
         }
 
-        let docDate = Self.isoDateFormatter.string(from: Date())
-        let batchTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveTitle = batchTitle.flatMap { $0.isEmpty ? nil : $0 } ?? "Scan \(docDate)"
+        let effectiveTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let batchOrigin: FfiDocumentOrigin =
+            capturedPages.allSatisfy(\.isImportedImage) ? .importImage : .scan
+        let localeCurrency = Locale.current.currency?.identifier
+        let localeHintDmy = Self.inferLocaleHintDmy()
         let engine = engineBox
         let engineHandle = UInt64(UInt(bitPattern: engine.ptr))
         let vaultRoot = keystore.roots.vaultRoot.path
-        let outboxRoot = keystore.roots.outboxRoot.path
+        let outboxRoot: String? = syncTarget != nil ? keystore.roots.outboxRoot.path : nil
+        let savedInboxCopies = inboxCopiesInBatch
 
         pendingPipelineJobs += 1
         let outcome: BatchSaveOutcome = await withCheckedContinuation { continuation in
@@ -446,9 +444,11 @@ public final class CameraSessionController: NSObject, ObservableObject {
                         spec: FfiSaveBatchSpec(
                             batchUuid: batchUuid,
                             title: effectiveTitle,
-                            docDateIso: docDate,
-                            targetId: targetId,
-                            targetKind: targetKind
+                            docDateIso: docDateIso,
+                            syncTarget: syncTarget,
+                            localeCurrency: localeCurrency,
+                            localeHintDmy: localeHintDmy,
+                            origin: batchOrigin
                         )
                     )
                     continuation.resume(returning: .committed(summary))
@@ -465,7 +465,15 @@ public final class CameraSessionController: NSObject, ObservableObject {
             lastSavedPdfURL = nil
             lastCommittedSummary = summary
             currentBatchUuid = nil
-            statusBanner = "Committed \(summary.deterministicFilename) to vault & outbox."
+            for url in savedInboxCopies {
+                try? FileManager.default.removeItem(at: url)
+            }
+            inboxCopiesInBatch.removeAll(where: savedInboxCopies.contains)
+            if let filename = summary.deterministicFilename, summary.jobId != nil {
+                statusBanner = "Saved \(filename) to vault & outbox."
+            } else {
+                statusBanner = "Saved to encrypted vault."
+            }
             clearBatch()
             return summary
         case .failed(let message):
