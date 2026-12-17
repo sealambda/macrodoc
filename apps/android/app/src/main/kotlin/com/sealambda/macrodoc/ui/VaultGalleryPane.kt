@@ -61,6 +61,16 @@ fun VaultGalleryPane(
     onOpenSecuritySettings: () -> Unit,
     onBack: () -> Unit,
 ) {
+    if (uiState.selectedDocId != null && uiState.vaultUnlocked) {
+        VaultDocumentDetailPane(
+            modifier = modifier,
+            uiState = uiState,
+            vaultActions = vaultActions,
+            curationActions = curationActions,
+        )
+        return
+    }
+
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
