@@ -23,15 +23,22 @@ val bundleCoreCvDir: String? =
         .environmentVariable("MACRODOC_BUNDLE_CORE_CV_DIR")
         .orElse(providers.gradleProperty("macrodocBundleCoreCvDir"))
         .orNull
+val releaseKeystorePath: String? =
+    providers.environmentVariable("MACRODOC_ANDROID_KEYSTORE").orNull?.takeIf { it.isNotBlank() }
+val releaseKeystorePassword: String? =
+    providers.environmentVariable("MACRODOC_ANDROID_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias: String? = providers.environmentVariable("MACRODOC_ANDROID_KEY_ALIAS").orNull
+val releaseKeyPassword: String? =
+    providers.environmentVariable("MACRODOC_ANDROID_KEY_PASSWORD").orNull
 
 android {
-    namespace = "org.macrodoc.app"
+    namespace = "com.sealambda.macrodoc"
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "org.macrodoc.app"
+        applicationId = "com.sealambda.macrodoc"
         minSdk = 37
         targetSdk = 37
         versionCode = 10000
@@ -39,6 +46,35 @@ android {
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    if (releaseKeystorePath != null) {
+        val ksFile = file(releaseKeystorePath)
+        require(ksFile.isFile) { "MACRODOC_ANDROID_KEYSTORE does not exist: $releaseKeystorePath" }
+        require(!releaseKeystorePassword.isNullOrEmpty()) {
+            "MACRODOC_ANDROID_KEYSTORE_PASSWORD must be set when MACRODOC_ANDROID_KEYSTORE is set"
+        }
+        require(!releaseKeyAlias.isNullOrBlank()) {
+            "MACRODOC_ANDROID_KEY_ALIAS must be set when MACRODOC_ANDROID_KEYSTORE is set"
+        }
+        signingConfigs {
+            create("release") {
+                storeFile = ksFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword =
+                    releaseKeyPassword?.takeIf { it.isNotEmpty() } ?: releaseKeystorePassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = false
+            }
+        }
+        buildTypes {
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

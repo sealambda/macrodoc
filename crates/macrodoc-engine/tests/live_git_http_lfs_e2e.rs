@@ -478,7 +478,7 @@ async fn commit_cas_and_preseal_outbox(
     let mut mgr = OutboxManager::open(
         &outbox_root,
         &staged_ingress,
-        "org.macrodoc.outbox.kek.v1",
+        "com.sealambda.macrodoc.outbox.kek.v1",
         &kek_outbox,
     )
     .expect("OutboxManager::open");

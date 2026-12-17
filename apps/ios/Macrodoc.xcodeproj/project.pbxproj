@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0151D2E45F14C9C5A34E83D1 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5AACE4193D83B9B7E64D1947 /* PrivacyInfo.xcprivacy */; };
 		095CFD1D4A0EF9724A22FBE6 /* CaptureModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D8CD3581A47E7146B31FAF /* CaptureModels.swift */; };
 		1A3850360B12BF6B4CDAA7DD /* HpkeIngressSealer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */; };
 		27B3FD320B86E9973785B24D /* ModelPacksSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */; };
@@ -16,6 +17,7 @@
 		36A684EDF8BCCC0A97B1E131 /* ScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FCF44ABD264A56F52F06BCC /* ScannerView.swift */; };
 		39BCB5C937814179E6CDC22B /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1EF8B05094E1AA74353C2DC /* ShareViewController.swift */; };
 		3AA554A25A44BD397DB45670 /* CameraSessionController+Capture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30AC6A6EC00AD79EF850D3F9 /* CameraSessionController+Capture.swift */; };
+		3E301F1950B4F5E6BD1FF2CF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = EBEC111FB381F226A58DF33B /* PrivacyInfo.xcprivacy */; };
 		4241BCF2DF7F45B29858627F /* IosKeystoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0815A75CCA4B32BCDD67A0DB /* IosKeystoreBridge.swift */; };
 		498E36A668A3B6B70A86D36F /* CameraSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E12EA403D4A7D68F8CF0EEB /* CameraSessionController.swift */; };
 		4E97DE4F06497C130C661574 /* IosKeystoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0815A75CCA4B32BCDD67A0DB /* IosKeystoreBridge.swift */; };
@@ -32,6 +34,7 @@
 		9A14308166F644486B7CBD20 /* ModelPacksSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */; };
 		9E17EB7876780D161AD42079 /* MemoryMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E863A350D43E0A87F807B2F0 /* MemoryMetricsTests.swift */; };
 		AB185C03AD0C6330A20B90BC /* MacrodocShareExt.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A63C393A030CB73900E2BB06 /* MacrodocShareExt.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		ABC056FCB80A2DD9B99AD042 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5AACE4193D83B9B7E64D1947 /* PrivacyInfo.xcprivacy */; };
 		AC31B7404803804886158527 /* macrodoc_ffi.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46B39745FC15FA6CBE6797F /* macrodoc_ffi.swift */; };
 		BA3A89BFB1296C5B2B22ED6A /* MemoryMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E863A350D43E0A87F807B2F0 /* MemoryMetricsTests.swift */; };
 		BF8D7AEC5A13613272796F7F /* HpkeIngressSealer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */; };
@@ -90,12 +93,14 @@
 		41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSearchView.swift; sourceTree = "<group>"; };
 		51112700D23530C9E371AF30 /* MacrodocSideloadTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MacrodocSideloadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		51D8CD3581A47E7146B31FAF /* CaptureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModels.swift; sourceTree = "<group>"; };
+		5AACE4193D83B9B7E64D1947 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		62C2D61040A22A76F8FD3847 /* ModelPacksSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPacksSection.swift; sourceTree = "<group>"; };
 		652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacrodocApp.swift; sourceTree = "<group>"; };
 		7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HpkeIngressSealer.swift; sourceTree = "<group>"; };
 		7872D55631CC34E5FD5EBE81 /* SyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncSettingsView.swift; sourceTree = "<group>"; };
 		7B807998EDC11F0B96CFAC94 /* Macrodoc-Sideload.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "Macrodoc-Sideload.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E12EA403D4A7D68F8CF0EEB /* CameraSessionController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSessionController.swift; sourceTree = "<group>"; };
+		80015E5B088CF4DE1DEEC3AF /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		919F74806E6A60FA53D9A7AA /* Macrodoc-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Macrodoc-Bridging-Header.h"; sourceTree = "<group>"; };
 		9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SqlcipherLinkageTests.swift; sourceTree = "<group>"; };
@@ -105,6 +110,7 @@
 		E46B39745FC15FA6CBE6797F /* macrodoc_ffi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = macrodoc_ffi.swift; sourceTree = "<group>"; };
 		E7CE437AD71AA97A1CD6710C /* BatchReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatchReviewSheet.swift; sourceTree = "<group>"; };
 		E863A350D43E0A87F807B2F0 /* MemoryMetricsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryMetricsTests.swift; sourceTree = "<group>"; };
+		EBEC111FB381F226A58DF33B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F1EF8B05094E1AA74353C2DC /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -170,9 +176,19 @@
 			path = MacrodocTests;
 			sourceTree = "<group>";
 		};
+		E0A619C81C72F1C67E8A3EF8 /* ios */ = {
+			isa = PBXGroup;
+			children = (
+				80015E5B088CF4DE1DEEC3AF /* Signing.xcconfig */,
+			);
+			name = ios;
+			path = .;
+			sourceTree = "<group>";
+		};
 		E8731E23638B61720162A34C = {
 			isa = PBXGroup;
 			children = (
+				E0A619C81C72F1C67E8A3EF8 /* ios */,
 				FC3067FD00DF1396A71D9166 /* MacrodocApp */,
 				F1D8C88D03A75890BDA19236 /* MacrodocShareExt */,
 				CAB97DBB81A24F5F67557F54 /* MacrodocTests */,
@@ -185,6 +201,7 @@
 			isa = PBXGroup;
 			children = (
 				7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */,
+				EBEC111FB381F226A58DF33B /* PrivacyInfo.xcprivacy */,
 				F1EF8B05094E1AA74353C2DC /* ShareViewController.swift */,
 			);
 			path = MacrodocShareExt;
@@ -196,6 +213,7 @@
 				8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */,
 				919F74806E6A60FA53D9A7AA /* Macrodoc-Bridging-Header.h */,
 				652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */,
+				5AACE4193D83B9B7E64D1947 /* PrivacyInfo.xcprivacy */,
 				7E71EC73C7FF5B7D094ED9E7 /* Camera */,
 				8AFEC592983745617067636E /* Security */,
 				24FE2DFDB131B14D6AB865B4 /* UI */,
@@ -247,6 +265,7 @@
 			buildConfigurationList = 4840C71AA171A74CC8422867 /* Build configuration list for PBXNativeTarget "MacrodocShareExt" */;
 			buildPhases = (
 				44709D74B8D47E892A1A39F9 /* Sources */,
+				50A147B5CD7B2D13A7DB9923 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -305,6 +324,23 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					0B72F72E6BEEDDB95070B3C2 = {
+						ProvisioningStyle = Automatic;
+					};
+					4EF3DEB16AEDB01D73032B06 = {
+						ProvisioningStyle = Automatic;
+					};
+					9A673461FE6E8F0D867D159A = {
+						ProvisioningStyle = Automatic;
+					};
+					9E9D20AE750C023C53A0DAE2 = {
+						ProvisioningStyle = Automatic;
+					};
+					CCCDE2E2E5358DA24CA547EB = {
+						ProvisioningStyle = Automatic;
+					};
+				};
 			};
 			buildConfigurationList = B9C7D768CE5D79624D0DC06E /* Build configuration list for PBXProject "Macrodoc" */;
 			compatibilityVersion = "Xcode 14.0";
@@ -335,6 +371,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				E1D2FC1753E7E09C5AFE9126 /* Assets.xcassets in Resources */,
+				ABC056FCB80A2DD9B99AD042 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50A147B5CD7B2D13A7DB9923 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3E301F1950B4F5E6BD1FF2CF /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -343,6 +388,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				889D4967738D7302F66A0F3A /* Assets.xcassets in Resources */,
+				0151D2E45F14C9C5A34E83D1 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -439,6 +485,7 @@
 /* Begin XCBuildConfiguration section */
 		0D186DCE6304E6B72BA74A03 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 80015E5B088CF4DE1DEEC3AF /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ARCHS = arm64;
@@ -496,6 +543,8 @@
 					"$(inherited)",
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release",
 				);
+				MACRODOC_APP_GROUP = group.com.sealambda.macrodoc;
+				MACRODOC_KEYCHAIN_GROUP = "$(AppIdentifierPrefix)com.sealambda.macrodoc";
 				MARKETING_VERSION = 1.0.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
@@ -537,7 +586,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc;
 				PRODUCT_NAME = Macrodoc;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
@@ -562,7 +611,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.sideload;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload;
 				PRODUCT_MODULE_NAME = Macrodoc;
 				PRODUCT_NAME = "Macrodoc-Sideload";
 				SDKROOT = iphoneos;
@@ -588,7 +637,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc;
 				PRODUCT_NAME = Macrodoc;
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = "MacrodocApp/Macrodoc-Bridging-Header.h";
@@ -606,7 +655,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.sideload.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload";
@@ -624,7 +673,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.share;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.share;
 				PRODUCT_NAME = MacrodocShareExt;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -641,7 +690,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.sideload.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload";
@@ -659,7 +708,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.share;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.share;
 				PRODUCT_NAME = MacrodocShareExt;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -668,6 +717,7 @@
 		};
 		7DAD934B5F18F4E5D4551688 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 80015E5B088CF4DE1DEEC3AF /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ARCHS = arm64;
@@ -731,6 +781,8 @@
 					"$(inherited)",
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release",
 				);
+				MACRODOC_APP_GROUP = group.com.sealambda.macrodoc;
+				MACRODOC_KEYCHAIN_GROUP = "$(AppIdentifierPrefix)com.sealambda.macrodoc";
 				MARKETING_VERSION = 1.0.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
@@ -773,7 +825,7 @@
 					"$(SRCROOT)/../../target/aarch64-apple-ios/release/libmacrodoc_ffi.a",
 					"-lc++",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.app.sideload;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.sideload;
 				PRODUCT_MODULE_NAME = Macrodoc;
 				PRODUCT_NAME = "Macrodoc-Sideload";
 				SDKROOT = iphoneos;
@@ -792,7 +844,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc";
@@ -809,7 +861,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = org.macrodoc.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.sealambda.macrodoc.tests;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc";

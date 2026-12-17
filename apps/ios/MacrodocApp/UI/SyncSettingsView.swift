@@ -67,7 +67,7 @@ public final class SyncScheduler: ObservableObject {
     @Published public private(set) var lastSyncNote: String = "Idle"
 
     private let pathMonitor = NWPathMonitor()
-    private let monitorQueue = DispatchQueue(label: "org.macrodoc.network.monitor")
+    private let monitorQueue = DispatchQueue(label: "com.sealambda.macrodoc.network.monitor")
     private var registeredIdentifiers: Set<String> = []
 
     public var pendingOutboxCount: Int {
@@ -156,7 +156,7 @@ public final class SyncScheduler: ObservableObject {
         refreshLists()
 
         var bgTaskId: UIBackgroundTaskIdentifier = .invalid
-        bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "org.macrodoc.outbox.flush") {
+        bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "com.sealambda.macrodoc.outbox.flush") {
             if bgTaskId != .invalid {
                 UIApplication.shared.endBackgroundTask(bgTaskId)
                 bgTaskId = .invalid

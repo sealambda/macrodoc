@@ -1,0 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
+// Local DEVELOPMENT_TEAM for Xcode GUI builds; see docs/how-to/release-signing.md.
+CODE_SIGN_STYLE = Automatic
+#include? "../../.direnv/secrets/signing.xcconfig"

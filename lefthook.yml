@@ -9,9 +9,9 @@ pre-commit:
       run: gitleaks git --staged --no-banner --redact
     banned-blobs:
       run: |
-        bad="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM | grep -Ei '\.(onnx|gguf|spv|wasm|tflite|metallib|apk|ipa|jks|keystore|p12|mobileprovision)$' || true)"
+        bad="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM | grep -Ei '(\.(onnx|gguf|spv|wasm|tflite|metallib|apk|aab|ipa|jks|keystore|p8|p12|pfx|pkcs12|cer|pem|key|der|mobileprovision)$|(^|/)(google-services\.json|signing\.env|ExportOptions\.plist|.*play-service-account.*\.json)$)' || true)"
         if [ -n "$bad" ]; then
-          echo "FAIL: banned binary artifact staged: $bad" >&2
+          echo "FAIL: banned binary or signing credential artifact staged: $bad" >&2
           exit 1
         fi
     anti-suppression:

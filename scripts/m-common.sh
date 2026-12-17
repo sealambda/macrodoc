@@ -57,6 +57,63 @@ macrodoc_init_env() {
   fi
 }
 
+macrodoc_file_mode() {
+  local target="$1"
+  if stat -c '%a' "$target" 2> /dev/null; then
+    return 0
+  fi
+  /usr/bin/stat -f '%Lp' "$target"
+}
+
+# Loads local signing settings from gitignored `.direnv/secrets/signing.env` without `eval`/`source`.
+# Enforces 0600/0400 permissions, rejects symlinks, allows only signing keys, and preserves caller env.
+macrodoc_load_signing_env() {
+  local signing_env="${MACRODOC_SIGNING_ENV:-$REPO_ROOT/.direnv/secrets/signing.env}"
+  if [ ! -e "$signing_env" ]; then
+    return 0
+  fi
+  if [ -L "$signing_env" ] || [ ! -f "$signing_env" ]; then
+    echo "FAIL: signing env must be a regular non-symlink file: $signing_env" >&2
+    exit 1
+  fi
+  local mode
+  mode="$(macrodoc_file_mode "$signing_env")"
+  case "$mode" in
+    600 | 400) ;;
+    *)
+      echo "FAIL: $signing_env has unsafe permissions ($mode); run: chmod 600 \"$signing_env\"" >&2
+      exit 1
+      ;;
+  esac
+  local line key val sq="'\\''"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      "" | \#*) continue ;;
+    esac
+    key="${line%%=*}"
+    val="${line#*=}"
+    case "$key" in
+      DEVELOPMENT_TEAM | IOS_DEVELOPMENT_TEAM | IOS_BUNDLE_ID | IOS_BUNDLE_PREFIX | \
+        IOS_DEVICE | ASC_API_KEY_PATH | ASC_API_KEY_ID | ASC_API_ISSUER_ID | \
+        ANDROID_APPLICATION_ID | MACRODOC_ANDROID_KEYSTORE | \
+        MACRODOC_ANDROID_KEYSTORE_PASSWORD | MACRODOC_ANDROID_KEY_ALIAS | \
+        MACRODOC_ANDROID_KEY_PASSWORD) ;;
+      *) continue ;;
+    esac
+    if [ -n "${!key:-}" ]; then
+      continue
+    fi
+    if [[ "$val" == \'*\' ]]; then
+      val="${val:1:${#val}-2}"
+      val="${val//"$sq"/\'}"
+    elif [[ "$val" == \"*\" ]]; then
+      val="${val:1:${#val}-2}"
+    fi
+    printf -v "$key" '%s' "$val"
+    export "${key?}"
+  done < "$signing_env"
+}
+
 macrodoc_python_src() {
   if [ -d "${REPO_ROOT:-}/python/src/macrodoc_dev" ]; then
     printf '%s\n' "$REPO_ROOT/python/src"
@@ -83,6 +140,7 @@ macrodoc_py() {
   PYTHONPATH="$src${PYTHONPATH:+:$PYTHONPATH}" "$py" -B -m macrodoc_dev "$@"
 }
 
+# Without NIX_* flags the Nix `cc` wrapper cannot find libiconv, so cargo build scripts must link with Xcode clang.
 macrodoc_run_apple() {
   env \
     -u CC -u CXX -u LD -u AR -u NM -u RANLIB -u STRIP -u SDKROOT -u DEVELOPER_DIR \
@@ -94,6 +152,7 @@ macrodoc_run_apple() {
     -u NIX_BINTOOLS_WRAPPER_TARGET_HOST_arm64_apple_darwin \
     -u NIX_BINTOOLS_WRAPPER_TARGET_BUILD_arm64_apple_darwin \
     -u DYLD_LIBRARY_PATH -u DYLD_FALLBACK_LIBRARY_PATH \
+    CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER=/usr/bin/clang \
     "$@"
 }
 
@@ -186,15 +245,15 @@ assert_android_ffi_jni_exports() {
   local dyn_syms jni_sym
   dyn_syms="$("$readelf_bin" --dyn-syms "$so")"
   for jni_sym in \
-    Java_org_macrodoc_app_NativeFrameBridge_createEngine \
-    Java_org_macrodoc_app_NativeFrameBridge_pushImuSample \
-    Java_org_macrodoc_app_NativeFrameBridge_analyzeViewfinderHardwareBuffer \
-    Java_org_macrodoc_app_NativeFrameBridge_submitStillHardwareBuffer \
-    Java_org_macrodoc_app_NativeFrameBridge_clearBatch \
-    Java_org_macrodoc_app_NativeFrameBridge_redewarpPage \
-    Java_org_macrodoc_app_NativeFrameBridge_streamDecryptedPdfToFd \
-    Java_org_macrodoc_app_NativeFrameBridge_sealImportFdHpke \
-    Java_org_macrodoc_app_NativeFrameBridge_notifySystemPressure; do
+    Java_com_sealambda_macrodoc_NativeFrameBridge_createEngine \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_pushImuSample \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_analyzeViewfinderHardwareBuffer \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_submitStillHardwareBuffer \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_clearBatch \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_redewarpPage \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_streamDecryptedPdfToFd \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_sealImportFdHpke \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_notifySystemPressure; do
     if ! printf '%s\n' "$dyn_syms" | grep -q " $jni_sym$"; then
       echo "FAIL: $so missing JNI export $jni_sym" >&2
       exit 1

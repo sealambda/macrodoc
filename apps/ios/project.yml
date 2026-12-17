@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: MPL-2.0
 name: Macrodoc
 options:
-  bundleIdPrefix: org.macrodoc
+  bundleIdPrefix: com.sealambda.macrodoc
   deploymentTarget:
     iOS: "27.0"
   xcodeVersion: "27.0"
+
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
 
 settings:
   base:
@@ -18,6 +22,8 @@ settings:
     GCC_TREAT_WARNINGS_AS_ERRORS: YES
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "10000"
+    MACRODOC_APP_GROUP: group.com.sealambda.macrodoc
+    MACRODOC_KEYCHAIN_GROUP: "$(AppIdentifierPrefix)com.sealambda.macrodoc"
     ZERO_AR_DATE: "1"
     DEAD_CODE_STRIPPING: YES
     HEADER_SEARCH_PATHS:
@@ -49,11 +55,11 @@ targets:
       - path: ../../target/bindings/swift/macrodoc_ffi.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.sealambda.macrodoc
         PRODUCT_NAME: Macrodoc
         INFOPLIST_FILE: MacrodocApp/Info.plist
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Macrodoc fetches signed AI model packs directly from your local workstation over LAN."
-        # CFBundleURLTypes (CFBundleURLName: org.macrodoc.packs, CFBundleURLSchemes: [macrodoc-packs]) declared in Info.plist
+        # CFBundleURLTypes (CFBundleURLName: com.sealambda.macrodoc.packs, CFBundleURLSchemes: [macrodoc-packs]) declared in Info.plist
         CODE_SIGN_ENTITLEMENTS: MacrodocApp/Macrodoc.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: MacrodocApp/Macrodoc-Bridging-Header.h
         OTHER_LDFLAGS:
@@ -77,12 +83,12 @@ targets:
       - path: ../../target/bindings/swift/macrodoc_ffi.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.app.sideload
+        PRODUCT_BUNDLE_IDENTIFIER: com.sealambda.macrodoc.sideload
         PRODUCT_NAME: Macrodoc-Sideload
         PRODUCT_MODULE_NAME: Macrodoc
         INFOPLIST_FILE: MacrodocApp/Info-Sideload.plist
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Macrodoc fetches signed AI model packs directly from your local workstation over LAN."
-        # CFBundleURLTypes (CFBundleURLName: org.macrodoc.packs, CFBundleURLSchemes: [macrodoc-packs]) declared in Info-Sideload.plist
+        # CFBundleURLTypes (CFBundleURLName: com.sealambda.macrodoc.packs, CFBundleURLSchemes: [macrodoc-packs]) declared in Info-Sideload.plist
         CODE_SIGN_ENTITLEMENTS: MacrodocApp/Macrodoc-Sideload.entitlements
         SWIFT_OBJC_BRIDGING_HEADER: MacrodocApp/Macrodoc-Bridging-Header.h
         OTHER_LDFLAGS:
@@ -100,7 +106,7 @@ targets:
           - MacrodocShareExt.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.app.share
+        PRODUCT_BUNDLE_IDENTIFIER: com.sealambda.macrodoc.share
         PRODUCT_NAME: MacrodocShareExt
         INFOPLIST_FILE: MacrodocShareExt/Info.plist
         CODE_SIGN_ENTITLEMENTS: MacrodocShareExt/MacrodocShareExt.entitlements
@@ -117,7 +123,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.sealambda.macrodoc.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Macrodoc.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
@@ -132,7 +138,7 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-        PRODUCT_BUNDLE_IDENTIFIER: org.macrodoc.sideload.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.sealambda.macrodoc.sideload.tests
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Macrodoc-Sideload.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Macrodoc-Sideload"
         BUNDLE_LOADER: "$(TEST_HOST)"
 

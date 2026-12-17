@@ -1,7 +1,7 @@
 {
   "apps": [
     {
-      "id": "org.macrodoc.app",
+      "id": "com.sealambda.macrodoc",
       "url": "https://github.com/sealambda/macrodoc",
       "author": "sealambda",
       "name": "Macrodoc",

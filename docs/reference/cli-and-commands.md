@@ -10,11 +10,11 @@
 | `m-check [--static-only]` | macOS, Linux | Runs the 12-stage formatting, SAST, lint, typing, licensing, DAG, and `nextest` suite |
 | `m-pdfa` | macOS, Linux | Runs `macrodoc-pipeline-bench`, strict `verapdf --flavour 2b`, and `pdftoppm` checks |
 | `m-ios [--bundle-core-cv]` | macOS | Cross-compiles iOS FFI, generates Xcode project, builds `Full`/`Sideload`, audits symbols/plists |
-| `m-ios-deploy <build\|install\|stage-packs>` | macOS | Signs and installs `.app` bundles (`--variant full\|sideload\|both`) or stages packs over USB-C through `devicectl` |
+| `m-ios-deploy <build\|install\|stage-packs\|archive>` | macOS | Builds/installs signed apps, stages packs over USB-C, or archives for App Store Connect |
 | `m-icon <fetch\|render\|audit\|install>` | macOS | Fetches 5 `CC0-1.0` assets, renders K1 key cap in Blender Cycles Metal, audits WCAG/APCA, installs `AppIcon.png` |
 | `m-hw-ios [--dry-run]` | macOS | Runs `xcodebuild test` (`MemoryMetricsTests` `XCTMemoryMetric` + `SqlcipherLinkageTests`) on an attached iPhone |
-| `m-android [--online] [--skip-diffoscope] [--bundle-core-cv]` | macOS, Linux | Builds static `SQLCipher` + Rust JNI `libmacrodoc_ffi.so`, verifies `0x4000` ELF, runs Gradle tests/lint/APK, checks `diffoscope` |
-| `m-hw-android [--dry-run]` | macOS, Linux | Runs `adb` `dumpsys meminfo`, `foregroundServiceType=dataSync` checks, and optional `org.macrodoc.benchmark` instrumentation |
+| `m-android [--online] [--skip-diffoscope] [--bundle-core-cv] [--sign] [--aab]` | macOS, Linux | Builds static `SQLCipher` + Rust JNI `libmacrodoc_ffi.so`, checks `0x4000` ELF, runs Gradle tests/lint/APK/AAB, verifies `diffoscope` |
+| `m-hw-android [--dry-run]` | macOS, Linux | Runs `adb` `dumpsys meminfo`, `foregroundServiceType=dataSync` checks, and optional `com.sealambda.macrodoc.benchmark` instrumentation |
 | `m-services <up\|down\|status\|logs\|reset\|e2e\|packs-up\|packs-down\|packs-status>` | macOS, Linux | Manages isolated `Paperless-ngx`, `Redis`, `Git Smart HTTP/LFS`, and read-only LAN pack mirror |
 | `m-models <hydrate\|pack\|verify\|clean>` | macOS, Linux | Hydrates `Apache-2.0` weights, signs deterministic `.tar.zst` packs, runs `live_models_e2e`, or clears local models |
 | `m-train <setup\|assets\|corpus\|parity\|render\|docseg\|uvdoc\|eval-holdout\|verify\|cloud-auth\|cloud\|clean>` | macOS, Linux | Drives local `Blender`/`PyTorch` clean-room ML workflows and isolated Colab GPU runs |

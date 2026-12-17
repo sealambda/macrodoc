@@ -76,7 +76,7 @@ pub(crate) fn open_outbox(
     let _ = OutboxManager::open(
         &root,
         &staged_ingress,
-        "org.macrodoc.outbox.kek.v1",
+        "com.sealambda.macrodoc.outbox.kek.v1",
         mlocked.as_bytes(),
     )
     .map_err(|e| FfiControlError::Unavailable(format!("failed to open outbox: {e}")))?;
@@ -107,7 +107,7 @@ pub(crate) fn list_outbox_jobs(
     let mgr_res = OutboxManager::open_readonly(
         &root,
         &staged_ingress,
-        "org.macrodoc.outbox.kek.v1",
+        "com.sealambda.macrodoc.outbox.kek.v1",
         &key_copy,
     );
     if let Err(e) = mgr_res {

@@ -62,7 +62,7 @@ final class MemoryMetricsTests: XCTestCase {
         let opts = XCTMeasureOptions()
         opts.iterationCount = 3
         let metrics: [XCTMetric] = [XCTMemoryMetric()]
-        let pipelineQueue = DispatchQueue(label: "org.macrodoc.test.memgate", qos: .userInitiated)
+        let pipelineQueue = DispatchQueue(label: "com.sealambda.macrodoc.test.memgate", qos: .userInitiated)
         measure(metrics: metrics, options: opts) {
             let exp = expectation(description: "mem-gate-pass")
             pipelineQueue.async {
@@ -125,7 +125,7 @@ final class MemoryMetricsTests: XCTestCase {
         }
         let box = PixelBufferBox(buffer: pb, timestampNs: 2_000_000)
 
-        let pipelineQueue = DispatchQueue(label: "org.macrodoc.test.bench", qos: .userInitiated)
+        let pipelineQueue = DispatchQueue(label: "com.sealambda.macrodoc.test.bench", qos: .userInitiated)
         func runOnce(tag: String) throws -> (ms: Double, pdfBytes: Int) {
             let exp = expectation(description: "bench-\(tag)")
             let resultLock = OSAllocatedUnfairLock<Result<(ms: Double, pdfBytes: Int), Error>>(

@@ -13,15 +13,15 @@ cd "$REPO_ROOT"
 DRY_RUN=0
 SERIAL="${ANDROID_SERIAL:-}"
 OUT_DIR=""
-PKG_NAME="org.macrodoc.app"
-BENCHMARK_PKG="org.macrodoc.benchmark"
+PKG_NAME="com.sealambda.macrodoc"
+BENCHMARK_PKG="com.sealambda.macrodoc.benchmark"
 
 usage() {
   cat << 'EOF'
 Usage: m-hw-android [--dry-run] [--serial <adb-serial>] [--out-dir <dir>]
 
 Runs `adb` `dumpsys meminfo`, `foregroundServiceType=dataSync` verification, and optional
-`org.macrodoc.benchmark` instrumentation on an attached Pixel Android 17+ device, or validates
+`com.sealambda.macrodoc.benchmark` instrumentation on an attached Pixel Android 17+ device, or validates
 host Android pressure wiring under --dry-run.
 EOF
 }
@@ -61,8 +61,8 @@ if [ -z "$OUT_DIR" ]; then
 fi
 mkdir -p "$OUT_DIR"
 
-MAIN_ACTIVITY="$REPO_ROOT/apps/android/app/src/main/kotlin/org/macrodoc/app/MainActivity.kt"
-PIXEL_CAM="$REPO_ROOT/apps/android/app/src/main/kotlin/org/macrodoc/app/camera/PixelCameraController.kt"
+MAIN_ACTIVITY="$REPO_ROOT/apps/android/app/src/main/kotlin/com/sealambda/macrodoc/MainActivity.kt"
+PIXEL_CAM="$REPO_ROOT/apps/android/app/src/main/kotlin/com/sealambda/macrodoc/camera/PixelCameraController.kt"
 REPORT_JSON="$OUT_DIR/android_gate_report.json"
 
 for req in "$MAIN_ACTIVITY" "$PIXEL_CAM"; do

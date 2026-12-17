@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MPL-2.0
+package com.sealambda.macrodoc.ui
+
+import android.net.Uri
+import android.view.Surface
+import uniffi.macrodoc_ffi.FfiCaptureProfile
+import uniffi.macrodoc_ffi.FfiSearchHit
+
+data class ScannerCaptureActions(
+    val onSurfaceReady: (Surface) -> Unit,
+    val onSurfaceDestroyed: () -> Unit,
+    val onToggleAutoShutter: (Boolean) -> Unit,
+    val onManualShutter: () -> Unit,
+    val onToggleProfile: (FfiCaptureProfile) -> Unit,
+    val onSaveBatch: () -> Unit,
+)
+
+data class VaultSyncActions(
+    val onToggleStrictScreenShield: (Boolean) -> Unit,
+    val onUnlockVault: () -> Unit,
+    val onLockVault: () -> Unit,
+    val onGenerateRecoveryKey: () -> Unit,
+    val onRestoreRecoveryKeyChange: (String) -> Unit,
+    val onRestoreRecoveryBackup: (String) -> Unit,
+    val onCopySensitiveValue: (String) -> Unit,
+    val onUpdateBatchMeta: (title: String, dateIso: String) -> Unit,
+    val onUpdateTargetDraft: (SyncTargetDraft) -> Unit,
+    val onSaveTargetConfig: (SyncTargetDraft) -> Unit,
+    val onNewTagNameChange: (String) -> Unit,
+    val onConfirmCreateServerTag: (String) -> Unit,
+    val onSearchQueryChange: (String) -> Unit,
+    val onExecuteVaultSearch: (String) -> Unit,
+    val onExportVaultPdf: (FfiSearchHit) -> Unit,
+    val onRefreshOutbox: () -> Unit,
+    val onFlushOutboxNow: () -> Unit,
+    val onTriggerSyncNow: () -> Unit,
+)
+
+data class ModelPackActions(
+    val onPairingUriChange: (String) -> Unit,
+    val onParsePackPairingUri: (String) -> Unit,
+    val onFetchLanPackCatalog: () -> Unit,
+    val onInstallPackFromLan: (String) -> Unit,
+    val onReverifyPack: (String) -> Unit,
+    val onRemoveModelPack: (String) -> Unit,
+    val onImportPackSafUris: (List<Uri>) -> Unit,
+    val onRefreshPacks: () -> Unit,
+)

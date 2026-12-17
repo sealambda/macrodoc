@@ -6,11 +6,11 @@
 	<true/>
 	<key>com.apple.security.application-groups</key>
 	<array>
-		<string>group.org.macrodoc</string>
+		<string>$(MACRODOC_APP_GROUP)</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>$(AppIdentifierPrefix)org.macrodoc.app</string>
+		<string>$(MACRODOC_KEYCHAIN_GROUP)</string>
 	</array>
 </dict>
 </plist>

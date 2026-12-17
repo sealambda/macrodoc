@@ -47,7 +47,7 @@ The C11 / C++20 header exports 15 `extern "C"` functions compiled cleanly under 
 
 ### Direct Rust Android `JNI` (`crates/macrodoc-ffi/src/android_jni.rs`)
 
-- All `Java_org_macrodoc_app_NativeFrameBridge_*` symbols export directly from `libmacrodoc_ffi.so` (`aarch64-linux-android`, `API 37`, zero C11 `native-bridge` layer).
+- All `Java_com_sealambda_macrodoc_NativeFrameBridge_*` symbols export directly from `libmacrodoc_ffi.so` (`aarch64-linux-android`, `API 37`, zero C11 `native-bridge` layer).
 - Linked with `-Wl,-z,max-page-size=16384`, `-Wl,-z,common-page-size=16384`, `--build-id=none`, and deterministic path remapping so every `LOAD` segment aligns to `0x4000`.
 
 ### Thin iOS Share Extension (`apps/ios/MacrodocShareExt/`)

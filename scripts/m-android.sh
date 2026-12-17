@@ -14,6 +14,8 @@ cd "$REPO_ROOT"
 ONLINE=0
 SKIP_DIFFOSCOPE=0
 BUNDLE_CORE_CV=0
+SIGN_RELEASE=0
+BUILD_AAB=0
 GRADLE_EXTRA_ARGS=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -26,11 +28,36 @@ while [ "$#" -gt 0 ]; do
     --bundle-core-cv)
       BUNDLE_CORE_CV=1; shift
       ;;
+    --sign)
+      SIGN_RELEASE=1; shift
+      ;;
+    --aab)
+      BUILD_AAB=1
+      SIGN_RELEASE=1; shift
+      ;;
+    -h | --help)
+      echo "Usage: m-android [--online] [--skip-diffoscope] [--bundle-core-cv] [--sign] [--aab]"
+      echo "Default build is unsigned and bit-for-bit reproducible."
+      echo "Pass --sign (signed APK) or --aab (signed Google Play App Bundle) to opt into .direnv/secrets/signing.env or MACRODOC_ANDROID_KEYSTORE* env vars."
+      exit 0
+      ;;
     *)
       GRADLE_EXTRA_ARGS+=("$1"); shift
       ;;
   esac
 done
+
+if [ "$SIGN_RELEASE" -eq 1 ]; then
+  macrodoc_load_signing_env
+  if [ -z "${MACRODOC_ANDROID_KEYSTORE:-}" ]; then
+    echo "FAIL: --sign / --aab requires MACRODOC_ANDROID_KEYSTORE (set in env or .direnv/secrets/signing.env)" >&2
+    exit 1
+  fi
+else
+  # Keep default reproducible builds strictly unsigned even if local signing env vars are exported.
+  unset MACRODOC_ANDROID_KEYSTORE MACRODOC_ANDROID_KEYSTORE_PASSWORD \
+    MACRODOC_ANDROID_KEY_ALIAS MACRODOC_ANDROID_KEY_PASSWORD
+fi
 
 ANDROID_CORE_CV_ASSETS="$REPO_ROOT/apps/android/app/src/main/assets/core-cv"
 ANDROID_CORE_CV_STAGE="$REPO_ROOT/.direnv/cache/android-core-cv"
@@ -110,9 +137,14 @@ if [ "$ONLINE" -eq 0 ]; then
   GRADLE_MODE_FLAGS+=(--offline)
 fi
 
-echo "=== [4/6] Gradle Build #1 (unit tests, full lintRelease, assembleRelease) ==="
+GRADLE_TASKS=(testDebugUnitTest lintRelease assembleRelease)
+if [ "$BUILD_AAB" -eq 1 ]; then
+  GRADLE_TASKS+=(bundleRelease)
+fi
+
+echo "=== [4/6] Gradle Build #1 (${GRADLE_TASKS[*]}) ==="
 cd "$REPO_ROOT/apps/android"
-./gradlew testDebugUnitTest lintRelease assembleRelease "${GRADLE_MODE_FLAGS[@]}" "${GRADLE_OPTS_LIST[@]}" "${GRADLE_EXTRA_ARGS[@]}"
+./gradlew "${GRADLE_TASKS[@]}" "${GRADLE_MODE_FLAGS[@]}" "${GRADLE_OPTS_LIST[@]}" "${GRADLE_EXTRA_ARGS[@]}"
 
 APK_MAIN="$(find app/build/outputs/apk/release -name '*.apk' ! -name '*unaligned*' | head -n 1)"
 if [ -z "$APK_MAIN" ]; then
@@ -121,8 +153,26 @@ if [ -z "$APK_MAIN" ]; then
 fi
 
 ZIPALIGN_BIN="$ANDROID_HOME/build-tools/37.0.0/zipalign"
-echo "=== [5/6] Verify 16 KB zipalign and embedded .so ELF alignment ==="
+APKSIGNER_BIN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+echo "=== [5/6] Verify 16 KB zipalign, embedded .so ELF alignment, and optional signatures ==="
 "$ZIPALIGN_BIN" -c -P 16 -v 4 "$APK_MAIN"
+if [ "$SIGN_RELEASE" -eq 1 ] && [ -x "$APKSIGNER_BIN" ]; then
+  "$APKSIGNER_BIN" verify --min-sdk-version 37 --print-certs "$APK_MAIN"
+fi
+if [ "$BUILD_AAB" -eq 1 ]; then
+  AAB_MAIN="$(find app/build/outputs/bundle/release -name '*.aab' | head -n 1)"
+  if [ -z "$AAB_MAIN" ]; then
+    echo "FAIL: no release AAB produced by :app:bundleRelease" >&2
+    exit 1
+  fi
+  jarsigner -verify "$AAB_MAIN" > /dev/null
+  aab_onnx_cnt="$(unzip -Z1 "$AAB_MAIN" | grep -c '\.onnx$' || true)"
+  if [ "$BUNDLE_CORE_CV" -eq 0 ] && [ "$aab_onnx_cnt" -ne 0 ]; then
+    echo "FAIL: default AAB must contain 0 .onnx blobs, found $aab_onnx_cnt" >&2
+    exit 1
+  fi
+  echo "Verified signed Google Play AAB: $REPO_ROOT/apps/android/$AAB_MAIN"
+fi
 EXTRACT_DIR="$REPO_ROOT/target/android-repro/extracted"
 rm -rf "$EXTRACT_DIR" "$REPO_ROOT/target/android-repro/build1" "$REPO_ROOT/target/android-repro/build2"
 mkdir -p "$EXTRACT_DIR" "$REPO_ROOT/target/android-repro/build1" "$REPO_ROOT/target/android-repro/build2"

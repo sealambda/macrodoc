@@ -19,7 +19,7 @@ m-ios
 2. Cross-compiles `libmacrodoc_ffi.a` for `aarch64-apple-ios` with sanitized host Xcode clang (zero Nix compiler flags leaked).
 3. Generates `apps/ios/Macrodoc.xcodeproj` from `apps/ios/project.yml` using `xcodegen`.
 4. Builds `Macrodoc-Full`, `MacrodocTests`, and `Macrodoc-Sideload` with `DerivedData` isolated inside `.direnv/cache/xcode/`.
-5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`), zero `Assets.car` inside `MacrodocShareExt.appex`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
+5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
 
 Pass `--bundle-core-cv` to embed SHA-256-verified `core-cv` `.onnx` weights inside the app bundle (default builds omit all `.onnx` blobs):
 
@@ -29,27 +29,34 @@ m-ios --bundle-core-cv
 
 ## 2. Sign and Deploy to a Connected Physical iPhone
 
-Enable Developer Mode on the iPhone and sign in to your Apple ID in Xcode (`Settings -> Accounts`). Locate your 10-character `DEVELOPMENT_TEAM` and device `UDID` (never commit either identifier; `gitleaks` blocks them).
+Enable Developer Mode on the iPhone and sign in to your Apple ID in Xcode (`Settings -> Accounts`). Store local signing variables inside gitignored `.direnv/secrets/signing.env` (`chmod 600`; see [Configure Release Signing](release-signing.md)); never commit Team IDs, `.p8` keys, or device `UDIDs` (`gitleaks` blocks them).
+
+To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first, and again after Rust changes: Xcode does not rebuild `libmacrodoc_ffi.a` or the Swift bindings. GUI builds also omit `libonnxruntime.dylib`, so use `m-ios-deploy` to test `OCR` and other model-backed features.
 
 Dry-run first:
 
 ```bash
 m-ios-deploy build --dry-run
+m-ios-deploy archive --dry-run
 ```
 
-Build and then install `Macrodoc-Sideload` onto a USB-connected iPhone through `xcrun devicectl` (custom `IOS_BUNDLE_PREFIX` applies only to `--variant sideload`, deriving bundle ID `${IOS_BUNDLE_PREFIX}.app`):
+Build and install `Macrodoc-Full` (`com.sealambda.macrodoc` + `com.sealambda.macrodoc.share`) on a paid organization team, or `Macrodoc-Sideload` (`${IOS_BUNDLE_PREFIX}.sideload`) on a free team:
 
 ```bash
-DEVELOPMENT_TEAM="<TEAM_ID>" IOS_BUNDLE_PREFIX="com.example.macrodoc" \
-  m-ios-deploy build --variant sideload
-m-ios-deploy install --variant sideload --device "<DEVICE_UDID>"
+m-ios-deploy build --variant full
+m-ios-deploy install --variant full --device "<DEVICE_UDID>"
 ```
 
-To copy signed model packs over USB-C into the app container (`${IOS_BUNDLE_PREFIX}.app`):
+Archive `Macrodoc-Full` for TestFlight or App Store Connect using Cloud-Managed Distribution and a least-privilege App Store Connect `.p8` API key. Pass `--upload` to submit directly. Before live store upload, package dynamic `libonnxruntime.dylib` inside a signed `.framework` bundle to meet Apple `Frameworks/` rules:
 
 ```bash
-IOS_BUNDLE_PREFIX="com.example.macrodoc" \
-  m-ios-deploy stage-packs --device "<DEVICE_UDID>"
+m-ios-deploy archive
+```
+
+To copy signed model packs over USB-C into the app container (defaults to `Macrodoc-Full`; pass `--variant sideload` for `Macrodoc-Sideload`):
+
+```bash
+m-ios-deploy stage-packs --device "<DEVICE_UDID>"
 ```
 
 ## 3. Run Physical iPhone Hardware Profiling (`m-hw-ios`)

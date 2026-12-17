@@ -15,12 +15,14 @@ public final class CameraSessionController: NSObject, ObservableObject {
     public let session = AVCaptureSession()
     public let engineBox: EngineHandleBox
 
-    private let sessionQueue = DispatchQueue(label: "org.macrodoc.camera.session", qos: .userInitiated)
+    private let sessionQueue = DispatchQueue(
+        label: "com.sealambda.macrodoc.camera.session", qos: .userInitiated)
     /// Serial queue for the blocking engine calls (capture ingest, batch export, vault commit) so they
     /// never stall the main thread; one job at a time keeps a single full-resolution frame alive.
-    let pipelineQueue = DispatchQueue(label: "org.macrodoc.camera.pipeline", qos: .userInitiated)
-    private let videoOutputQueue = DispatchQueue(label: "org.macrodoc.camera.video", qos: .userInteractive)
-    private let controlsQueue = DispatchQueue(label: "org.macrodoc.camera.controls")
+    let pipelineQueue = DispatchQueue(label: "com.sealambda.macrodoc.camera.pipeline", qos: .userInitiated)
+    private let videoOutputQueue = DispatchQueue(
+        label: "com.sealambda.macrodoc.camera.video", qos: .userInteractive)
+    private let controlsQueue = DispatchQueue(label: "com.sealambda.macrodoc.camera.controls")
 
     nonisolated private let videoOutput = AVCaptureVideoDataOutput()
     private let photoOutput = AVCapturePhotoOutput()
@@ -485,7 +487,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
         guard motionManager.isDeviceMotionAvailable else { return }
         motionManager.deviceMotionUpdateInterval = 1.0 / 200.0
         let motionQueue = OperationQueue()
-        motionQueue.name = "org.macrodoc.camera.motion"
+        motionQueue.name = "com.sealambda.macrodoc.camera.motion"
         motionQueue.maxConcurrentOperationCount = 1
         motionManager.startDeviceMotionUpdates(to: motionQueue) { motion, _ in
             guard let motion else { return }

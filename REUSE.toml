@@ -51,7 +51,7 @@ path = [
     "packaging/altstore/source.json",
     "packaging/fdroid/README.md",
     "packaging/fdroid/core-cv-models.sha256",
-    "packaging/fdroid/org.macrodoc.app.fdroid.yml",
+    "packaging/fdroid/com.sealambda.macrodoc.fdroid.yml",
     "packaging/fdroid/ort-deps.sha256",
     "packaging/obtainium/macrodoc.json",
     "pyproject.toml",
@@ -77,9 +77,11 @@ path = [
     "apps/ios/Macrodoc.xcodeproj/**",
     "apps/ios/MacrodocApp/**/*.entitlements",
     "apps/ios/MacrodocApp/**/*.plist",
+    "apps/ios/MacrodocApp/PrivacyInfo.xcprivacy",
     "apps/ios/MacrodocApp/Assets.xcassets/**",
     "apps/ios/MacrodocShareExt/**/*.entitlements",
     "apps/ios/MacrodocShareExt/**/*.plist",
+    "apps/ios/MacrodocShareExt/PrivacyInfo.xcprivacy",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Macrodoc Contributors"
