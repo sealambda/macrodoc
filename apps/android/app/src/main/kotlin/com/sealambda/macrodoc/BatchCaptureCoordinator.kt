@@ -55,11 +55,10 @@ internal class BatchCaptureCoordinator(
                     (rawFlags >= 0 &&
                         (rawFlags and NativeFrameBridge.PAGE_FLAG_GLARE_OCCLUDED) != 0) ||
                         hud.glareClippedRatio > 0.10f
-                val marginThumb =
-                    (rawFlags >= 0 &&
-                        (rawFlags and NativeFrameBridge.PAGE_FLAG_MARGIN_THUMB_WARNING) != 0) ||
-                        hud.marginThumbWarning
-                val item = BatchPageItem(pageHandle, glareOccluded, marginThumb)
+                val isCropped =
+                    rawFlags < 0 ||
+                        (rawFlags and NativeFrameBridge.PAGE_FLAG_GEOMETRY_FALLBACK) == 0
+                val item = BatchPageItem(pageHandle, glareOccluded, isCropped)
                 synchronized(activePageHandles) { activePageHandles.add(pageHandle) }
                 updateState { st ->
                     st.copy(

@@ -6,7 +6,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.ImageFormat
-import android.graphics.Rect
 import android.hardware.HardwareBuffer
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -16,7 +15,6 @@ import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
-import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
@@ -27,26 +25,23 @@ import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
-import android.os.SystemClock
 import android.os.VibratorManager
 import android.util.Log
-import android.util.Size
 import android.view.Surface
 import androidx.core.content.ContextCompat
 import com.sealambda.macrodoc.NativeFrameBridge
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.abs
 
 /**
  * Pixel Android 17 (API 37) zero-copy Camera2, IMU shutter gate, ART heap guard & PWLE haptics
  * controller:
- * - CameraManager.openCamera + CameraCaptureSession with preview Surface + ImageReader(maxImages <=
- *   2).
- * - SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION + EDGE_MODE_OFF + 1.5x center ROI single-pose ISP NV12
- *   still capture.
- * - Post-OIS shutter gate (||omega_xy|| < 0.08 rad/s, ||d_omega_xy|| < 1.5 rad/s^2) is latched in
- *   Rust (`auto_shutter_green`); Kotlin only adds the 450 ms dwell.
+ * - CameraManager.openCamera + CameraCaptureSession with preview Surface, an analysis ImageReader,
+ *   and a one-image ImageReader for stills.
+ * - Stills use the largest YUV size of the default sensor pixel mode, uncropped. Rust decides on
+ *   the center crop.
+ * - Rust owns the auto-shutter gate, its dwell, and the guidance. Kotlin only reports whether a
+ *   capture can start.
  * - Kotlin ART managed heap guard <= 48 MiB (0 B ByteArray pixels ever copied).
  * - Wide-band PWLE haptics via VibrationEffect.BasicEnvelopeBuilder ending strictly at 0.0f
  *   amplitude.
@@ -56,131 +51,61 @@ class PixelCameraController(
     private val enginePtr: Long,
 ) : SensorEventListener {
 
-    data class RoiRect(
-        val x: Int,
-        val y: Int,
-        val width: Int,
-        val height: Int,
-    )
-
     companion object {
         private const val TAG = "PixelCameraController"
-        const val AUTO_SHUTTER_DWELL_MS: Long = 450L
-        const val ROI_SCALE_NUM: Int = 2
-        const val ROI_SCALE_DEN: Int = 3 // 1 / 1.5 = 2/3 of full sensor dimensions
+        private const val IMU_SAMPLING_PERIOD_US: Int = 5_000
         const val MESH_FLOAT_COUNT: Int = 16 * 12 * 2
-
-        fun computeCenter15xRoi(sensorWidth: Int, sensorHeight: Int): RoiRect {
-            val alignedW = ((sensorWidth * ROI_SCALE_NUM) / ROI_SCALE_DEN) and -2
-            val alignedH = ((sensorHeight * ROI_SCALE_NUM) / ROI_SCALE_DEN) and -2
-            val x = ((sensorWidth - alignedW) / 2) and -2
-            val y = ((sensorHeight - alignedH) / 2) and -2
-            return RoiRect(
-                x = x.coerceAtLeast(0),
-                y = y.coerceAtLeast(0),
-                width = alignedW.coerceAtLeast(2),
-                height = alignedH.coerceAtLeast(2),
-            )
-        }
-
-        /**
-         * Resolves the frame crop rectangle passed to native FFI without double-cropping. When
-         * `CaptureRequest.SCALER_CROP_REGION` already crops ISP YUV output to the 1.5x center ROI
-         * (`scalerCropApplied = true`), pass `(0, 0, width, height)` so we do not apply a second
-         * 1.5x crop (2.25x total).
-         */
-        fun resolveStillFrameCropRect(
-            imageWidth: Int,
-            imageHeight: Int,
-            scalerCropApplied: Boolean,
-        ): RoiRect {
-            val w = (imageWidth and -2).coerceAtLeast(2)
-            val h = (imageHeight and -2).coerceAtLeast(2)
-            return if (scalerCropApplied) {
-                RoiRect(x = 0, y = 0, width = w, height = h)
-            } else {
-                computeCenter15xRoi(w, h)
-            }
-        }
-
-        /**
-         * Pure-JVM dimension selector matching the 1.5x center ROI without forcing the Camera2 ISP
-         * to upscale cropped pixels back to full 50 MP (`8160x6144`, ~75 MiB/buffer).
-         */
-        fun pickStillRoiDimensions(
-            availableSizes: List<Pair<Int, Int>>,
-            roi: RoiRect,
-        ): Pair<Int, Int>? {
-            if (availableSizes.isEmpty()) return null
-            val targetPixels = roi.width.toLong() * roi.height.toLong()
-            val bounded = availableSizes.filter { (w, h) -> w <= roi.width && h <= roi.height }
-            if (bounded.isNotEmpty()) {
-                return bounded.maxByOrNull { (w, h) -> w.toLong() * h.toLong() }
-            }
-            return availableSizes.minByOrNull { (w, h) ->
-                abs(w.toLong() * h.toLong() - targetPixels)
-            }
-        }
-
-        fun pickStillRoiSize(availableSizes: List<Size>, roi: RoiRect): Size? =
-            pickStillRoiDimensions(availableSizes.map { it.width to it.height }, roi)?.let { (w, h)
-                ->
-                Size(w, h)
-            }
     }
 
     data class HudState(
         val docConfidence: Float = 0f,
-        val focusMtfCenter: Float = 0f,
-        val focusMtfCornerRatio: Float = 0f,
         val glareClippedRatio: Float = 0f,
-        val shadowRangeRatio: Float = 0f,
-        val postOisOmegaRadS: Float = 0f,
-        val angularAccelRadS2: Float = 0f,
-        val tiltDeg: Float = 0f,
-        val autoShutterGreen: Boolean = false,
-        val twoPageBookDetected: Boolean = false,
-        val thumbTouchesInkMoat: Boolean = false,
-        val marginThumbWarning: Boolean = false,
+        val rmsOmegaRadS: Float = 0f,
         val autoShutterDwellProgress: Float = 0f,
+        val guidanceCode: Int = 1,
+        val autoShutterGreen: Boolean = false,
+        val shouldFireShutter: Boolean = false,
+        val hasQuad: Boolean = false,
         val meshVerticesUv: FloatArray = FloatArray(0),
         val cameraActive: Boolean = false,
         val cameraError: String? = null,
     ) {
-        private fun scalarsEqual(other: HudState): Boolean =
-            docConfidence == other.docConfidence &&
-                focusMtfCenter == other.focusMtfCenter &&
-                focusMtfCornerRatio == other.focusMtfCornerRatio &&
-                glareClippedRatio == other.glareClippedRatio &&
-                shadowRangeRatio == other.shadowRangeRatio &&
-                postOisOmegaRadS == other.postOisOmegaRadS &&
-                angularAccelRadS2 == other.angularAccelRadS2 &&
-                tiltDeg == other.tiltDeg
-
-        private fun flagsAndStatusEqual(other: HudState): Boolean =
-            autoShutterGreen == other.autoShutterGreen &&
-                twoPageBookDetected == other.twoPageBookDetected &&
-                thumbTouchesInkMoat == other.thumbTouchesInkMoat &&
-                marginThumbWarning == other.marginThumbWarning &&
-                autoShutterDwellProgress == other.autoShutterDwellProgress &&
-                cameraActive == other.cameraActive &&
-                cameraError == other.cameraError
+        val guidanceText: String
+            get() =
+                when (guidanceCode) {
+                    0 -> "Ready"
+                    2 -> "Move closer"
+                    3 -> "Focusing"
+                    4 -> "Hold steady"
+                    5 -> "Glare detected"
+                    6 -> "Captured — move to next page"
+                    else -> "Point at document"
+                }
 
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is HudState) return false
-            return scalarsEqual(other) &&
-                flagsAndStatusEqual(other) &&
+            return docConfidence == other.docConfidence &&
+                glareClippedRatio == other.glareClippedRatio &&
+                rmsOmegaRadS == other.rmsOmegaRadS &&
+                autoShutterDwellProgress == other.autoShutterDwellProgress &&
+                guidanceCode == other.guidanceCode &&
+                autoShutterGreen == other.autoShutterGreen &&
+                shouldFireShutter == other.shouldFireShutter &&
+                hasQuad == other.hasQuad &&
+                cameraActive == other.cameraActive &&
+                cameraError == other.cameraError &&
                 meshVerticesUv.contentEquals(other.meshVerticesUv)
         }
 
         override fun hashCode(): Int {
             var result = docConfidence.hashCode()
-            result = 31 * result + focusMtfCenter.hashCode()
-            result = 31 * result + postOisOmegaRadS.hashCode()
-            result = 31 * result + autoShutterGreen.hashCode()
-            result = 31 * result + marginThumbWarning.hashCode()
+            result = 31 * result + glareClippedRatio.hashCode()
+            result = 31 * result + rmsOmegaRadS.hashCode()
             result = 31 * result + autoShutterDwellProgress.hashCode()
+            result = 31 * result + guidanceCode
+            result = 31 * result + autoShutterGreen.hashCode()
+            result = 31 * result + hasQuad.hashCode()
             result = 31 * result + meshVerticesUv.contentHashCode()
             result = 31 * result + cameraActive.hashCode()
             result = 31 * result + (cameraError?.hashCode() ?: 0)
@@ -196,6 +121,8 @@ class PixelCameraController(
     private var cameraThread: HandlerThread? = null
     private var cameraHandler: Handler? = null
     private var cameraExecutor: Executor? = null
+    private var imuThread: HandlerThread? = null
+    private var imuHandler: Handler? = null
 
     private var cameraDevice: CameraDevice? = null
     private var captureSession: CameraCaptureSession? = null
@@ -207,8 +134,7 @@ class PixelCameraController(
     private var latestFocalLengthMm: Float = 6.7f
 
     @Volatile private var latestFocalPx: Float = 3200f
-    @Volatile private var latestExposureS: Float = 1f / 120f
-    @Volatile private var latestWorkingDistMm: Float = 320f
+    @Volatile private var latestAfSettled: Boolean = true
     @Volatile private var autoShutterEnabledFlag: Boolean = true
     @Volatile private var activeBatchSessionId: Long = 1L
 
@@ -219,7 +145,6 @@ class PixelCameraController(
     var onAutoShutterCaptured: ((Result<Long>) -> Unit)? = null
 
     private var latestGravity = floatArrayOf(0f, 0f, 9.81f)
-    private var greenGateStartMs: Long = 0L
 
     @Volatile
     var lastHudState: HudState = HudState()
@@ -231,16 +156,30 @@ class PixelCameraController(
     }
 
     fun startImu() {
+        val handler =
+            imuHandler
+                ?: HandlerThread("macrodoc-imu")
+                    .apply { start() }
+                    .let { thread ->
+                        imuThread = thread
+                        Handler(thread.looper).also { imuHandler = it }
+                    }
         sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { gyro ->
-            sensorManager.registerListener(this, gyro, SensorManager.SENSOR_DELAY_FASTEST)
+            sensorManager.registerListener(this, gyro, IMU_SAMPLING_PERIOD_US, handler)
         }
         sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let { grav ->
-            sensorManager.registerListener(this, grav, SensorManager.SENSOR_DELAY_GAME)
+            sensorManager.registerListener(this, grav, SensorManager.SENSOR_DELAY_GAME, handler)
         }
     }
 
     fun stopImu() {
         sensorManager?.unregisterListener(this)
+        imuThread?.let { thread ->
+            thread.quitSafely()
+            thread.join()
+        }
+        imuThread = null
+        imuHandler = null
     }
 
     fun hasCameraPermission(): Boolean =
@@ -392,7 +331,7 @@ class PixelCameraController(
         viewfinderReader = vfReader
 
         val stSize = sensorProfile.stillImageSize
-        val stReader = createStillImageReader(stSize.width, stSize.height, maxImages = 2)
+        val stReader = createStillImageReader(stSize.width, stSize.height, maxImages = 1)
         stReader.setOnImageAvailableListener(::onStillImageAvailable, handler)
         stillReader = stReader
 
@@ -436,11 +375,8 @@ class PixelCameraController(
 
     private fun onViewfinderImageAvailable(reader: ImageReader) {
         val img = reader.acquireLatestImage() ?: return
-        val vfRoi = RoiRect(0, 0, img.width, img.height)
         val vfFocalPx =
             sensorProfile.resolveOutputFocalPx(
-                isMaxResStill = false,
-                cropWidthPx = sensorProfile.sensorActiveArray.width().toFloat(),
                 outputWidthPx = img.width.toFloat(),
                 latestFocalLengthMm = latestFocalLengthMm,
                 latestFocalPx = latestFocalPx,
@@ -448,14 +384,11 @@ class PixelCameraController(
         val shouldTriggerAuto =
             processViewfinderImage(
                 image = img,
-                roi = vfRoi,
                 focalPx = vfFocalPx,
-                exposureS = latestExposureS,
-                workingDistMm = latestWorkingDistMm,
-                autoShutterEnabled = autoShutterEnabledFlag,
+                captureReady = autoShutterEnabledFlag && !captureInFlight.get(),
             )
         onHudUpdated?.invoke(lastHudState)
-        if (shouldTriggerAuto && !captureInFlight.get()) {
+        if (shouldTriggerAuto) {
             captureStill(activeBatchSessionId) { res -> onAutoShutterCaptured?.invoke(res) }
         }
     }
@@ -466,20 +399,8 @@ class PixelCameraController(
         pendingCaptureCallback = null
         captureInFlight.set(false)
 
-        val roi =
-            resolveStillFrameCropRect(
-                imageWidth = img.width,
-                imageHeight = img.height,
-                scalerCropApplied = true,
-            )
-        val isMaxRes = img.width > sensorProfile.sensorActiveArray.width()
-        val stillBaseArray =
-            if (isMaxRes) sensorProfile.sensorMaxResArray else sensorProfile.sensorActiveArray
-        val stillCropRoi = computeCenter15xRoi(stillBaseArray.width(), stillBaseArray.height())
         val stillFocalPx =
             sensorProfile.resolveOutputFocalPx(
-                isMaxResStill = isMaxRes,
-                cropWidthPx = stillCropRoi.width.toFloat(),
                 outputWidthPx = img.width.toFloat(),
                 latestFocalLengthMm = latestFocalLengthMm,
                 latestFocalPx = latestFocalPx,
@@ -488,13 +409,10 @@ class PixelCameraController(
             submitStillImage(
                 batchSessionId = activeBatchSessionId,
                 image = img,
-                roi = roi,
                 focalPx = stillFocalPx,
-                exposureS = latestExposureS,
-                workingDistMm = latestWorkingDistMm,
             )
         if (handle > 0L) {
-            if (lastHudState.glareClippedRatio > 0.10f || lastHudState.marginThumbWarning) {
+            if (lastHudState.glareClippedRatio > 0.10f) {
                 vibratorManager.triggerGlareWarningPwleHaptic()
             } else {
                 vibratorManager.triggerShutterPwleHaptic()
@@ -562,27 +480,14 @@ class PixelCameraController(
                         sensorProfile.sensorActiveArray.width().toFloat()
             }
         }
-        result.get(CaptureResult.SENSOR_EXPOSURE_TIME)?.let { expNs ->
-            if (expNs > 0L) {
-                latestExposureS = expNs.toFloat() * 1e-9f
-            }
-        }
-        result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { diopters ->
-            if (diopters > 0.05f) {
-                latestWorkingDistMm = 1000f / diopters
-            }
+        result.get(CaptureResult.CONTROL_AF_STATE)?.let { afState ->
+            latestAfSettled =
+                afState != CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN &&
+                    afState != CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN
         }
     }
 
     fun captureStill(batchSessionId: Long, onCaptured: (Result<Long>) -> Unit) {
-        if (lastHudState.thumbTouchesInkMoat) {
-            onCaptured(
-                Result.failure(
-                    IllegalStateException("Finger overlaps text — move thumb off ink to capture.")
-                )
-            )
-            return
-        }
         val cam = cameraDevice
         val session = captureSession
         val stReader = stillReader
@@ -602,8 +507,6 @@ class PixelCameraController(
         try {
             val builder = cam.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
             builder.addTarget(stReader.surface)
-            previewSurface?.takeIf { it.isValid }?.let { builder.addTarget(it) }
-            configureHighResRequest(builder, sensorProfile.stillCaptureArray())
             session.capture(
                 builder.build(),
                 object : CameraCaptureSession.CaptureCallback() {
@@ -633,28 +536,6 @@ class PixelCameraController(
         }
     }
 
-    fun configureHighResRequest(builder: CaptureRequest.Builder, sensorActiveArray: Rect) {
-        if (sensorProfile.supportsUltraHighRes) {
-            builder.set(
-                CaptureRequest.SENSOR_PIXEL_MODE,
-                CameraMetadata.SENSOR_PIXEL_MODE_MAXIMUM_RESOLUTION,
-            )
-        }
-        builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
-        builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
-
-        val roi = computeCenter15xRoi(sensorActiveArray.width(), sensorActiveArray.height())
-        builder.set(
-            CaptureRequest.SCALER_CROP_REGION,
-            Rect(
-                sensorActiveArray.left + roi.x,
-                sensorActiveArray.top + roi.y,
-                sensorActiveArray.left + roi.x + roi.width,
-                sensorActiveArray.top + roi.y + roi.height,
-            ),
-        )
-    }
-
     fun createStillImageReader(roiWidth: Int, roiHeight: Int, maxImages: Int = 2): ImageReader {
         val boundedMax = maxImages.coerceIn(1, 2)
         return ImageReader.Builder(roiWidth, roiHeight)
@@ -666,11 +547,8 @@ class PixelCameraController(
 
     fun processViewfinderImage(
         image: Image,
-        roi: RoiRect,
         focalPx: Float,
-        exposureS: Float,
-        workingDistMm: Float,
-        autoShutterEnabled: Boolean,
+        captureReady: Boolean,
     ): Boolean {
         val hwBuffer =
             image.hardwareBuffer
@@ -686,15 +564,11 @@ class PixelCameraController(
                 NativeFrameBridge.analyzeViewfinderHardwareBuffer(
                     enginePtr = enginePtr,
                     hwBuffer = hwBuffer,
-                    cropX = roi.x,
-                    cropY = roi.y,
-                    cropW = roi.width,
-                    cropH = roi.height,
                     pixelFormat = NativeFrameBridge.PIXFMT_NV12_FULLRANGE,
                     timestampNs = image.timestamp,
                     focalPx = focalPx,
-                    exposureS = exposureS,
-                    workingDistMm = workingDistMm,
+                    afSettled = latestAfSettled,
+                    captureReady = captureReady,
                     outHudScalars = scalars,
                     outHudFlags = flags,
                     outHudMeshUv = meshUv,
@@ -702,37 +576,25 @@ class PixelCameraController(
             if (rc != 0) return false
 
             val green = flags[0]
-            val nowMs = SystemClock.elapsedRealtime()
-            val progress =
-                if (autoShutterEnabled && green) {
-                    if (greenGateStartMs == 0L) greenGateStartMs = nowMs
-                    ((nowMs - greenGateStartMs).toFloat() / AUTO_SHUTTER_DWELL_MS.toFloat())
-                        .coerceIn(0f, 1f)
-                } else {
-                    greenGateStartMs = 0L
-                    0f
-                }
+            val shouldFire = flags[1]
+            val hasQuad = flags[3]
+            val dwellProgress = scalars[4].coerceIn(0f, 1f)
 
             lastHudState =
                 lastHudState.copy(
                     docConfidence = scalars[0],
-                    focusMtfCenter = scalars[1],
-                    focusMtfCornerRatio = scalars[2],
                     glareClippedRatio = scalars[3],
-                    shadowRangeRatio = scalars[4],
-                    postOisOmegaRadS = scalars[5],
-                    angularAccelRadS2 = scalars[6],
-                    tiltDeg = scalars[7],
+                    autoShutterDwellProgress = dwellProgress,
+                    rmsOmegaRadS = scalars[5],
+                    guidanceCode = scalars[6].toInt(),
                     autoShutterGreen = green,
-                    twoPageBookDetected = flags[1],
-                    thumbTouchesInkMoat = flags[2],
-                    marginThumbWarning = flags[3],
-                    autoShutterDwellProgress = progress,
+                    shouldFireShutter = shouldFire,
+                    hasQuad = hasQuad,
                     meshVerticesUv = meshUv,
                     cameraActive = true,
                     cameraError = null,
                 )
-            autoShutterEnabled && green && progress >= 1.0f
+            shouldFire
         } finally {
             hwBuffer.close()
             image.close()
@@ -742,10 +604,7 @@ class PixelCameraController(
     fun submitStillImage(
         batchSessionId: Long,
         image: Image,
-        roi: RoiRect,
         focalPx: Float,
-        exposureS: Float,
-        workingDistMm: Float,
     ): Long {
         val pixelFormat =
             when (image.format) {
@@ -766,15 +625,10 @@ class PixelCameraController(
                 enginePtr = enginePtr,
                 batchSessionId = batchSessionId,
                 hwBuffer = hwBuffer,
-                cropX = roi.x,
-                cropY = roi.y,
-                cropW = roi.width,
-                cropH = roi.height,
                 pixelFormat = pixelFormat,
                 timestampNs = image.timestamp,
                 focalPx = focalPx,
-                exposureS = exposureS,
-                workingDistMm = workingDistMm,
+                afSettled = latestAfSettled,
             )
         } finally {
             hwBuffer.close()

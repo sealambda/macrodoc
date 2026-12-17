@@ -23,7 +23,7 @@ object NativeFrameBridge {
     const val PROFILE_B_FORENSIC: Int = 1
 
     const val PAGE_FLAG_GLARE_OCCLUDED: Int = 1
-    const val PAGE_FLAG_MARGIN_THUMB_WARNING: Int = 2
+    const val PAGE_FLAG_GEOMETRY_FALLBACK: Int = 2
 
     const val SCRUB_MODE_ORIGINAL: Int = 0
     const val SCRUB_MODE_CLEAN_SHARE_2U: Int = 1
@@ -48,15 +48,11 @@ object NativeFrameBridge {
     external fun analyzeViewfinderHardwareBuffer(
         enginePtr: Long,
         hwBuffer: HardwareBuffer,
-        cropX: Int,
-        cropY: Int,
-        cropW: Int,
-        cropH: Int,
         pixelFormat: Int,
         timestampNs: Long,
         focalPx: Float,
-        exposureS: Float,
-        workingDistMm: Float,
+        afSettled: Boolean,
+        captureReady: Boolean,
         outHudScalars: FloatArray,
         outHudFlags: BooleanArray,
         outHudMeshUv: FloatArray?,
@@ -66,15 +62,10 @@ object NativeFrameBridge {
         enginePtr: Long,
         batchSessionId: Long,
         hwBuffer: HardwareBuffer,
-        cropX: Int,
-        cropY: Int,
-        cropW: Int,
-        cropH: Int,
         pixelFormat: Int,
         timestampNs: Long,
         focalPx: Float,
-        exposureS: Float,
-        workingDistMm: Float,
+        afSettled: Boolean,
     ): Long
 
     external fun clearBatch(enginePtr: Long, batchSessionId: Long): Int
