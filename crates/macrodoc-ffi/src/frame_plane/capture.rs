@@ -18,7 +18,7 @@ use macrodoc_imaging::grid_raster::rasterize_displacement_grid;
 use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp, decode_barcodes_with_consensus};
 use macrodoc_vault::VolatileSpool;
 
-use super::geometry::{
+use super::docseg_quad::{
     apply_docseg_to_telemetry, build_arap_mesh_from_quad, render_dewarped_thumbnail_rgba8,
 };
 use super::surface::LockedHardwareFrame;
