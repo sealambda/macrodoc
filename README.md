@@ -15,7 +15,7 @@ Every rectified pixel comes strictly from backward sampling camera measurements 
 
 ## Core Guarantees
 
-- **Zero pixel or digit hallucination:** Single-pose `1.5×` `NV12` capture uses post-`OIS` shutter gating, backward `G = H + delta` `Lanczos-3` `resampling` (`det J_G / det J_H >= 0.15`), and linear-light envelope division. Archival output uses lossless `ITU-T T.88` `Segment Type 39` `JBIG2` in `PDF/A-2b` (`ISO 19005-2`), paired with LM-free `PP-OCRv5` `CTC` decoding and deterministic witnesses.
+- **Zero pixel or digit hallucination:** Single-pose `1.5×` `NV12` capture uses post-`OIS` shutter gating, backward `G = H + delta` `Lanczos-3` `resampling` (`det J_G / det J_H >= 0.15`), and linear-light envelope division. Archival output uses lossless `ITU-T T.88` `Segment Type 39` `JBIG2` in `PDF/A-3u` (`ISO 19005-3`), paired with LM-free `PP-OCRv5` `CTC` decoding and deterministic witnesses.
 - **Two-tier encrypted vault:** `WhenUnlocked` `Secure Enclave` / `StrongBox` `K_vault` zeroes out in `0 s` on screen lock (`15 s` unlocked app-switch grace). `AfterFirstUnlock` ephemeral `K_job` envelopes (`MDOCSTR2` `64 KiB` `STREAM AEAD`) support background sync and shred on remote `ACK`. Share imports seal asymmetrically through `RFC 9180` `HPKE` (`MDOCHPK1`) without unlocking the vault.
 - **Sovereign self-hosted sync:** In-process `reqwest` + `rustls` (`aws-lc-rs`; zero `OpenSSL`, zero `nsurlsessiond`, zero Android `dataSync` foreground services) syncs directly to `Paperless-ngx` (API `v10`/`v9`) and stateless `Git Smart HTTP(S) + Git LFS` (`128 KiB` constant-RAM `Packfile v2`, zero `libgit2`).
 - **Hermetic offline builds and clean-room ML:** `flake.nix` pins every compiler, SDK, linter, Vale style pack, and the offline RustSec advisory database. All caches stay inside `.direnv/`, with zero proprietary Google GMS or non-clean-room ML assets.
@@ -27,14 +27,14 @@ flowchart LR
     IOS["apps/ios\n(SwiftUI + CryptoKit ShareExt)"] --> FFI["macrodoc-ffi\n(UniFFI + 15-fn C ABI + Rust JNI)"]
     AND["apps/android\n(Compose + API 37)"] --> FFI
     FFI --> ENG["macrodoc-engine\n(page_pipeline, governor, packs, outbox, sync)"]
-    ENG --> IMG["macrodoc-imaging\n(G=H+delta, CPU tiles, JBIG2 Seg 39, PDF/A-2b)"]
+    ENG --> IMG["macrodoc-imaging\n(G=H+delta, CPU tiles, JBIG2 Seg 39, PDF/A-3u)"]
     ENG --> ML["macrodoc-ml\n(ort, PP-OCRv5 CTC, rxing, witnesses)"]
     ENG --> VLT["macrodoc-vault\n(MDOCSTR2, HPKE, HKDF, SQLCipher/FTS5)"]
 ```
 
 | Directory / Crate | Role |
 | :--- | :--- |
-| [`crates/macrodoc-imaging`](crates/macrodoc-imaging/README.md) | Tier 0 (`#![forbid(unsafe_code)]`): types, `G = H + delta`, CPU tile pipeline, `Segment Type 39` `JBIG2`, `PDF/A-2b` |
+| [`crates/macrodoc-imaging`](crates/macrodoc-imaging/README.md) | Tier 0 (`#![forbid(unsafe_code)]`): types, `G = H + delta`, CPU tile pipeline, `Segment Type 39` `JBIG2`, `PDF/A-3u` |
 | [`crates/macrodoc-ml`](crates/macrodoc-ml/README.md) | Tier 1 (`#![forbid(unsafe_code)]`): offline `ort`, LM-free `PP-OCRv5` `CTC`, `rxing`, grounded extraction, SHA-256 registry |
 | [`crates/macrodoc-vault`](crates/macrodoc-vault/README.md) | Tier 1: `MDOCSTR2`, `MDOCHPK1`, `MDOCBAK1`, `HKDF` keyring, encrypted spool, `SQLCipher` + `FTS5` CAS |
 | [`crates/macrodoc-engine`](crates/macrodoc-engine/README.md) | Tier 2 (`#![forbid(unsafe_code)]`): shipped `page_pipeline`, OS governor, signed model packs, `AFU` outbox, TLS/SSRF, PDF audit, sync |
@@ -68,7 +68,7 @@ Start with [First Local Build and Synthetic Scan](docs/tutorials/first-local-bui
 - **How-To Guides:** [iOS](docs/how-to/build-and-deploy-ios.md) · [Android](docs/how-to/build-and-verify-android.md) · [Model Packs](docs/how-to/provision-model-packs.md) · [Sync E2E & Benchmarks](docs/how-to/run-sync-e2e-and-benchmarks.md) · [Clean-Room Training](docs/how-to/train-cleanroom-models.md)
 - **Reference:** [CLI & Commands](docs/reference/cli-and-commands.md) · [Workspace & FFI](docs/reference/workspace-and-ffi.md) · [Crypto & Storage](docs/reference/cryptography-and-storage-formats.md) · [Provenance & Budgets](docs/reference/cleanroom-provenance-and-budgets.md) · [Hardware Benchmarks](docs/reference/hardware-benchmarks.md)
 - **Explanation:** [Zero-Hallucination Pipeline](docs/explanation/zero-hallucination-pipeline.md) · [Security & Threat Model](docs/explanation/security-and-threat-model.md) · [Distribution & Sovereignty](docs/explanation/distribution-and-sovereignty.md)
-- **Architecture Decisions:** [`docs/decisions/README.md`](docs/decisions/README.md) (`ADR-0001` through `ADR-0012`)
+- **Architecture Decisions:** [`docs/decisions/README.md`](docs/decisions/README.md)
 
 ## License and Governance
 
