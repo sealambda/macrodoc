@@ -210,6 +210,9 @@ impl CasStore {
             )
         })?;
         std::fs::create_dir_all(parent_dir)?;
+        // The rename shares the write lock with Step 5, so a sweep never sees the final file
+        // without its COMMITTED row.
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         std::fs::rename(&part_path, &final_blob_path)?;
         fsync_dir(parent_dir)?;
         if inject_fault == Some(CasCommitStep::AfterAtomicRename) {
@@ -218,31 +221,28 @@ impl CasStore {
             ));
         }
 
-        // Step 5: Promote STAGED -> COMMITTED (document insertion bumps ref_count).
-        {
-            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            if already_committed {
-                tx.execute(
-                    "UPDATE cas_blobs
-                     SET artifact_kind = ?2, plaintext_bytes = ?3, cipher_bytes = ?4,
-                         state = 'COMMITTED', updated_at_ms = ?5
-                     WHERE sha256 = ?1",
-                    params![
-                        sha_hex,
-                        kind.as_str(),
-                        plaintext.len() as i64,
-                        cipher_bytes as i64,
-                        now_ms,
-                    ],
-                )?;
-            } else {
-                tx.execute(
-                    "UPDATE cas_blobs SET state = 'COMMITTED', updated_at_ms = ?2 WHERE sha256 = ?1",
-                    params![sha_hex, now_ms],
-                )?;
-            }
-            tx.commit()?;
-        }
+        // Step 5: Promote STAGED -> COMMITTED (document insertion bumps ref_count). A sweep may
+        // have deleted the STAGED row since Step 3, so this inserts the row again when needed.
+        tx.execute(
+            "INSERT INTO cas_blobs (
+                sha256, artifact_kind, plaintext_bytes, cipher_bytes,
+                ref_count, state, created_at_ms, updated_at_ms
+            ) VALUES (?1, ?2, ?3, ?4, 0, 'COMMITTED', ?5, ?5)
+            ON CONFLICT(sha256) DO UPDATE SET
+                artifact_kind = excluded.artifact_kind,
+                plaintext_bytes = excluded.plaintext_bytes,
+                cipher_bytes = excluded.cipher_bytes,
+                state = 'COMMITTED',
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                sha_hex,
+                kind.as_str(),
+                plaintext.len() as i64,
+                cipher_bytes as i64,
+                now_ms,
+            ],
+        )?;
+        tx.commit()?;
 
         Ok(CasCommitOutcome {
             sha256,
@@ -369,89 +369,50 @@ impl CasStore {
     ) -> Result<SweepStats, StorageError> {
         let mut stats = SweepStats::default();
 
-        // 1. Delete unreferenced STAGED / TOMBSTONE rows (and stale COMMITTED zero-ref rows).
-        let mut stale_shas = Vec::new();
-        {
-            if let Some(cutoff_ms) = committed_zero_ref_cutoff_ms {
-                let mut stmt = conn.prepare(
-                    "SELECT sha256 FROM cas_blobs
-                     WHERE ref_count = 0
-                       AND (state IN ('STAGED', 'TOMBSTONE')
-                            OR (state = 'COMMITTED' AND updated_at_ms <= ?1))",
-                )?;
-                let rows = stmt.query_map(params![cutoff_ms], |r| r.get::<_, String>(0))?;
-                for r in rows {
-                    stale_shas.push(r?);
-                }
-            } else {
-                let mut stmt = conn.prepare(
-                    "SELECT sha256 FROM cas_blobs
-                     WHERE state IN ('STAGED', 'TOMBSTONE') AND ref_count = 0",
-                )?;
-                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-                for r in rows {
-                    stale_shas.push(r?);
-                }
-            }
-        }
-        if !stale_shas.is_empty() {
-            let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            for sha in &stale_shas {
-                let deleted = if let Some(cutoff_ms) = committed_zero_ref_cutoff_ms {
-                    tx.execute(
-                        "DELETE FROM cas_blobs
-                         WHERE sha256 = ?1 AND ref_count = 0
-                           AND (state IN ('STAGED', 'TOMBSTONE')
-                                OR (state = 'COMMITTED' AND updated_at_ms <= ?2))",
-                        params![sha, cutoff_ms],
-                    )?
-                } else {
-                    tx.execute(
-                        "DELETE FROM cas_blobs
-                         WHERE sha256 = ?1 AND ref_count = 0 AND state IN ('STAGED', 'TOMBSTONE')",
-                        params![sha],
-                    )?
-                };
-                if deleted == 0 {
-                    continue;
-                }
-                let blob_path = self.blob_path_for_hex(sha);
-                if blob_path.exists() {
-                    let len = blob_path.metadata().map(|m| m.len()).unwrap_or(0);
-                    std::fs::remove_file(&blob_path).ok();
-                    stats.orphan_blobs_removed += 1;
-                    stats.reclaimed_bytes += len;
-                }
-                stats.staged_rows_deleted += 1;
-            }
-            tx.commit()?;
-        }
-
-        // 2. Collect all COMMITTED sha256 strings and unlink any orphan `.blob` on disk.
-        let mut committed = HashSet::new();
-        {
-            let mut stmt =
-                conn.prepare("SELECT sha256 FROM cas_blobs WHERE state = 'COMMITTED'")?;
-            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-            for r in rows {
-                committed.insert(r?);
-            }
-        }
-
+        // Listed before the write lock to keep it short: a file that appears later waits for the
+        // next sweep.
         let mut blob_files = Vec::new();
         collect_blob_files(&self.cas_root_dir(), &mut blob_files)?;
+
+        // The write lock covers the unlinks: `commit_bytes` renames a blob into place and marks it
+        // COMMITTED under the same lock, so its file cannot look like an orphan here.
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+
+        // 1. Delete unreferenced STAGED / TOMBSTONE rows (and stale COMMITTED zero-ref rows; without
+        // a cutoff the NULL comparison matches none of those).
+        stats.staged_rows_deleted = tx.execute(
+            "DELETE FROM cas_blobs
+             WHERE ref_count = 0
+               AND (state IN ('STAGED', 'TOMBSTONE')
+                    OR (state = 'COMMITTED' AND updated_at_ms <= ?1))",
+            params![committed_zero_ref_cutoff_ms],
+        )?;
+
+        // 2. Unlink every listed `.blob` that no COMMITTED row references.
+        let committed = {
+            let mut stmt = tx.prepare("SELECT sha256 FROM cas_blobs WHERE state = 'COMMITTED'")?;
+            stmt.query_map([], |r| r.get::<_, String>(0))?
+                .collect::<Result<HashSet<_>, _>>()?
+        };
         for path in blob_files {
             let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            if !committed.contains(stem) {
-                let len = path.metadata().map(|m| m.len()).unwrap_or(0);
-                std::fs::remove_file(&path)?;
-                if let Some(p) = path.parent() {
-                    fsync_dir(p).ok();
-                }
-                stats.orphan_blobs_removed += 1;
-                stats.reclaimed_bytes += len;
+            if committed.contains(stem) {
+                continue;
             }
+            let len = path.metadata().map(|m| m.len()).unwrap_or(0);
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                // Another sweep removed it after the listing.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            }
+            if let Some(p) = path.parent() {
+                fsync_dir(p).ok();
+            }
+            stats.orphan_blobs_removed += 1;
+            stats.reclaimed_bytes += len;
         }
+        tx.commit()?;
 
         Ok(stats)
     }
@@ -569,6 +530,39 @@ mod tests {
             cas.read_blob(&conn, &k_cas, &healed.sha256).unwrap(),
             pdf_bytes
         );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn concurrent_sweeps_keep_every_blob_that_a_commit_reports_as_stored() {
+        let dir = std::env::temp_dir().join(format!("macrodoc_cas_race_{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let cas = CasStore::new(&dir).unwrap();
+        let db_path = dir.join("db/macrodoc.sqlite");
+        let mut conn = open_vault_db(&db_path, &[0x72u8; 32]).unwrap();
+        let mut sweep_conn = open_vault_db(&db_path, &[0x72u8; 32]).unwrap();
+        let k_cas = [0x98u8; 32];
+        let done = std::sync::atomic::AtomicBool::new(false);
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    cas.gc_sweep(&mut sweep_conn).unwrap();
+                }
+            });
+            let stored: Vec<_> = (0..60)
+                .map(|i| {
+                    let bytes = format!("blob {i}").into_bytes();
+                    cas.commit_bytes(&mut conn, &k_cas, ArtifactKind::OcrTokensJson, &bytes, i)
+                        .map(|outcome| outcome.sha256)
+                })
+                .collect();
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            for sha256 in stored {
+                cas.read_blob(&conn, &k_cas, &sha256.unwrap()).unwrap();
+            }
+        });
 
         std::fs::remove_dir_all(&dir).ok();
     }

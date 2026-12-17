@@ -45,7 +45,7 @@ struct Token {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CivilDate {
+pub(crate) struct CivilDate {
     year: i32,
     month: u32,
     day: u32,
@@ -173,7 +173,7 @@ fn fill_blank_str(slot: &mut Option<String>, fallback: Option<String>) {
 // Calendar math (Howard Hinnant civil <-> days)
 
 impl CivilDate {
-    fn to_iso(self) -> String {
+    pub(crate) fn to_iso(self) -> String {
         format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
     }
 
@@ -275,7 +275,7 @@ fn resolve_last_weekday(ref_date: CivilDate, target_wd: u8) -> String {
     civil_from_days(ref_date.to_days() - i64::from(delta)).to_iso()
 }
 
-fn parse_iso_ymd(s: &str) -> Option<CivilDate> {
+pub(crate) fn parse_iso_ymd(s: &str) -> Option<CivilDate> {
     let trimmed = s.trim();
     let bytes = trimmed.as_bytes();
     if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
@@ -592,6 +592,15 @@ fn parse_money_span(tokens: &[Token], start: usize) -> Option<(i64, Option<&'sta
         return Some((minor, Some(cur), 2));
     }
     Some((minor, None, 1))
+}
+
+/// Reads a whole user-entered amount such as `-4,50 €` as minor units (scale 2) and a currency.
+pub(crate) fn parse_money_value(raw: &str) -> Option<(i64, Option<&'static str>)> {
+    let raw = raw.trim();
+    let (magnitude, sign) = raw.strip_prefix('-').map_or((raw, 1), |rest| (rest, -1));
+    let tokens = tokenize_raw(magnitude);
+    let (minor, currency, span) = parse_money_span(&tokens, 0)?;
+    (span == tokens.len()).then_some((sign * minor, currency))
 }
 
 fn detect_cmp_op(tokens: &[Token], idx: usize) -> Option<(CmpOp, usize, Option<&str>)> {
