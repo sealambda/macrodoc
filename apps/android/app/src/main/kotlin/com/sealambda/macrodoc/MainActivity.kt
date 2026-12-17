@@ -13,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -36,22 +35,20 @@ import com.sealambda.macrodoc.ui.ModelPackActions
 import com.sealambda.macrodoc.ui.ScannerCaptureActions
 import com.sealambda.macrodoc.ui.ScannerScreen
 import com.sealambda.macrodoc.ui.ScannerUiState
+import com.sealambda.macrodoc.ui.VaultCurationActions
 import com.sealambda.macrodoc.ui.VaultSyncActions
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import uniffi.macrodoc_ffi.FfiSearchHit
 import uniffi.macrodoc_ffi.macrodocControlSetModelsRoot
 
 /**
  * Pixel Android 17 (API 37) MainActivity:
- * - Unconditional setRecentsScreenshotEnabled(false).
- * - FLAG_SECURE on credential/recovery screens and vault-wide when Strict Screen Shield is enabled
- *   on screen lock and after 15 s unlocked app-switch grace.
- * - 0 s immediate K_vault lock on screen lock + 15 s grace on unlocked app-switch.
- * - 60 s EXTRA_IS_SENSITIVE clipboard auto-wipe.
- * - Real Camera2 HardwareBuffer pipeline, StrongBox Vault/Outbox/HPKE/MDOCBAK1, FTS5 Search & UIDT
- *   Sync.
+ * - Unconditional setRecentsScreenshotEnabled(false) + FLAG_SECURE on credential/recovery screens.
+ * - 0 s immediate K_vault lock on screen lock + 15 s grace on unlocked app-switch + clean_share
+ *   sweep.
+ * - Local-first Camera2 HardwareBuffer capture, Hold-to-Compare, image/PDF import, Compose M3
+ *   Document Gallery, sealed-memfd PdfRenderer viewer, and default-ON clean share / direct-FD SAF.
  */
 class MainActivity : ComponentActivity() {
     companion object {
@@ -90,7 +87,22 @@ class MainActivity : ComponentActivity() {
     private val createExportPdfLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri
             ->
-            finishSafPdfExport(uri)
+            shareCoordinator.finishSafPdfExport(uri)
+        }
+
+    private val importDocumentOrImageLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                pdfIngressHandler.importPickedUri(
+                    uri = uri,
+                    enginePtr = enginePtr,
+                    batchSessionId = batchCoordinator.currentSessionId(),
+                    onImageIngested = batchCoordinator::handleImportedImagePage,
+                    onGalleryChanged = {
+                        curationCoordinator.refreshGallery(resetPagination = true)
+                    },
+                )
+            }
         }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -100,6 +112,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var strongBoxBridge: StrongBoxKeystoreBridge
     private lateinit var batchCoordinator: BatchCaptureCoordinator
     private lateinit var vaultCoordinator: VaultSessionCoordinator
+    private lateinit var curationCoordinator: VaultCurationCoordinator
+    private lateinit var shareCoordinator: VaultShareCoordinator
     private lateinit var backupCoordinator: VaultBackupCoordinator
     private lateinit var packCoordinator: ModelPackCoordinator
     private lateinit var pdfIngressHandler: PdfShareIngressHandler
@@ -107,7 +121,6 @@ class MainActivity : ComponentActivity() {
     private var uiState by mutableStateOf(ScannerUiState())
     private var credentialScreenVisible: Boolean = false
     private var unlockedBackgroundedAtMs: Long = 0L
-    private var pendingExportHit: FfiSearchHit? = null
 
     private val delayedGraceLockRunnable = Runnable {
         vaultCoordinator.lockVaultImmediately("15s unlocked app-switch grace expired")
@@ -134,7 +147,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Unconditionally mask task-switcher thumbnail.
         setRecentsScreenshotEnabled(false)
         sweepCleanShareCache(cacheDir)
 
@@ -144,13 +156,16 @@ class MainActivity : ComponentActivity() {
 
         val captureActions = buildCaptureActions()
         val vaultActions = buildVaultSyncActions()
+        val curationActions = buildVaultCurationActions()
         val packActions = buildModelPackActions()
         setContent {
             ScannerScreen(
                 uiState = uiState,
                 captureActions = captureActions,
                 vaultActions = vaultActions,
+                curationActions = curationActions,
                 packActions = packActions,
+                onConsumeRouteRequest = { uiState = uiState.copy(navigateToRouteRequest = null) },
                 onDismissStatus = {
                     uiState = uiState.copy(statusMessage = null, isErrorStatus = false)
                 },
@@ -282,6 +297,17 @@ class MainActivity : ComponentActivity() {
                 updateState,
             )
         strongBoxBridge = StrongBoxKeystoreBridge(this)
+        curationCoordinator =
+            VaultCurationCoordinator(
+                this,
+                paths,
+                strongBoxBridge,
+                lifecycleScope,
+                readState,
+                updateState,
+            )
+        shareCoordinator =
+            VaultShareCoordinator(this, paths, lifecycleScope, readState, updateState)
         vaultCoordinator =
             VaultSessionCoordinator(
                 this,
@@ -290,6 +316,9 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope,
                 readState,
                 updateState,
+                onGalleryRefreshNeeded = {
+                    curationCoordinator.refreshGallery(resetPagination = true)
+                },
             )
         backupCoordinator =
             VaultBackupCoordinator(
@@ -382,10 +411,7 @@ class MainActivity : ComponentActivity() {
             },
             onCopySensitiveValue = { value ->
                 copySensitiveWith60sWipe("Macrodoc sensitive value", value)
-                setStatus(
-                    "Copied sensitive value to clipboard (60s auto-wipe).",
-                    isError = false,
-                )
+                setStatus("Copied sensitive value to clipboard (60s auto-wipe).", isError = false)
             },
             onUpdateBatchMeta = { title, dateIso ->
                 uiState = uiState.copy(batchTitle = title, batchDateIso = dateIso)
@@ -394,12 +420,36 @@ class MainActivity : ComponentActivity() {
             onSaveTargetConfig = { draft -> vaultCoordinator.saveTargetConfig(draft) },
             onNewTagNameChange = { tag -> uiState = uiState.copy(newTagName = tag) },
             onConfirmCreateServerTag = { tag -> vaultCoordinator.createApprovedPaperlessTag(tag) },
-            onSearchQueryChange = { q -> uiState = uiState.copy(searchQuery = q) },
-            onExecuteVaultSearch = { q -> vaultCoordinator.executeVaultSearch(q) },
-            onExportVaultPdf = { hit -> startSafPdfExport(hit) },
             onRefreshOutbox = { vaultCoordinator.refreshOutboxJobs() },
             onFlushOutboxNow = { vaultCoordinator.flushOutboxImmediately() },
             onTriggerSyncNow = { triggerUserInitiatedSyncNow() },
+        )
+
+    private fun buildVaultCurationActions(): VaultCurationActions =
+        VaultCurationActions(
+            onUpdateGalleryFilter = { filter ->
+                curationCoordinator.updateFilterAndRefresh(filter)
+            },
+            onRefreshGallery = { curationCoordinator.refreshGallery(resetPagination = true) },
+            onLoadMoreGallery = { curationCoordinator.refreshGallery(resetPagination = false) },
+            onImportDocumentOrImage = {
+                importDocumentOrImageLauncher.launch(arrayOf("application/pdf", "image/*"))
+            },
+            onOpenDocument = curationCoordinator::openDocument,
+            onCloseDocument = curationCoordinator::closeDocument,
+            onReadPagePreviewWebp = curationCoordinator::readPagePreviewWebp,
+            onOpenVaultPdfParcelFd = curationCoordinator::openVaultPdfParcelFd,
+            onStorePagePreviewRgba8 = curationCoordinator::storePagePreviewRgba8,
+            onUpdateDocumentMetadata = curationCoordinator::updateDocumentMetadata,
+            onReviewExtractedField = curationCoordinator::reviewExtractedField,
+            onDeleteDocument = curationCoordinator::deleteDocument,
+            onEnqueueDocumentSync = curationCoordinator::enqueueDocumentSync,
+            onShareDocumentClean = shareCoordinator::shareCleanPdf,
+            onSaveDocumentCopySaf = { detail, strip ->
+                shareCoordinator.startSafCopyExport(detail, strip) { name ->
+                    createExportPdfLauncher.launch(name)
+                }
+            },
         )
 
     private fun buildModelPackActions(): ModelPackActions =
@@ -425,11 +475,12 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        pdfIngressHandler.handleSharedIntent(intent) {}
+        pdfIngressHandler.handleSharedIntent(intent) {
+            curationCoordinator.refreshGallery(resetPagination = true)
+        }
     }
 
     private fun triggerUserInitiatedSyncNow() {
-        // The UIDT job's mandatory notification stays hidden until this runtime grant.
         if (
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
@@ -445,23 +496,6 @@ class MainActivity : ComponentActivity() {
             userInitiated = true,
         )
         setStatus("Scheduled outbox flush via UIDT/WorkManager.", isError = false)
-    }
-
-    private fun startSafPdfExport(hit: FfiSearchHit) {
-        if (!uiState.vaultUnlocked) {
-            setStatus("Unlock vault before exporting a PDF.", isError = true)
-            return
-        }
-        pendingExportHit = hit
-        val safeName = hit.title.trim().ifEmpty { hit.docId }.replace(Regex("[^A-Za-z0-9._-]"), "_")
-        createExportPdfLauncher.launch("$safeName.pdf")
-    }
-
-    private fun finishSafPdfExport(destUri: Uri?) {
-        val hit = pendingExportHit
-        pendingExportHit = null
-        if (hit == null || destUri == null) return
-        pdfIngressHandler.exportVaultPdfToSafUri(hit, destUri)
     }
 
     private fun setStatus(msg: String, isError: Boolean) {

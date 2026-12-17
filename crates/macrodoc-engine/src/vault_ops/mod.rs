@@ -18,8 +18,8 @@ pub use backup::{export_recovery_backup, restore_recovery_backup};
 pub(crate) use batch::collect_extracted_fields_and_barcodes;
 pub use batch::{
     SaveBatchArgs, SaveSyncTarget, cancel_document_sync_jobs,
-    cancel_legacy_placeholder_outbox_jobs, enqueue_document_sync, export_vault_pdf,
-    read_vault_page_preview_webp, read_vault_pdf_bytes, save_batch, sweep_orphans,
+    cancel_legacy_placeholder_outbox_jobs, enqueue_document_sync, read_vault_page_preview_webp,
+    read_vault_pdf_bytes, save_batch, sweep_orphans,
 };
 pub use ingress::{drain_hpke_ingress, drain_hpke_ingress_dir};
 pub use sync::{create_paperless_tag_approved, flush_outbox};

@@ -20,10 +20,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uniffi.macrodoc_ffi.FfiSearchHit
 import uniffi.macrodoc_ffi.FfiVaultStatus
 import uniffi.macrodoc_ffi.macrodocControlDrainHpkeIngress
-import uniffi.macrodoc_ffi.macrodocControlExportVaultPdf
 import uniffi.macrodoc_ffi.macrodocControlVaultStatus
 
 private const val MAX_IMPORT_IMAGE_EDGE_PX = 2048
@@ -131,40 +129,6 @@ internal class PdfShareIngressHandler(
             ingestPickedImageToActiveBatch(uri, enginePtr, batchSessionId, onImageIngested)
         } else {
             sealAndDrainIngressUris(listOf(uri), emptyList(), onGalleryChanged)
-        }
-    }
-
-    fun exportVaultPdfToSafUri(hit: FfiSearchHit, destUri: Uri) {
-        scope.launch(Dispatchers.IO) {
-            val exportDir = File(paths.cacheDir, "vault_export").apply { mkdirs() }
-            val tmpPdf = File(exportDir, "${hit.docId}.pdf")
-            val res = runCatching {
-                val bytesWritten =
-                    macrodocControlExportVaultPdf(
-                        vaultRoot = paths.vaultRoot,
-                        docId = hit.docId,
-                        outPath = tmpPdf.absolutePath,
-                    )
-                val out =
-                    contentResolver.openOutputStream(destUri)
-                        ?: error("Failed to open SAF destination stream.")
-                out.use { sink ->
-                    tmpPdf.inputStream().use { input -> copyStream64KiB(input, sink) }
-                }
-                bytesWritten
-            }
-            wipeAndDeleteFile(tmpPdf)
-            withContext(Dispatchers.Main) {
-                res.onSuccess { bytes ->
-                        setStatus(
-                            "Exported ${hit.docId} ($bytes B PDF) via SAF.",
-                            isError = false,
-                        )
-                    }
-                    .onFailure { err ->
-                        setStatus("Vault PDF export failed: ${err.message}", isError = true)
-                    }
-            }
         }
     }
 

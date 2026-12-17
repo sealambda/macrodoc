@@ -1,25 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.sealambda.macrodoc.ui
 
-import android.view.Surface
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -27,7 +20,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,13 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.CancellationException
 import uniffi.macrodoc_ffi.FfiCaptureProfile
-import uniffi.macrodoc_ffi.FfiSearchHit
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -55,7 +45,9 @@ fun ScannerScreen(
     uiState: ScannerUiState,
     captureActions: ScannerCaptureActions,
     vaultActions: VaultSyncActions,
+    curationActions: VaultCurationActions,
     packActions: ModelPackActions,
+    onConsumeRouteRequest: () -> Unit,
     onDismissStatus: () -> Unit,
     onCredentialScreenActive: (Boolean) -> Unit,
 ) {
@@ -63,20 +55,39 @@ fun ScannerScreen(
     var activeRoute by remember { mutableStateOf(ScannerRoute.SCANNER) }
     var backProgress by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(activeRoute) {
+    LaunchedEffect(uiState.navigateToRouteRequest) {
+        val target = uiState.navigateToRouteRequest
+        if (target != null) {
+            activeRoute = target
+            onConsumeRouteRequest()
+        }
+    }
+
+    LaunchedEffect(activeRoute, uiState.vaultUnlocked) {
         onCredentialScreenActive(activeRoute == ScannerRoute.SECURITY_SETTINGS)
         when (activeRoute) {
+            ScannerRoute.VAULT_GALLERY ->
+                if (
+                    uiState.vaultUnlocked && uiState.galleryItems.isEmpty() && !uiState.galleryBusy
+                ) {
+                    curationActions.onRefreshGallery()
+                }
             ScannerRoute.OUTBOX_JOBS -> vaultActions.onRefreshOutbox()
             ScannerRoute.MODEL_PACKS -> packActions.onRefreshPacks()
             else -> Unit
         }
     }
 
-    PredictiveBackHandler(enabled = activeRoute != ScannerRoute.SCANNER) { progress ->
+    val backEnabled = activeRoute != ScannerRoute.SCANNER || uiState.selectedDocId != null
+    PredictiveBackHandler(enabled = backEnabled) { progress ->
         try {
             progress.collect { event -> backProgress = event.progress }
             backProgress = 0f
-            activeRoute = ScannerRoute.SCANNER
+            if (activeRoute == ScannerRoute.VAULT_GALLERY && uiState.selectedDocId != null) {
+                curationActions.onCloseDocument()
+            } else {
+                activeRoute = ScannerRoute.SCANNER
+            }
         } catch (_: CancellationException) {
             backProgress = 0f
         }
@@ -96,7 +107,12 @@ fun ScannerScreen(
                 TopTelemetryBar(
                     uiState = uiState,
                     activeRoute = activeRoute,
-                    onSelectRoute = { activeRoute = it },
+                    onSelectRoute = { route ->
+                        if (route != ScannerRoute.VAULT_GALLERY && uiState.selectedDocId != null) {
+                            curationActions.onCloseDocument()
+                        }
+                        activeRoute = route
+                    },
                 )
 
                 uiState.statusMessage?.let { msg ->
@@ -114,6 +130,7 @@ fun ScannerScreen(
                     uiState = uiState,
                     captureActions = captureActions,
                     vaultActions = vaultActions,
+                    curationActions = curationActions,
                     packActions = packActions,
                     onNavigate = { activeRoute = it },
                 )
@@ -187,6 +204,7 @@ private fun ScannerRouteContent(
     uiState: ScannerUiState,
     captureActions: ScannerCaptureActions,
     vaultActions: VaultSyncActions,
+    curationActions: VaultCurationActions,
     packActions: ModelPackActions,
     onNavigate: (ScannerRoute) -> Unit,
 ) {
@@ -207,15 +225,13 @@ private fun ScannerRouteContent(
                 vaultActions = vaultActions,
                 onBack = { onNavigate(ScannerRoute.SCANNER) },
             )
-        ScannerRoute.VAULT_SEARCH ->
-            VaultSearchPane(
+        ScannerRoute.VAULT_GALLERY ->
+            VaultGalleryPane(
                 modifier = modifier,
                 uiState = uiState,
-                onUnlockVault = vaultActions.onUnlockVault,
-                onLockVault = vaultActions.onLockVault,
-                onSearchQueryChange = vaultActions.onSearchQueryChange,
-                onExecuteVaultSearch = vaultActions.onExecuteVaultSearch,
-                onExportVaultPdf = vaultActions.onExportVaultPdf,
+                vaultActions = vaultActions,
+                curationActions = curationActions,
+                onOpenSecuritySettings = { onNavigate(ScannerRoute.SECURITY_SETTINGS) },
                 onBack = { onNavigate(ScannerRoute.SCANNER) },
             )
         ScannerRoute.OUTBOX_JOBS ->
@@ -264,8 +280,8 @@ private fun TopTelemetryBar(
             label = { Text("Scan") },
         )
         FilterChip(
-            selected = activeRoute == ScannerRoute.VAULT_SEARCH,
-            onClick = { onSelectRoute(ScannerRoute.VAULT_SEARCH) },
+            selected = activeRoute == ScannerRoute.VAULT_GALLERY,
+            onClick = { onSelectRoute(ScannerRoute.VAULT_GALLERY) },
             label = {
                 val count = uiState.vaultStatus?.documentCount ?: 0uL
                 Text(if (uiState.vaultUnlocked) "Vault ($count)" else "Vault (Locked)")
@@ -328,136 +344,5 @@ private fun TopTelemetryBar(
                 Text(label)
             },
         )
-    }
-}
-
-@Composable
-private fun VaultSearchPane(
-    modifier: Modifier,
-    uiState: ScannerUiState,
-    onUnlockVault: () -> Unit,
-    onLockVault: () -> Unit,
-    onSearchQueryChange: (String) -> Unit,
-    onExecuteVaultSearch: (String) -> Unit,
-    onExportVaultPdf: (FfiSearchHit) -> Unit,
-    onBack: () -> Unit,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Encrypted Vault FTS5 Search", style = MaterialTheme.typography.titleLarge)
-            if (uiState.vaultUnlocked) {
-                OutlinedButton(onClick = onLockVault) { Text("Lock") }
-            } else {
-                Button(onClick = onUnlockVault) { Text("Unlock Vault") }
-            }
-        }
-
-        uiState.vaultStatus?.let { st ->
-            Text(
-                text =
-                    "Unlocked=${st.unlocked} · Docs=${st.documentCount} · Evicted=${st.evictedCount} · CAS=${st.residentBlobBytes} B",
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = onSearchQueryChange,
-                label = { Text("FTS5 / Trigram Query") },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-            )
-            Button(
-                onClick = { onExecuteVaultSearch(uiState.searchQuery) },
-                enabled = uiState.vaultUnlocked && !uiState.searchBusy,
-            ) {
-                Text("Search")
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(
-                onClick = {
-                    onSearchQueryChange("scan")
-                    onExecuteVaultSearch("scan")
-                },
-                enabled = uiState.vaultUnlocked,
-                label = { Text("Recent Scans") },
-            )
-            AssistChip(
-                onClick = {
-                    onSearchQueryChange("macrodoc:ocr-pending")
-                    onExecuteVaultSearch("macrodoc:ocr-pending")
-                },
-                enabled = uiState.vaultUnlocked,
-                label = { Text("OCR Pending") },
-            )
-        }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(uiState.searchHits, key = { it.docId }) { hit ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(hit.title, fontWeight = FontWeight.SemiBold)
-                            Text(hit.docDate, style = MaterialTheme.typography.labelMedium)
-                        }
-                        Text(
-                            text =
-                                "ID=${hit.docId} · RRF=${"%.4f".format(hit.rrfScore)} · Resident=${hit.localPdfResident}",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
-                        if (hit.snippet.isNotBlank()) {
-                            Text(hit.snippet, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (hit.needsReview) {
-                                Text(
-                                    text = "NEEDS_REVIEW",
-                                    color = Color(0xFFE65100),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.width(1.dp))
-                            }
-                            OutlinedButton(
-                                onClick = { onExportVaultPdf(hit) },
-                                enabled = uiState.vaultUnlocked && hit.localPdfResident,
-                            ) {
-                                Text("Export PDF")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Button(onClick = onBack) { Text("Back to Scanner") }
     }
 }
