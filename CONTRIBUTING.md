@@ -45,9 +45,6 @@ Before adding any crate, Gradle dependency, Python package, or training asset, v
 
 ## 5. Pre-PR Verification
 
-> [!NOTE]
-> Maintainers have not configured hosted GitHub Actions workflows yet; maintainers verify every pull request offline inside `nix develop --offline` before merge.
-
 Run these offline gates before opening a pull request and paste the results in the PR checklist:
 
 ```bash
