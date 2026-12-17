@@ -17,9 +17,9 @@ m-ios
 
 1. Regenerates Swift `UniFFI` bindings (`macrodoc_bindgen_uniffi`).
 2. Cross-compiles `libmacrodoc_ffi.a` for `aarch64-apple-ios` with sanitized host Xcode clang (zero Nix compiler flags leaked).
-3. Generates `apps/ios/Macrodoc.xcodeproj` from `apps/ios/project.yml` using `xcodegen`.
+3. Assembles `onnxruntime.framework` from the cached `ONNX Runtime` build, for Xcode to embed and sign.
 4. Builds `Macrodoc-Full`, `MacrodocTests`, and `Macrodoc-Sideload` with `DerivedData` isolated inside `.direnv/cache/xcode/`.
-5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
+5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, `onnxruntime.framework` as the only entry in each app's `Frameworks/`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
 
 Pass `--bundle-core-cv` to embed SHA-256-verified `core-cv` `.onnx` weights inside the app bundle (default builds omit all `.onnx` blobs):
 
@@ -31,7 +31,7 @@ m-ios --bundle-core-cv
 
 Enable Developer Mode on the iPhone and sign in to your Apple ID in Xcode (`Settings -> Accounts`). Store local signing variables inside gitignored `.direnv/secrets/signing.env` (`chmod 600`; see [Configure Release Signing](release-signing.md)); never commit Team IDs, `.p8` keys, or device `UDIDs` (`gitleaks` blocks them).
 
-To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first, and again after Rust changes: Xcode does not rebuild `libmacrodoc_ffi.a` or the Swift bindings. GUI builds also omit `libonnxruntime.dylib`, so use `m-ios-deploy` to test `OCR` and other model-backed features.
+To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first, and again after Rust changes: Xcode embeds and signs `onnxruntime.framework`, but does not rebuild it, `libmacrodoc_ffi.a`, or the Swift bindings. `m-ios-deploy` and `m-hw-ios` need the same `m-ios` outputs.
 
 Dry-run first:
 
@@ -47,7 +47,7 @@ m-ios-deploy build --variant full
 m-ios-deploy install --variant full --device "<DEVICE_UDID>"
 ```
 
-Archive `Macrodoc-Full` for TestFlight or App Store Connect using Cloud-Managed Distribution and a least-privilege App Store Connect `.p8` API key. Pass `--upload` to submit directly. Before live store upload, package dynamic `libonnxruntime.dylib` inside a signed `.framework` bundle to meet Apple `Frameworks/` rules:
+Archive `Macrodoc-Full` for TestFlight or App Store Connect using Cloud-Managed Distribution and a least-privilege App Store Connect `.p8` API key. Pass `--upload` to submit directly:
 
 ```bash
 m-ios-deploy archive

@@ -219,6 +219,30 @@ stage_core_cv_bundle() {
   done
 }
 
+# Older builds copied bare runtime dylibs into Frameworks/ after Xcode finished, and Xcode never
+# removes them. A bundle that still holds one would ship a library that no audit reads.
+assert_ios_frameworks_only_onnxruntime() {
+  local app_dir extra
+  for app_dir in "$@"; do
+    [ -d "$app_dir/Frameworks" ] || continue
+    extra="$(find "$app_dir/Frameworks" -mindepth 1 -maxdepth 1 ! -name onnxruntime.framework)"
+    if [ -n "$extra" ]; then
+      echo "FAIL: an app bundle may only hold onnxruntime.framework in Frameworks/. Delete the stale build directory ${app_dir%%/Build/Products/*} and rebuild. Found:" >&2
+      echo "$extra" >&2
+      exit 1
+    fi
+  done
+}
+
+# Xcode embeds the framework that `m-ios` assembles, and its copy phase names no cause when the
+# framework is absent.
+assert_ios_onnxruntime_framework_built() {
+  if [ ! -f "$REPO_ROOT/.direnv/cache/mobile-runtimes/ios/onnxruntime.framework/onnxruntime" ]; then
+    echo "FAIL: onnxruntime.framework is not built; run m-ios first" >&2
+    exit 1
+  fi
+}
+
 assert_android_so_aligned_and_clean() {
   local so="$1"
   local label="${2:-$so}"

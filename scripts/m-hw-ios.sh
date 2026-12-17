@@ -145,6 +145,7 @@ if [ -n "$BUNDLE_ID_PREFIX" ]; then
   EXTRA_XCODE_ARGS+=("PRODUCT_BUNDLE_IDENTIFIER=${BUNDLE_ID_PREFIX}.\$(TARGET_NAME:rfc1034identifier)")
 fi
 
+assert_ios_onnxruntime_framework_built
 macrodoc_run_apple /usr/bin/xcodebuild test \
   -project "$REPO_ROOT/apps/ios/Macrodoc.xcodeproj" \
   -scheme "$SCHEME" \
