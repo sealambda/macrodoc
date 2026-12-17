@@ -2,12 +2,13 @@
 name: Pull request text
 
 # Checks what a person writes about a change: the title, the description and
-# the commit messages. It runs again when the title or the description is
-# edited, which the build workflow does not, so ticking a self-review box
-# updates the check without rebuilding anything.
+# the commit messages, and the size of the change. It runs again when the
+# title, the description, or a label changes, which the build workflow does
+# not, so ticking a self-review box updates the check without rebuilding
+# anything.
 "on":
   pull_request:
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
 
 permissions: {}
 
@@ -29,6 +30,9 @@ jobs:
       # because the author of the pull request controls both.
       PR_TITLE: ${{ github.event.pull_request.title }}
       PR_BODY: ${{ github.event.pull_request.body }}
+      # `CONTRIBUTING.md` states both limits under "Size".
+      MAX_LINES: 400
+      MAX_COMMITS: 20
     steps:
       # The sections of `.github/PULL_REQUEST_TEMPLATE.md`. `AI assistance` is
       # optional there, so it is not required here.
@@ -76,6 +80,39 @@ jobs:
             fi
             if printf '%s\n' "$msg" | grep -qiE '^Co-authored-by:.*(claude|anthropic|gemini|openai|gpt|copilot|antigravity)'; then
               echo "::error::$sha names an AI as Co-authored-by; use 'Assisted-by: <tool> (<model>)'."
+              fail=1
+            fi
+          done
+          exit "$fail"
+      # Counts added plus removed lines against the merge base, so a branch
+      # that is behind its base does not count the base's own changes. Deleted
+      # files and renames are free. The `linguist-generated` list comes from
+      # the base, so a pull request cannot exempt its own files.
+      - name: Check the size of the change and of each commit
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'size-exempt') }}
+        shell: bash
+        run: |
+          count() {
+            git --attr-source="$BASE_SHA" diff --numstat -M --diff-filter=d "$@" \
+              -- ':(attr:!linguist-generated)' | awk '{ n += $1 + $2 } END { print n + 0 }'
+          }
+          help="Split it into a stack: see 'Size' in CONTRIBUTING.md."
+          fail=0
+          commits="$(git rev-list --count "$BASE_SHA..$HEAD_SHA")"
+          if [ "$commits" -gt "$MAX_COMMITS" ]; then
+            echo "::error::The pull request has $commits commits; the limit is $MAX_COMMITS. $help"
+            fail=1
+          fi
+          lines="$(count "$BASE_SHA...$HEAD_SHA")"
+          echo "Changed lines: $lines of $MAX_LINES. Commits: $commits of $MAX_COMMITS."
+          if [ "$lines" -gt "$MAX_LINES" ]; then
+            echo "::error::The pull request changes $lines lines; the limit is $MAX_LINES. $help"
+            fail=1
+          fi
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            lines="$(count "$sha^" "$sha")"
+            if [ "$lines" -gt "$MAX_LINES" ]; then
+              echo "::error::$sha changes $lines lines; the limit is $MAX_LINES per commit. $help"
               fail=1
             fi
           done

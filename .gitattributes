@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MPL-2.0
+# Files that a tool writes. GitHub collapses them in a diff, and the size check
+# of `.github/workflows/pull-request-text.yml` does not count them.
+Cargo.lock linguist-generated
+flake.lock linguist-generated
+uv.lock linguist-generated
+apps/android/gradle/verification-metadata.xml linguist-generated
+apps/ios/Macrodoc.xcodeproj/project.pbxproj linguist-generated
