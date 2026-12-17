@@ -131,3 +131,21 @@ nextest = "nextest"
 zipalign = "zipalign"
 typst = "typst"
 Typst = "Typst"
+
+# German/French/Spanish keywords strictly inside the multilingual Tier-0 query parser and its tests.
+[type.multilingual_query_parser]
+extend-glob = ["*query_parser.rs"]
+
+[type.multilingual_query_parser.extend-words]
+als = "als"
+aout = "aout"
+decembre = "decembre"
+dezember = "dezember"
+februar = "februar"
+januar = "januar"
+juli = "juli"
+juni = "juni"
+marz = "marz"
+oktober = "oktober"
+Supermarkt = "Supermarkt"
+unter = "unter"
