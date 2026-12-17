@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MPL-2.0
+# False positives in history under the default gitleaks rules, which the
+# hosted secret scan uses instead of `.gitleaks.toml`.
+
+# Public APK signing-certificate SHA-256 fingerprint. The scan reads every
+# branch, so the entry for 361c2c60 stays until no open branch holds that commit.
+361c2c60db0c065ff4d0b03e3661d0691dd4e326:packaging/fdroid/com.sealambda.macrodoc.fdroid.yml:generic-api-key:37
+bf459c43bfd2ab605b07a9865bb845ed994b9ab0:packaging/fdroid/com.sealambda.macrodoc.fdroid.yml:generic-api-key:37
+# Variable name `DOCSEG_SHARD_KEYS`.
+fbe2454cf362da16af7f389530670a2dba65d1f1:tools/cleanroom-ml/train_docseg_320.py:generic-api-key:371
+# Fixed password of the local `m-services` Paperless-ngx test container.
+001108c703ee8c8116a035d87bdea7332dd4854d:scripts/m-services.sh:curl-auth-user:213
+f71ba626b39a44bc49f408408177122b95a9eedb:scripts/m-services.sh:curl-auth-user:211
+1f70da2a707e6f1e15c85df0762251739cb822ca:nix/scripts.nix:curl-auth-user:665

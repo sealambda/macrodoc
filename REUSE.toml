@@ -14,10 +14,12 @@ SPDX-FileCopyrightText = "Macrodoc Contributors"
 [[annotations]]
 path = [
     ".cargo/**",
+    ".commitlintrc.yaml",
     ".config/**",
     ".editorconfig",
     ".github/**",
     ".gitleaks.toml",
+    ".gitleaksignore",
     ".gitignore",
     ".rumdl.toml",
     ".shellcheckrc",

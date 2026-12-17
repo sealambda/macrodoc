@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+# Checked in CI against the pull request title, which becomes the squashed
+# commit subject on `main`.
+extends:
+  - "@commitlint/config-conventional"

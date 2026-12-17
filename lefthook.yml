@@ -125,3 +125,7 @@ commit-msg:
           echo "FAIL: AI Co-authored-by trailers are disallowed by engineering policy." >&2
           exit 1
         fi
+        if printf '%s\n' "$msg" | grep -iE '^Assisted-by:' | grep -qvE '^Assisted-by: .+ \(.+\)$'; then
+          echo "FAIL: write the AI disclosure as 'Assisted-by: <tool> (<model>)'." >&2
+          exit 1
+        fi

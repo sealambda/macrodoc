@@ -160,7 +160,9 @@ in
           CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true \
           gcloud version >/dev/null
         typst --version >/dev/null
-        typst fonts --ignore-system-fonts --font-path "${toolchains.notoFontsCjk}/share/fonts" | grep -qi "Noto Sans CJK"
+        # Not `grep -q`: it exits on the first match, and under `pipefail` typst then
+        # fails the build with SIGPIPE (exit 141) when it is still writing.
+        typst fonts --ignore-system-fonts --font-path "${toolchains.notoFontsCjk}/share/fonts" | grep -i "Noto Sans CJK" >/dev/null
 
         # 5. Verify m-services preserves default status, exposes e2e and packs-up, and cleans up via EXIT trap
         smoke_repo="$TMPDIR/smoke-repo"
@@ -204,6 +206,9 @@ in
     pkgs.runCommand "macrodoc-repo-static-qa"
       {
         nativeBuildInputs = [ m-check ];
+        # lychee builds its TLS client even with `offline = true`, and on Linux that
+        # client refuses to start without a root store; the sandbox has none.
+        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
       }
       ''
         set -euo pipefail
