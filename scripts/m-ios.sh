@@ -111,10 +111,14 @@ if macrodoc_run_apple /usr/bin/nm -g "$EXT_FULL" 2> /dev/null | grep -q "macrodo
   exit 1
 fi
 
+assert_ios_frameworks_only_onnxruntime "$APP_FULL_DIR" "$APP_SIDELOAD_DIR"
 for bin in "$APP_FULL" "$EXT_FULL" "$APP_SIDELOAD" \
   "$APP_FULL_DIR/Frameworks/onnxruntime.framework/onnxruntime" \
   "$APP_SIDELOAD_DIR/Frameworks/onnxruntime.framework/onnxruntime"; do
-  test -f "$bin"
+  if [ ! -f "$bin" ]; then
+    echo "FAIL: missing binary $bin" >&2
+    exit 1
+  fi
   if macrodoc_run_apple /usr/bin/otool -L "$bin" | grep -E "CoreSpotlight|Photos\.framework|PHPhotoLibrary|libssl|libcrypto|libsqlite3"; then
     echo "FAIL: forbidden dynamic library in $bin" >&2
     exit 1

@@ -194,6 +194,8 @@ do_build() {
   fi
 
   mkdir -p "$DD_FULL" "$DD_SIDELOAD" "$SPM_CACHE"
+  # Checked before the build, because Xcode would seal a leftover dylib into the signature.
+  assert_ios_frameworks_only_onnxruntime "$APP_FULL_PATH" "$APP_SIDELOAD_PATH"
   local dest_args=()
   if [ -n "$DEVICE_ID" ]; then
     dest_args=(-destination "id=$DEVICE_ID" -allowProvisioningDeviceRegistration)
