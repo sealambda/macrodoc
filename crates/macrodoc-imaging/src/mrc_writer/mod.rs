@@ -115,6 +115,15 @@ pub struct StreamingPdfA3uBuilder {
     pub(super) id_hasher: Sha256,
 }
 
+/// A page ships as the 1-bit mask alone only if it holds nothing that the mask would drop.
+fn is_mask_only_page(
+    achromatic_fraction: f32,
+    max_bg_residual: f32,
+    colored_text_present: bool,
+) -> bool {
+    !colored_text_present && achromatic_fraction > 0.998 && max_bg_residual <= 0.04
+}
+
 impl StreamingPdfA3uBuilder {
     pub fn new(title: impl Into<String>) -> Self {
         let mut next_id = 1i32;
@@ -454,7 +463,8 @@ impl StreamingPdfA3uBuilder {
         fault_flip_jbig2_byte: Option<usize>,
     ) -> Result<(), PdfBuildError> {
         if acc.profile == CaptureProfile::ProfileAMrc {
-            let is_strict_achromatic = achromatic_fraction > 0.998 && max_bg_residual <= 0.04;
+            let is_strict_achromatic =
+                is_mask_only_page(achromatic_fraction, max_bg_residual, colored_text_present);
             if is_strict_achromatic {
                 self.emit_mrc_mono_page(&mut acc, fault_flip_jbig2_byte)?;
             } else {
@@ -655,7 +665,11 @@ impl StreamingPdfA3uBuilder {
     where
         F: FnMut(u32, u32, &mut [u8], &mut [u8]) -> Result<(), PdfBuildError>,
     {
-        let is_strict_achromatic = meta.achromatic_fraction > 0.998 && meta.max_bg_residual <= 0.04;
+        let is_strict_achromatic = is_mask_only_page(
+            meta.achromatic_fraction,
+            meta.max_bg_residual,
+            meta.colored_text_present,
+        );
         let mut acc = self.begin_page_stream(
             meta.width,
             meta.height,

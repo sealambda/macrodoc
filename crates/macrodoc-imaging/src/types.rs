@@ -449,7 +449,6 @@ pub struct IlluminationGrid {
 pub struct EnhancementParams {
     pub profile: CaptureProfile,
     pub white_balance_rgb: [f32; 3],
-    pub thermal_gamma: f32,
     pub allow_mono_short_circuit: bool,
     pub dpi: u32,
 }
@@ -459,7 +458,6 @@ impl Default for EnhancementParams {
         Self {
             profile: CaptureProfile::ProfileAMrc,
             white_balance_rgb: [1.0, 1.0, 1.0],
-            thermal_gamma: 1.0,
             allow_mono_short_circuit: true,
             dpi: 400,
         }
@@ -473,43 +471,6 @@ pub struct TileQualityStats {
     pub max_bg_residual: f32,
     pub colored_text_present: bool,
     pub glare_occluded_pixels: u32,
-    pub finger_moat_violation: bool,
-}
-
-/// Real-time 60fps viewfinder telemetry returned by GPU/CPU HUD pass.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct HudFrameMetrics {
-    pub doc_confidence: f32,
-    pub focus_mtf_center: f32,
-    pub focus_mtf_corner_ratio: f32,
-    pub glare_clipped_ratio: f32,
-    pub shadow_range_ratio: f32,
-    pub post_ois_omega_rad_s: f32,
-    pub angular_accel_rad_s2: f32,
-    pub tilt_deg: f32,
-    pub auto_shutter_green: bool,
-    pub two_page_book_detected: bool,
-    pub thumb_touches_ink_moat: bool,
-    pub margin_thumb_warning: bool,
-}
-
-impl Default for HudFrameMetrics {
-    fn default() -> Self {
-        Self {
-            doc_confidence: 0.0,
-            focus_mtf_center: 0.0,
-            focus_mtf_corner_ratio: 0.0,
-            glare_clipped_ratio: 0.0,
-            shadow_range_ratio: 0.0,
-            post_ois_omega_rad_s: 0.0,
-            angular_accel_rad_s2: 0.0,
-            tilt_deg: 0.0,
-            auto_shutter_green: false,
-            two_page_book_detected: false,
-            thumb_touches_ink_moat: false,
-            margin_thumb_warning: false,
-        }
-    }
 }
 
 #[cfg(test)]

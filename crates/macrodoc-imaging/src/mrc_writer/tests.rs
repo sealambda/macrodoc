@@ -8,6 +8,7 @@ use super::pdf_stream::{resolve_pdf_timestamp_secs, unix_seconds_to_utc_ymdhms};
 use super::{
     PdfAttachment, PdfAttachmentRelationship, PdfPageInput, PdfTextSpan, StreamingPdfA3uBuilder,
     StreamingPdfPageMeta, build_pdfa_3u_document, build_pdfa_3u_document_with_attachments,
+    is_mask_only_page,
 };
 
 fn write_artifact(name: &str, bytes: &[u8]) {
@@ -491,4 +492,14 @@ fn profile_b_forensic_streams_multi_band_strips_without_full_frame_alloc() {
     )
     .unwrap();
     assert_eq!(pixmaps.len(), 1);
+}
+
+#[test]
+fn pale_highlight_or_colored_text_keeps_the_background_layer() {
+    assert!(is_mask_only_page(0.9995, 0.01, false));
+    assert!(
+        !is_mask_only_page(0.99, 0.01, false),
+        "1% of the page has color"
+    );
+    assert!(!is_mask_only_page(0.9995, 0.01, true));
 }
