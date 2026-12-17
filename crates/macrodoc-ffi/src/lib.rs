@@ -9,6 +9,7 @@
 //!   tensors, displacement grids, or PDF bytes ever cross `RustBuffer`.
 
 pub mod android_jni;
+pub mod android_vault_jni;
 pub mod frame_plane;
 
 mod control_curation;

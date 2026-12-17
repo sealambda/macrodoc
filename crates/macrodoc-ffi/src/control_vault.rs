@@ -30,6 +30,12 @@ fn vault_sessions() -> &'static Mutex<HashMap<PathBuf, VaultSessionKeyring>> {
     VAULT_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(crate) fn is_vault_unlocked(root: &Path) -> bool {
+    lock_unpoisoned(vault_sessions())
+        .get(root)
+        .is_some_and(VaultSessionKeyring::is_unlocked)
+}
+
 pub(crate) fn copy_unlocked_db_key(root: &Path) -> Option<[u8; 32]> {
     let sessions = lock_unpoisoned(vault_sessions());
     let keyring = sessions.get(root)?;
@@ -204,8 +210,17 @@ pub(crate) fn vault_status(vault_root: String) -> Result<FfiVaultStatus, FfiCont
 
 pub(crate) fn lock_vault(vault_root: String) -> Result<(), FfiControlError> {
     let root = normalize_root_path(&vault_root)?;
-    let mut sessions = lock_unpoisoned(vault_sessions());
-    if let Some(mut keyring) = sessions.remove(&root) {
+    // The session goes first: a data-plane read in progress checks it before it hands out bytes.
+    let removed = lock_unpoisoned(vault_sessions()).remove(&root);
+    if let Some(mut keyring) = removed {
+        if let Ok(k_db) = keyring.k_db() {
+            let db_path = root.join("db/macrodoc.sqlite");
+            if db_path.is_file()
+                && let Ok(conn) = open_vault_db(&db_path, k_db)
+            {
+                conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").ok();
+            }
+        }
         let _ = keyring.on_screen_lock();
     }
     Ok(())
