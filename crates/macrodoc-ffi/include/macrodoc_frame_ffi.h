@@ -101,12 +101,13 @@ int32_t macrodoc_frame_plane_map_page_thumbnail_rgba8(MacrodocEngineHandle* engi
 int32_t macrodoc_frame_plane_release_page_thumbnail(MacrodocEngineHandle* engine,
                                                     uint64_t page_handle);
 
-// Zero-Copy POSIX FD Import / Export (HPKE Ingress & Decrypted PDF Export)
+// Zero-Copy POSIX FD Import / Active-Batch Export (HPKE Ingress & Active Batch PDF/A-3u Export)
 int32_t macrodoc_frame_plane_seal_import_fd_hpke(int32_t source_fd, const uint8_t pk_ingress_32[32],
                                                  int32_t dest_hpke_fd);
 
-int32_t macrodoc_frame_plane_stream_decrypted_pdf_to_fd(MacrodocEngineHandle* engine,
-                                                        const char* doc_ulid_cstr, int32_t dest_fd);
+int32_t macrodoc_frame_plane_export_active_batch_pdf_to_fd(MacrodocEngineHandle* engine,
+                                                           const char* doc_ulid_cstr,
+                                                           int32_t dest_fd);
 
 // OS Memory/Thermal Pressure
 void macrodoc_frame_plane_notify_system_pressure(MacrodocEngineHandle* engine,

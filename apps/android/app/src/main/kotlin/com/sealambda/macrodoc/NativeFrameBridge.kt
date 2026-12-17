@@ -70,7 +70,7 @@ object NativeFrameBridge {
 
     external fun redewarpPage(enginePtr: Long, pageHandle: Long, profileMode: Int): Int
 
-    external fun streamDecryptedPdfToFd(enginePtr: Long, docUlid: String, destFd: Int): Int
+    external fun exportActiveBatchPdfToFd(enginePtr: Long, docUlid: String, destFd: Int): Int
 
     external fun sealImportFdHpke(srcFd: Int, dstFd: Int, pkIngress32: ByteArray): Int
 
@@ -80,5 +80,5 @@ object NativeFrameBridge {
         enginePtr: Long,
         docUlid: String,
         destPfd: ParcelFileDescriptor,
-    ): Int = destPfd.use { pfd -> streamDecryptedPdfToFd(enginePtr, docUlid, pfd.fd) }
+    ): Int = destPfd.use { pfd -> exportActiveBatchPdfToFd(enginePtr, docUlid, pfd.fd) }
 }

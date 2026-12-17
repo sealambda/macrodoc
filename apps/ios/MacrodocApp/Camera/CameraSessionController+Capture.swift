@@ -172,6 +172,7 @@ extension CameraSessionController {
     }
 
     nonisolated internal func processViewfinderSampleBuffer(_ sampleBuffer: CMSampleBuffer) {
+        guard !overlayPausedLock.withLock({ $0 }) else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let tsNs = UInt64(max(0, CMTimeGetSeconds(pts)) * 1_000_000_000.0)
         let shouldAnalyze = viewfinderLastNsLock.withLock { lastNs -> Bool in

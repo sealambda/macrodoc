@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Single shipped document/page execution pipeline shared by both the C ABI
-//! (`macrodoc_frame_plane_stream_decrypted_pdf_to_fd`) and `macrodoc-pipeline-bench` / E2E suites.
+//! (`macrodoc_frame_plane_export_active_batch_pdf_to_fd`) and `macrodoc-pipeline-bench` / E2E suites.
 //!
 //! Coordinates encrypted `VolatileSpool` strip assembly, deterministic table-driven
 //! `macrodoc-imaging` CPU tile execution, 256-row streaming `rxing` barcode consensus,

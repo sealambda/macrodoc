@@ -79,9 +79,10 @@ pub mod android_exports {
     use crate::frame_plane::{
         MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, macrodoc_engine_create,
         macrodoc_frame_plane_analyze_viewfinder, macrodoc_frame_plane_clear_batch,
+        macrodoc_frame_plane_export_active_batch_pdf_to_fd,
         macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
         macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_seal_import_fd_hpke,
-        macrodoc_frame_plane_stream_decrypted_pdf_to_fd, macrodoc_frame_plane_submit_still_capture,
+        macrodoc_frame_plane_submit_still_capture,
     };
 
     #[link(name = "android")]
@@ -419,7 +420,7 @@ pub mod android_exports {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_streamDecryptedPdfToFd<
+    pub extern "system" fn Java_com_sealambda_macrodoc_NativeFrameBridge_exportActiveBatchPdfToFd<
         'caller,
     >(
         mut unowned_env: EnvUnowned<'caller>,
@@ -439,7 +440,7 @@ pub mod android_exports {
                 };
                 // SAFETY: `engine_ptr` is a valid handle and `c_ulid` is a valid NUL-terminated string.
                 let rc = unsafe {
-                    macrodoc_frame_plane_stream_decrypted_pdf_to_fd(
+                    macrodoc_frame_plane_export_active_batch_pdf_to_fd(
                         engine_ptr as usize as *mut MacrodocEngineHandle,
                         c_ulid.as_ptr(),
                         dest_fd,

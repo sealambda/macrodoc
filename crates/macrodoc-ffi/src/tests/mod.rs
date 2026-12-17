@@ -19,10 +19,10 @@ use std::sync::Arc;
 use crate::frame_plane::{
     MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, MacrodocPixelFormat,
     macrodoc_engine_create, macrodoc_engine_destroy, macrodoc_frame_plane_analyze_viewfinder,
-    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_map_page_thumbnail_rgba8,
-    macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
-    macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_thumbnail,
-    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_stream_decrypted_pdf_to_fd,
+    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
+    macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
+    macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
+    macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_seal_import_fd_hpke,
     macrodoc_frame_plane_submit_still_capture,
 };
 
@@ -139,7 +139,11 @@ impl TestFrameEngine {
         let title_c = CString::new(title).unwrap();
         // SAFETY: `self.0` is live, `title_c` is NUL-terminated, and `fd` is open writable.
         unsafe {
-            macrodoc_frame_plane_stream_decrypted_pdf_to_fd(self.0.as_ptr(), title_c.as_ptr(), fd)
+            macrodoc_frame_plane_export_active_batch_pdf_to_fd(
+                self.0.as_ptr(),
+                title_c.as_ptr(),
+                fd,
+            )
         }
     }
 
