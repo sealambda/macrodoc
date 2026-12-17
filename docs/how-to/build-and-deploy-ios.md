@@ -17,9 +17,9 @@ m-ios
 
 1. Regenerates Swift `UniFFI` bindings (`macrodoc_bindgen_uniffi`).
 2. Cross-compiles `libmacrodoc_ffi.a` for `aarch64-apple-ios` with sanitized host Xcode clang (zero Nix compiler flags leaked).
-3. Generates `apps/ios/Macrodoc.xcodeproj` from `apps/ios/project.yml` using `xcodegen`.
+3. Assembles `onnxruntime.framework` from the cached `ONNX Runtime` build, for Xcode to embed and sign.
 4. Builds `Macrodoc-Full`, `MacrodocTests`, and `Macrodoc-Sideload` with `DerivedData` isolated inside `.direnv/cache/xcode/`.
-5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
+5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, `onnxruntime.framework` as the only entry in each app's `Frameworks/`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
 
 Pass `--bundle-core-cv` to embed SHA-256-verified `core-cv` `.onnx` weights inside the app bundle (default builds omit all `.onnx` blobs):
 

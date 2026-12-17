@@ -194,8 +194,16 @@ do_build() {
   fi
 
   mkdir -p "$DD_FULL" "$DD_SIDELOAD" "$SPM_CACHE"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    assert_ios_onnxruntime_framework_built
+  fi
   # Checked before the build, because Xcode would seal a leftover dylib into the signature.
-  assert_ios_frameworks_only_onnxruntime "$APP_FULL_PATH" "$APP_SIDELOAD_PATH"
+  if [ "$VARIANT" = "full" ] || [ "$VARIANT" = "both" ]; then
+    assert_ios_frameworks_only_onnxruntime "$APP_FULL_PATH"
+  fi
+  if [ "$VARIANT" = "sideload" ] || [ "$VARIANT" = "both" ]; then
+    assert_ios_frameworks_only_onnxruntime "$APP_SIDELOAD_PATH"
+  fi
   local dest_args=()
   if [ -n "$DEVICE_ID" ]; then
     dest_args=(-destination "id=$DEVICE_ID" -allowProvisioningDeviceRegistration)
@@ -370,6 +378,7 @@ do_archive() {
   local export_plist="$ARCHIVE_BASE/ExportOptions.plist"
   mkdir -p "$ARCHIVE_BASE" "$EXPORT_DIR" "$SPM_CACHE"
   if [ "$DRY_RUN" -eq 0 ]; then
+    assert_ios_onnxruntime_framework_built
     rm -rf "$ARCHIVE_PATH" "$EXPORT_DIR"
     mkdir -p "$EXPORT_DIR"
     cat > "$export_plist" << PLIST

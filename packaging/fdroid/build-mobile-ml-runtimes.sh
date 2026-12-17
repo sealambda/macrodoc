@@ -271,6 +271,8 @@ build_ios() {
   mkdir -p "${FRAMEWORK}"
   cp -f "${OUT_BASE}/libonnxruntime.dylib" "${FRAMEWORK}/onnxruntime"
   run_apple /usr/bin/install_name_tool -id "@rpath/onnxruntime.framework/onnxruntime" "${FRAMEWORK}/onnxruntime"
+  # The manifest that ONNX Runtime ships for its iOS package. It declares more than this build
+  # uses: the dylib imports `stat` and `fstat` (file timestamps), but no UserDefaults or boot-time API.
   install -m 644 "${ORT_SRC}/js/react_native/ios/PrivacyInfo.xcprivacy" "${FRAMEWORK}/PrivacyInfo.xcprivacy"
   cat > "${FRAMEWORK}/Info.plist" << PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -289,6 +291,10 @@ build_ios() {
 	<string>FMWK</string>
 	<key>CFBundleShortVersionString</key>
 	<string>${ORT_VERSION}</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>iPhoneOS</string>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>${ORT_VERSION}</string>
 	<key>MinimumOSVersion</key>
