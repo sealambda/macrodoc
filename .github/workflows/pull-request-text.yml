@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Pull request text
+
+# Checks what a person writes about a change: the title, the description and
+# the commit messages. It runs again when the title or the description is
+# edited, which the build workflow does not, so ticking a self-review box
+# updates the check without rebuilding anything.
+"on":
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  text:
+    name: pull request text
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # Passed through the environment and never expanded into a script,
+      # because the author of the pull request controls both.
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+    steps:
+      # The sections of `.github/PULL_REQUEST_TEMPLATE.md`. `AI assistance` is
+      # optional there, so it is not required here.
+      - name: Check the description against the template
+        shell: bash
+        run: |
+          body="$(tr -d '\r' <<< "$PR_BODY")"
+          fail=0
+          for section in Why Change Verification Self-review; do
+            if ! grep -qxF "## $section" <<< "$body"; then
+              echo "::error::The description has no '## $section' section. Keep the sections of the pull request template."
+              fail=1
+            fi
+          done
+          review="$(awk '/^## /{on = ($0 == "## Self-review")} on' <<< "$body")"
+          if grep -qE '^\s*[-*] \[ \]' <<< "$review"; then
+            echo "::error::The self-review list has an unticked box. Tick each one when it is true."
+            fail=1
+          elif ! grep -qiE '^\s*[-*] \[x\]' <<< "$review"; then
+            echo "::error::The self-review list is empty. Keep the list of the pull request template."
+            fail=1
+          fi
+          exit "$fail"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      # Pull requests land by squash, so the title becomes the commit subject
+      # on `main`.
+      - name: Check that the title is a Conventional Commit
+        shell: bash
+        run: printf '%s\n' "$PR_TITLE" | nix shell --inputs-from . nixpkgs#commitlint --command commitlint
+      # The per-commit loop is the DCO 1.1 evidence, because the squashed
+      # commit is written by whoever merges.
+      - name: Check every commit for DCO sign-off and AI co-authors
+        shell: bash
+        run: |
+          fail=0
+          for sha in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
+            msg="$(git log -1 --format=%B "$sha")"
+            if ! printf '%s\n' "$msg" | grep -qE '^Signed-off-by: .+ <[^<>@]+@[^<>@]+>$'; then
+              echo "::error::$sha has no DCO 1.1 'Signed-off-by: Name <email>' trailer (git commit -s)."
+              fail=1
+            fi
+            if printf '%s\n' "$msg" | grep -qiE '^Co-authored-by:.*(claude|anthropic|gemini|openai|gpt|copilot|antigravity)'; then
+              echo "::error::$sha names an AI as Co-authored-by; use 'Assisted-by: <tool> (<model>)'."
+              fail=1
+            fi
+          done
+          exit "$fail"
