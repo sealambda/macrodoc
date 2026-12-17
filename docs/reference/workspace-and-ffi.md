@@ -10,7 +10,7 @@ flowchart TD
     ML["Tier 1: macrodoc-ml\n(#![forbid(unsafe_code)])"]
     VLT["Tier 1: macrodoc-vault\n(narrow unsafe: mlock/mmap/SQLCipher)"]
     ENG["Tier 2: macrodoc-engine\n(#![forbid(unsafe_code)])"]
-    FFI["Tier 3: macrodoc-ffi\n(UniFFI + 15-fn C ABI + Rust JNI)"]
+    FFI["Tier 3: macrodoc-ffi\n(UniFFI + C ABI + Rust JNI)"]
     TLS["Tier 3: macrodoc-tools\n(host CLI binaries only)"]
 
     ML --> IMG
@@ -34,7 +34,7 @@ flowchart TD
 
 ### Data Plane (`crates/macrodoc-ffi/include/macrodoc_frame_ffi.h`)
 
-The C11 / C++20 header exports 15 `extern "C"` functions compiled cleanly under `-std=c11 -Wc++-compat -Werror` and `-std=c++20 -Werror`. Every function passes opaque handles (`IOSurfaceRef` / `AHardwareBuffer*`), POSIX `int fd`, or small fixed structs and runs inside a `catch_unwind` barrier:
+The C11 / C++20 header exports `extern "C"` functions compiled cleanly under `-std=c11 -Wc++-compat -Werror` and `-std=c++20 -Werror`. Every function passes opaque handles (`IOSurfaceRef` / `AHardwareBuffer*`), POSIX `int fd`, or small fixed structs and runs inside a `catch_unwind` barrier:
 
 | Group | Exported C Functions |
 | :--- | :--- |
@@ -42,6 +42,7 @@ The C11 / C++20 header exports 15 `extern "C"` functions compiled cleanly under 
 | Viewfinder & IMU (2) | `macrodoc_frame_plane_push_imu_sample`, `macrodoc_frame_plane_analyze_viewfinder` |
 | Still Capture & Batch (5) | `macrodoc_frame_plane_submit_still_capture`, `macrodoc_frame_plane_clear_batch`, `macrodoc_frame_plane_reorder_pages`, `macrodoc_frame_plane_get_page_flags`, `macrodoc_frame_plane_set_page_barcode_hint` |
 | Interactive Review & Thumbnails (3) | `macrodoc_frame_plane_redewarp_page`, `macrodoc_frame_plane_map_page_thumbnail_rgba8`, `macrodoc_frame_plane_release_page_thumbnail` |
+| Hold-to-Compare & Image Import (3) | `macrodoc_frame_plane_map_page_compare_rgba8`, `macrodoc_frame_plane_release_page_compare`, `macrodoc_frame_plane_ingest_imported_rgba8` |
 | POSIX FD Import / Export (2) | `macrodoc_frame_plane_seal_import_fd_hpke`, `macrodoc_frame_plane_export_active_batch_pdf_to_fd` |
 | OS Pressure (1) | `macrodoc_frame_plane_notify_system_pressure` |
 

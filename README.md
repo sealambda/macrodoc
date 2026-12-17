@@ -24,7 +24,7 @@ Every rectified pixel comes strictly from backward sampling camera measurements 
 
 ```mermaid
 flowchart LR
-    IOS["apps/ios\n(SwiftUI + CryptoKit ShareExt)"] --> FFI["macrodoc-ffi\n(UniFFI + 15-fn C ABI + Rust JNI)"]
+    IOS["apps/ios\n(SwiftUI + CryptoKit ShareExt)"] --> FFI["macrodoc-ffi\n(UniFFI + C ABI + Rust JNI)"]
     AND["apps/android\n(Compose + API 37)"] --> FFI
     FFI --> ENG["macrodoc-engine\n(page_pipeline, governor, packs, outbox, sync)"]
     ENG --> IMG["macrodoc-imaging\n(G=H+delta, CPU tiles, JBIG2 Seg 39, PDF/A-3u)"]
@@ -38,7 +38,7 @@ flowchart LR
 | [`crates/macrodoc-ml`](crates/macrodoc-ml/README.md) | Tier 1 (`#![forbid(unsafe_code)]`): offline `ort`, LM-free `PP-OCRv5` `CTC`, `rxing`, grounded extraction, SHA-256 registry |
 | [`crates/macrodoc-vault`](crates/macrodoc-vault/README.md) | Tier 1: `MDOCSTR2`, `MDOCHPK1`, `MDOCBAK1`, `HKDF` keyring, encrypted spool, `SQLCipher` + `FTS5` CAS |
 | [`crates/macrodoc-engine`](crates/macrodoc-engine/README.md) | Tier 2 (`#![forbid(unsafe_code)]`): shipped `page_pipeline`, OS governor, signed model packs, `AFU` outbox, TLS/SSRF, PDF audit, sync |
-| [`crates/macrodoc-ffi`](crates/macrodoc-ffi/README.md) | Tier 3: `UniFFI` `< 4 KiB` control plane, 15-function `extern "C"` data plane, direct Rust Android `JNI` |
+| [`crates/macrodoc-ffi`](crates/macrodoc-ffi/README.md) | Tier 3: `UniFFI` `< 4 KiB` control plane, `extern "C"` data plane, direct Rust Android `JNI` |
 | [`crates/macrodoc-tools`](crates/macrodoc-tools/README.md) | Tier 3: host CLIs (`macrodoc-pipeline-bench`, `macrodoc-validate-mesh`, `macrodoc-bench-eval`, `macrodoc-pack-tool`) |
 | `apps/{ios,android}` | Native `iOS 27` (`SwiftUI`) and `Pixel Android 17` (`Jetpack Compose`) mobile shells |
 | `python/src/macrodoc_dev` | Unified `uv`-managed Python CLI (`pyproject.toml` + `uv.lock`) for QA, local services, benchmarks, icon rendering, and clean-room ML |

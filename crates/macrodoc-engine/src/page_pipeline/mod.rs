@@ -36,9 +36,10 @@ use crate::memory_governor::{GovernorError, MemoryGovernor};
 use band_render::process_page_direct_band_stream;
 use ocr_stage::{OcrLayoutSessions, process_page_with_ocr};
 
+pub use band_render::render_aligned_compare_pair_rgba8;
 pub use prepare::{
-    build_page_illumination, downsample_rgb8_nearest, grid_in_proxy_space, prepare_page_from_rgb8,
-    spool_rgb8_strips,
+    build_page_illumination, downsample_rgb8_nearest, fit_page_dims, grid_in_proxy_space,
+    prepare_page_from_rgb8, spool_rgb8_strips,
 };
 
 pub const OCR_PENDING_TAG: &str = "macrodoc:ocr-pending";

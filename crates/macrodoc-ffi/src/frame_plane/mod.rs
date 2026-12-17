@@ -13,6 +13,7 @@
 
 mod c_abi;
 mod capture;
+mod compare_import;
 mod export;
 mod geometry;
 mod surface;
@@ -57,6 +58,10 @@ pub use c_abi::{
     macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_thumbnail,
     macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
     macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
+};
+pub use compare_import::{
+    macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
+    macrodoc_frame_plane_release_page_compare,
 };
 
 pub(crate) use export::{clear_engine_active_batch, export_active_batch_pipeline_output};
@@ -166,6 +171,9 @@ struct ImuSample {
     tilt_deg: f32,
 }
 
+type ComparePair = (Arc<Vec<u8>>, Arc<Vec<u8>>);
+type CompareCacheEntry = (Arc<Vec<u8>>, Arc<Vec<u8>>, u32, u32);
+
 struct StoredPage {
     batch_session_id: u64,
     order_index: u64,
@@ -191,6 +199,7 @@ struct StoredPage {
     thumbnail_rgba: Option<Arc<Vec<u8>>>,
     thumb_w: u32,
     thumb_h: u32,
+    compare_cache: Option<CompareCacheEntry>,
 }
 
 pub(crate) fn resolve_ort_runtime_config() -> OrtRuntimeConfig {
@@ -232,6 +241,8 @@ pub struct MacrodocEngineHandle {
     /// Keeps mapped thumbnail buffers pinned alive across concurrent `clear_batch`/`redewarp_page`
     /// calls until the caller explicitly invokes `macrodoc_frame_plane_release_page_thumbnail`.
     mapped_thumbnails: Mutex<HashMap<u64, Arc<Vec<u8>>>>,
+    /// Keeps mapped Hold-to-Compare Before/After buffers pinned alive until `release_page_compare`.
+    mapped_compare: Mutex<HashMap<u64, ComparePair>>,
     active_batch_session_id: Mutex<Option<u64>>,
     next_page_id: Mutex<u64>,
     tile_scheduler: Mutex<OutputTilePoolScheduler>,
@@ -272,6 +283,7 @@ impl MacrodocEngineHandle {
             imu_ring: Mutex::new(Vec::with_capacity(64)),
             pages: Mutex::new(HashMap::new()),
             mapped_thumbnails: Mutex::new(HashMap::new()),
+            mapped_compare: Mutex::new(HashMap::new()),
             active_batch_session_id: Mutex::new(None),
             next_page_id: Mutex::new(1),
             tile_scheduler: Mutex::new(OutputTilePoolScheduler::new()),

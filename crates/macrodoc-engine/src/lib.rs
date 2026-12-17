@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Core application orchestration across eleven modules:
-//! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline.
+//! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline & Hold-to-Compare.
 //! - [`document_record`]: canonical `macrodoc.record.v1` JSON payload embedded as `/AF` `macrodoc.json`.
 //! - [`pdf_scrub`]: lossless `PDF/A-3u -> PDF/A-2u` clean-share metadata scrubber for Macrodoc scans.
 //! - [`memory_governor`]: OS-pressure memory and thermal backpressure state machine.
@@ -56,8 +56,9 @@ pub use page_pipeline::{
     OCR_REVIEW_NEEDED_TAG, PageCaptureInput, PageSource, PipelineError, PipelineOutput,
     PipelineRuntime, PreparedPageJob, RESIDENT_BATCH_SOURCE_CAP_BYTES, SPOOL_STRIP_ROWS,
     SpooledSourceStrip, build_page_illumination, downsample_rgb8_nearest,
-    execute_prepared_pipeline, grid_in_proxy_space, prepare_page_from_rgb8,
-    run_rgb8_pages_pipeline, run_rgb8_pages_pipeline_with_options, spool_rgb8_strips,
+    execute_prepared_pipeline, fit_page_dims, grid_in_proxy_space, prepare_page_from_rgb8,
+    render_aligned_compare_pair_rgba8, run_rgb8_pages_pipeline,
+    run_rgb8_pages_pipeline_with_options, spool_rgb8_strips,
 };
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use pdf_import::inspect_and_import_pdf;

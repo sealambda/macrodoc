@@ -1,6 +1,6 @@
 [package]
 name = "macrodoc-ffi"
-description = "Two-plane mobile FFI boundary: UniFFI control plane, 15-function zero-copy C ABI data plane, and direct Rust Android JNI exports"
+description = "Two-plane mobile FFI boundary: UniFFI control plane, zero-copy C ABI data plane, and direct Rust Android JNI exports"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true
