@@ -25,6 +25,7 @@ extend-exclude = [
 GTINs = "GTINs"
 PNGs = "PNGs"
 WorldWriteableFiles = "WorldWriteableFiles"
+inpt333 = "inpt333"
 
 [default.extend-words]
 ANE = "ANE"

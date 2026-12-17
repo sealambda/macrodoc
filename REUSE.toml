@@ -31,7 +31,6 @@ path = [
     ".yamlfmt",
     ".yamllint.yml",
     "AGENTS.md",
-    "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md",
     "Cargo.lock",
     "Cargo.toml",
@@ -88,6 +87,14 @@ path = [
 precedence = "aggregate"
 SPDX-FileCopyrightText = "Macrodoc Contributors"
 SPDX-License-Identifier = "MPL-2.0"
+
+[[annotations]]
+path = [
+    "CODE_OF_CONDUCT.md",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "Organization for Ethical Source (Contributor Covenant 3.0), adapted by Macrodoc Contributors"
+SPDX-License-Identifier = "CC-BY-SA-4.0"
 
 [[annotations]]
 path = [
