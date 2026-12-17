@@ -36,6 +36,7 @@ pub(crate) fn current_models_root() -> Option<PathBuf> {
     models_root_lock().read().ok().and_then(|g| g.clone())
 }
 
+#[cfg(not(target_os = "ios"))]
 pub(crate) fn current_models_epoch() -> u64 {
     MODELS_EPOCH.load(Ordering::Acquire)
 }

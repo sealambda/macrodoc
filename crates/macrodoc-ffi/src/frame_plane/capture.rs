@@ -12,16 +12,21 @@ use macrodoc_engine::page_pipeline::{
     ILLUM_H, ILLUM_W, PageSource, RESIDENT_BATCH_SOURCE_CAP_BYTES, SPOOL_STRIP_ROWS,
     SpooledSourceStrip, build_page_illumination, fit_page_dims,
 };
+#[cfg(not(target_os = "ios"))]
+use macrodoc_engine::sensor_quad_to_display_uv;
 use macrodoc_engine::{
-    RotationDeg, display_quad_to_sensor_uv, is_valid_display_quad, sensor_quad_to_display_uv,
+    RotationDeg, display_quad_to_sensor_uv, is_valid_display_quad,
     upright_full_frame_quad_sensor_uv,
 };
 use macrodoc_imaging::CaptureProfile;
 use macrodoc_imaging::arap_solver::{ArapConfig, estimate_page_aspect_and_dims};
 use macrodoc_imaging::grid_raster::rasterize_displacement_grid;
-use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp, decode_barcodes_with_consensus};
+#[cfg(not(target_os = "ios"))]
+use macrodoc_ml::build_docseg_ycrcb_hp;
+use macrodoc_ml::{DecodedBarcode, decode_barcodes_with_consensus};
 use macrodoc_vault::VolatileSpool;
 
+#[cfg(not(target_os = "ios"))]
 use super::docseg_quad::extract_docseg_quad_sensor_uv;
 use super::geometry::{build_arap_mesh_from_quad, render_dewarped_thumbnail_rgba8};
 use super::glare::compute_glare_clipped_ratio;
@@ -31,7 +36,8 @@ use super::{
     VF_W,
 };
 
-const FULL_DISPLAY_QUAD: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+pub(super) const FULL_DISPLAY_QUAD: [[f32; 2]; 4] =
+    [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
 
 /// Removes its spool handles on drop; clear `handles` once something else owns them.
 struct SpoolHandlesGuard<'a> {
@@ -189,22 +195,28 @@ fn resolve_still_quad(
         );
     }
 
-    let vf_rgb = if proxy_w == VF_W && proxy_h == VF_H {
-        None
-    } else {
-        Some(locked.downsample_roi_rgb8(roi, VF_W, VF_H))
-    };
-    let nn_buf = build_docseg_ycrcb_hp(vf_rgb.as_deref().unwrap_or(proxy_rgb8), VF_W, VF_H);
-    if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf)
-        && let Some((_conf, sensor_quad)) = extract_docseg_quad_sensor_uv(&ds_out)
+    // Optional ONNX DocSeg quad extraction for platforms without an external detector (e.g. Android).
+    #[cfg(not(target_os = "ios"))]
     {
-        let disp_quad = sensor_quad_to_display_uv(sensor_quad, rotation_deg);
-        return (
-            disp_quad,
-            display_quad_to_sensor_uv(disp_quad, rotation_deg),
-            false,
-        );
+        let vf_rgb = if proxy_w == VF_W && proxy_h == VF_H {
+            None
+        } else {
+            Some(locked.downsample_roi_rgb8(roi, VF_W, VF_H))
+        };
+        let nn_buf = build_docseg_ycrcb_hp(vf_rgb.as_deref().unwrap_or(proxy_rgb8), VF_W, VF_H);
+        if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf)
+            && let Some((_conf, sensor_quad)) = extract_docseg_quad_sensor_uv(&ds_out)
+        {
+            let disp_quad = sensor_quad_to_display_uv(sensor_quad, rotation_deg);
+            return (
+                disp_quad,
+                display_quad_to_sensor_uv(disp_quad, rotation_deg),
+                false,
+            );
+        }
     }
+    #[cfg(target_os = "ios")]
+    let _ = (eng, locked, roi, proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
 
     (
         FULL_DISPLAY_QUAD,
@@ -461,14 +473,19 @@ fn resolve_imported_quad(
     {
         return (q, false);
     }
-    let (proxy_w, proxy_h) = proxy_dims;
-    let vf_rgb = macrodoc_engine::downsample_rgb8_box(proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
-    let nn_buf = build_docseg_ycrcb_hp(&vf_rgb, VF_W, VF_H);
-    if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf)
-        && let Some((_conf, q)) = extract_docseg_quad_sensor_uv(&ds_out)
+    #[cfg(not(target_os = "ios"))]
     {
-        return (q, false);
+        let (proxy_w, proxy_h) = proxy_dims;
+        let vf_rgb = macrodoc_engine::downsample_rgb8_box(proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
+        let nn_buf = build_docseg_ycrcb_hp(&vf_rgb, VF_W, VF_H);
+        if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf)
+            && let Some((_conf, q)) = extract_docseg_quad_sensor_uv(&ds_out)
+        {
+            return (q, false);
+        }
     }
+    #[cfg(target_os = "ios")]
+    let _ = (eng, proxy_rgb8, proxy_dims, VF_W, VF_H);
     (FULL_DISPLAY_QUAD, true)
 }
 

@@ -54,17 +54,11 @@ typedef struct {
 
 typedef struct {
     float doc_confidence;
-    float focus_mtf_center;
-    float focus_mtf_corner_ratio;
     float glare_clipped_ratio;
-    float shadow_range_ratio;
     float post_ois_omega_rad_s;
     float angular_accel_rad_s2;
     float tilt_deg;
     bool auto_shutter_green;
-    bool two_page_book_detected;
-    bool thumb_touches_ink_moat;
-    bool margin_thumb_warning;
     float mesh_vertices_uv[16 * 12 * 2]; // 60/120 Hz IMU-propagated 3D HUD wireframe
 } MacrodocHudTelemetry;
 
@@ -143,9 +137,8 @@ int32_t macrodoc_frame_plane_map_page_compare_rgba8(MacrodocEngineHandle* engine
 int32_t macrodoc_frame_plane_release_page_compare(MacrodocEngineHandle* engine,
                                                   uint64_t page_handle);
 
-// In-App Image Import (EXIF-stripped OS-decoded upright RGBA8 -> active capture batch for
-// review/dewarp). `external_quad_display_uv_8` is an optional detector quad [TL, TR, BL, BR]
-// in [0, 1]^2, or NULL to let Rust detect or fall back to the full frame.
+// In-App Image Import (EXIF-stripped OS-decoded RGBA8 -> active capture batch for review/dewarp).
+// `external_quad_display_uv_8` may be NULL if no detector quad is supplied.
 int32_t macrodoc_frame_plane_ingest_imported_rgba8(MacrodocEngineHandle* engine,
                                                    uint64_t batch_session_id,
                                                    const uint8_t* rgba8_ptr, uint32_t width,

@@ -14,22 +14,30 @@ use std::sync::atomic::Ordering;
 use crate::lock_unpoisoned;
 
 use macrodoc_engine::page_pipeline::{PipelineError, build_page_illumination};
+#[cfg(not(target_os = "ios"))]
+use macrodoc_engine::sensor_quad_to_display_uv;
 use macrodoc_engine::{RotationDeg, recommended_roi_scale};
 use macrodoc_imaging::CaptureProfile;
 use macrodoc_imaging::arap_solver::{ArapConfig, solve_piecewise_arap};
 use macrodoc_imaging::grid_raster::rasterize_displacement_grid;
-use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp};
+use macrodoc_ml::DecodedBarcode;
+#[cfg(not(target_os = "ios"))]
+use macrodoc_ml::build_docseg_ycrcb_hp;
 use macrodoc_vault::seal_fd_hpke;
 
-use super::capture::{apply_user_quad_override_to_page, finalize_still_capture_page};
-use super::docseg_quad::apply_docseg_to_telemetry;
+use super::capture::{
+    FULL_DISPLAY_QUAD, apply_user_quad_override_to_page, finalize_still_capture_page,
+    parse_external_quad,
+};
+#[cfg(not(target_os = "ios"))]
+use super::docseg_quad::extract_docseg_quad_sensor_uv;
 use super::export::export_engine_batch;
 use super::geometry::{map_camera_roi_bbox_to_doc_norm, render_dewarped_thumbnail_rgba8};
+use super::glare::compute_glare_clipped_ratio;
 use super::surface::LockedHardwareFrame;
-use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
 use super::{
-    ImuSample, MACRODOC_ERR_INVALID_ARG, MacrodocEngineHandle, MacrodocExternalFrame,
-    MacrodocHudTelemetry, MacrodocPixelFormat, PAGE_FLAG_AUTO_FORENSIC,
+    FRAME_FLAG_HAS_EXTERNAL_QUAD, ImuSample, MACRODOC_ERR_INVALID_ARG, MacrodocEngineHandle,
+    MacrodocExternalFrame, MacrodocHudTelemetry, MacrodocPixelFormat, PAGE_FLAG_AUTO_FORENSIC,
     PAGE_FLAG_GEOMETRY_FALLBACK, PAGE_FLAG_GLARE_OCCLUDED, VF_H, VF_W, catch_ffi_i32,
     catch_ffi_ptr, catch_ffi_unit, engine_registry,
 };
@@ -188,30 +196,35 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
         };
         let preview_rgb = locked.downsample_roi_rgb8(roi, VF_W, VF_H);
 
-        let PreviewTelemetry {
-            mut doc_confidence,
-            focus_mtf_center,
-            focus_mtf_corner_ratio,
-            glare_clipped_ratio,
-            shadow_range_ratio,
-            two_page_book_detected,
-            mut thumb_touches_ink_moat,
-            mut margin_thumb_warning,
-            mut quad_uv,
-        } = compute_preview_telemetry(&preview_rgb, VF_W, VF_H);
+        let glare_clipped_ratio = compute_glare_clipped_ratio(&preview_rgb, VF_W, VF_H);
 
-        let nn_buf = build_docseg_ycrcb_hp(&preview_rgb, VF_W, VF_H);
-        match eng.run_cached_docseg(&nn_buf) {
-            Ok(Some(ds_out)) => apply_docseg_to_telemetry(
-                &ds_out,
-                &mut doc_confidence,
-                &mut thumb_touches_ink_moat,
-                &mut margin_thumb_warning,
-                &mut quad_uv,
-            ),
-            Ok(None) => {}
-            Err(_) => return -7,
-        }
+        let (doc_confidence, quad_display_uv) = if (frame.flags & FRAME_FLAG_HAS_EXTERNAL_QUAD) != 0
+        {
+            match parse_external_quad(&frame.external_quad_uv) {
+                Some(q) => (frame.external_doc_confidence.clamp(0.0, 1.0), Some(q)),
+                None => (0.0, None),
+            }
+        } else {
+            #[cfg(not(target_os = "ios"))]
+            {
+                let nn_buf = build_docseg_ycrcb_hp(&preview_rgb, VF_W, VF_H);
+                match eng.run_cached_docseg(&nn_buf) {
+                    Ok(Some(ds_out)) => match extract_docseg_quad_sensor_uv(&ds_out) {
+                        Some((conf, sensor_q)) => (
+                            conf,
+                            Some(sensor_quad_to_display_uv(sensor_q, _rotation_deg)),
+                        ),
+                        None => (0.0, None),
+                    },
+                    Ok(None) => (0.0, None),
+                    Err(_) => return -7,
+                }
+            }
+            #[cfg(target_os = "ios")]
+            {
+                (0.0, None)
+            }
+        };
 
         let ring = lock_unpoisoned(&eng.imu_ring);
         let (omega, jerk, tilt) = match ring.as_slice() {
@@ -226,10 +239,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
         };
 
         hud.doc_confidence = doc_confidence;
-        hud.focus_mtf_center = focus_mtf_center;
-        hud.focus_mtf_corner_ratio = focus_mtf_corner_ratio;
         hud.glare_clipped_ratio = glare_clipped_ratio;
-        hud.shadow_range_ratio = shadow_range_ratio;
         hud.post_ois_omega_rad_s = omega;
         hud.angular_accel_rad_s2 = jerk;
         hud.tilt_deg = tilt;
@@ -238,17 +248,13 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
             && jerk < 1.5
             && tilt <= 22.0
             && doc_confidence >= 0.45
-            && glare_clipped_ratio < 0.25
-            && !thumb_touches_ink_moat;
+            && glare_clipped_ratio < 0.25;
         if !gate_open {
             eng.auto_shutter_armed.store(true, Ordering::Relaxed);
         }
         hud.auto_shutter_green = gate_open && eng.auto_shutter_armed.load(Ordering::Relaxed);
-        hud.two_page_book_detected = two_page_book_detected;
-        hud.thumb_touches_ink_moat = thumb_touches_ink_moat;
-        hud.margin_thumb_warning = margin_thumb_warning;
 
-        let [tl, tr, bl, br] = quad_uv;
+        let [tl, tr, bl, br] = quad_display_uv.unwrap_or(FULL_DISPLAY_QUAD);
         for r in 0..12 {
             let v = r as f32 / 11.0;
             for c in 0..16 {

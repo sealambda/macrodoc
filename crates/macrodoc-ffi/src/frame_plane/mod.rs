@@ -14,12 +14,12 @@
 mod c_abi;
 mod capture;
 mod compare_import;
+#[cfg(not(target_os = "ios"))]
 mod docseg_quad;
 mod export;
 mod geometry;
 mod glare;
 mod surface;
-mod telemetry;
 #[cfg(test)]
 mod tests;
 mod vault_io;
@@ -43,7 +43,9 @@ use macrodoc_imaging::arap_solver::{
 use macrodoc_imaging::tile_pipeline::register_worker_init_hook;
 use macrodoc_imaging::tile_pool::OutputTilePoolScheduler;
 use macrodoc_imaging::{BackwardDisplacementGrid, CaptureProfile, IlluminationGrid, PixelFormat};
-use macrodoc_ml::{DecodedBarcode, DocSegOutput, DocSegSession, OrtRuntimeConfig, OrtRuntimeError};
+use macrodoc_ml::{DecodedBarcode, OrtRuntimeConfig};
+#[cfg(not(target_os = "ios"))]
+use macrodoc_ml::{DocSegOutput, DocSegSession, OrtRuntimeError};
 use macrodoc_vault::VolatileSpool;
 
 use geometry::build_arap_mesh_from_quad as build_mesh_from_quad;
@@ -143,17 +145,11 @@ pub struct MacrodocExternalFrame {
 #[derive(Debug, Clone, Copy)]
 pub struct MacrodocHudTelemetry {
     pub doc_confidence: f32,
-    pub focus_mtf_center: f32,
-    pub focus_mtf_corner_ratio: f32,
     pub glare_clipped_ratio: f32,
-    pub shadow_range_ratio: f32,
     pub post_ois_omega_rad_s: f32,
     pub angular_accel_rad_s2: f32,
     pub tilt_deg: f32,
     pub auto_shutter_green: bool,
-    pub two_page_book_detected: bool,
-    pub thumb_touches_ink_moat: bool,
-    pub margin_thumb_warning: bool,
     pub mesh_vertices_uv: [f32; 16 * 12 * 2],
 }
 
@@ -232,6 +228,7 @@ pub(crate) fn resolve_ort_runtime_config() -> OrtRuntimeConfig {
     cfg
 }
 
+#[cfg(not(target_os = "ios"))]
 #[derive(Default)]
 struct CachedCvSessions {
     models_root: Option<PathBuf>,
@@ -240,6 +237,7 @@ struct CachedCvSessions {
     docseg_checked: bool,
 }
 
+#[cfg(not(target_os = "ios"))]
 impl CachedCvSessions {
     fn sync_epoch(&mut self, cfg: &OrtRuntimeConfig, epoch: u64) {
         if self.models_root != cfg.models_root || self.models_epoch != epoch {
@@ -269,6 +267,7 @@ pub struct MacrodocEngineHandle {
     /// Cleared when a page is captured and set again once the viewfinder leaves the green gate,
     /// so a page that stays in view is not captured over and over.
     auto_shutter_armed: AtomicBool,
+    #[cfg(not(target_os = "ios"))]
     cv_sessions: Mutex<CachedCvSessions>,
     #[cfg(test)]
     pdf_timestamp_override: Mutex<Option<i64>>,
@@ -309,6 +308,7 @@ impl MacrodocEngineHandle {
             next_page_id: Mutex::new(1),
             tile_scheduler: Mutex::new(OutputTilePoolScheduler::new()),
             auto_shutter_armed: AtomicBool::new(true),
+            #[cfg(not(target_os = "ios"))]
             cv_sessions: Mutex::new(CachedCvSessions::default()),
             #[cfg(test)]
             pdf_timestamp_override: Mutex::new(None),
@@ -320,6 +320,7 @@ impl MacrodocEngineHandle {
         *self.pdf_timestamp_override.lock().unwrap() = secs;
     }
 
+    #[cfg(not(target_os = "ios"))]
     fn run_cached_docseg(
         &self,
         frame_ycrcb_hp: &[u8],

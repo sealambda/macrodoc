@@ -90,11 +90,8 @@ fn exercises_c_abi_frame_plane_redewarp_and_hpke_fd() {
     let frame = make_nv12_frame(surf.as_ptr(), w, h, 6_000_000);
     let (rc, hud) = eng.analyze_viewfinder(&frame);
     assert_eq!(rc, 0);
-    assert!(hud.doc_confidence > 0.45);
-    assert!(hud.focus_mtf_center > 0.05);
-    assert!(hud.shadow_range_ratio > 0.5);
+    assert!(hud.doc_confidence > 0.50);
     assert!(hud.auto_shutter_green);
-    assert!(hud.two_page_book_detected);
 
     let (rc1, page_id) = eng.submit_still(10, &frame);
     assert_eq!(rc1, 0);

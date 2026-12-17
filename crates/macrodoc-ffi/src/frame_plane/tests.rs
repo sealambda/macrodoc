@@ -3,13 +3,12 @@
 use macrodoc_engine::{RotationDeg, rotate_rgb8_to_display_rgba8};
 use macrodoc_ml::{DocSegOutput, build_docseg_ycrcb_hp};
 
-use super::docseg_quad::apply_docseg_to_telemetry;
+use super::docseg_quad::extract_docseg_quad_sensor_uv;
 use super::glare::compute_glare_clipped_ratio;
-use super::telemetry::compute_preview_telemetry;
 use super::{VF_H, VF_W, resolve_ort_runtime_config};
 
 #[test]
-fn frame_plane_resolves_models_root_ahead_of_env_and_wires_docseg_math() {
+fn frame_plane_resolves_models_root_ahead_of_env_and_extracts_docseg_quad() {
     let _guard = crate::MODELS_ROOT_TEST_MUTEX.lock().unwrap();
     let tmp = std::env::temp_dir().join(format!("macrodoc_frame_plane_cv_{}", std::process::id()));
     std::fs::remove_dir_all(&tmp).ok();
@@ -37,14 +36,8 @@ fn frame_plane_resolves_models_root_ahead_of_env_and_wires_docseg_math() {
         d_edge: vec![0.0f32; 2 * 120 * 160],
         p_finger: vec![0.0f32; 120 * 160],
     };
-    let mut conf = 0.2;
-    let mut thumb = false;
-    let mut margin_warn = false;
-    let mut quad = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
-    apply_docseg_to_telemetry(&ds, &mut conf, &mut thumb, &mut margin_warn, &mut quad);
+    let (conf, quad) = extract_docseg_quad_sensor_uv(&ds).expect("valid docseg quad");
     assert!(conf > 0.5);
-    assert!(!thumb);
-    assert!(!margin_warn);
     assert!(quad[0][0] > 0.05 && quad[1][0] < 0.95);
 
     if let Some(p) = prev {
@@ -86,15 +79,7 @@ fn projective_tilted_trapezoid_corners_match_ground_truth() {
         d_edge: vec![0.0f32; 2 * 120 * 160],
         p_finger: vec![0.0f32; 120 * 160],
     };
-    let (mut trap_conf, mut trap_thumb, mut trap_margin) = (0.0f32, false, false);
-    let mut trap_quad = [[0.0f32; 2]; 4];
-    apply_docseg_to_telemetry(
-        &trap_ds,
-        &mut trap_conf,
-        &mut trap_thumb,
-        &mut trap_margin,
-        &mut trap_quad,
-    );
+    let (trap_conf, trap_quad) = extract_docseg_quad_sensor_uv(&trap_ds).expect("trapezoid quad");
     assert!(trap_conf > 0.5);
     for (i, &gt_pt) in trap_gt.iter().enumerate() {
         let pred_px = [trap_quad[i][0] * 160.0, trap_quad[i][1] * 120.0];
@@ -143,104 +128,6 @@ fn build_docseg_ycrcb_hp_matches_expected_channel_packing() {
             );
         }
     }
-}
-
-#[test]
-fn preview_telemetry_no_false_positive_on_warm_paper_wood_desk_or_room() {
-    let (w, h) = (VF_W, VF_H);
-    let (wu, hu) = (w as usize, h as usize);
-
-    // 1. Warm tungsten-lit white paper (245, 210, 175) with black ink lines — zero hands.
-    let mut warm_paper = vec![0u8; wu * hu * 3];
-    for px in warm_paper.as_chunks_mut::<3>().0 {
-        *px = [245, 210, 175];
-    }
-    for y in 60..180 {
-        if (y % 12) < 4 {
-            for x in 50..270 {
-                let off = (y * wu + x) * 3;
-                warm_paper[off..off + 3].copy_from_slice(&[24, 20, 18]);
-            }
-        }
-    }
-    let t_warm = compute_preview_telemetry(&warm_paper, w, h);
-    assert!(
-        !t_warm.thumb_touches_ink_moat,
-        "warm tungsten-lit white paper must not trip finger-overlaps-text"
-    );
-    assert!(!t_warm.margin_thumb_warning);
-
-    // 2. White paper with dark drop-shadow sitting on an oak wood desk — zero hands.
-    let mut wood_desk = vec![0u8; wu * hu * 3];
-    for px in wood_desk.as_chunks_mut::<3>().0 {
-        *px = [180, 128, 86];
-    }
-    // Dark drop-shadow rim around the sheet
-    for y in 26..218 {
-        for x in 36..288 {
-            let off = (y * wu + x) * 3;
-            wood_desk[off..off + 3].copy_from_slice(&[35, 32, 30]);
-        }
-    }
-    // Bright paper interior with text lines
-    for y in 30..210 {
-        for x in 40..280 {
-            let off = (y * wu + x) * 3;
-            wood_desk[off..off + 3].copy_from_slice(&[238, 236, 232]);
-        }
-    }
-    for y in 70..170 {
-        if (y % 14) < 3 {
-            for x in 70..250 {
-                let off = (y * wu + x) * 3;
-                wood_desk[off..off + 3].copy_from_slice(&[22, 22, 22]);
-            }
-        }
-    }
-    let t_wood = compute_preview_telemetry(&wood_desk, w, h);
-    assert!(
-        !t_wood.thumb_touches_ink_moat,
-        "wood desk framing white paper with drop shadow must not trip finger-overlaps-text"
-    );
-    assert!(!t_wood.margin_thumb_warning);
-
-    // 3. Empty warm indoor room (dark monitor + warm beige wall + bright window, no document).
-    let mut room = vec![0u8; wu * hu * 3];
-    for y in 0..hu {
-        for x in 0..wu {
-            let off = (y * wu + x) * 3;
-            if y < 50 && x < 120 {
-                room[off..off + 3].copy_from_slice(&[245, 245, 240]); // window
-            } else if (80..200).contains(&y) && (90..260).contains(&x) {
-                room[off..off + 3].copy_from_slice(&[28, 28, 30]); // dark monitor
-            } else {
-                room[off..off + 3].copy_from_slice(&[198, 152, 114]); // warm wall/desk
-            }
-        }
-    }
-    let t_room = compute_preview_telemetry(&room, w, h);
-    assert!(!t_room.thumb_touches_ink_moat);
-    assert!(!t_room.margin_thumb_warning);
-
-    // 4. Authoritative DocSeg with zero finger pixels clears pre-set heuristic flags.
-    let ds_clean = DocSegOutput {
-        p_doc: vec![0.95f32; 120 * 160],
-        d_edge: vec![0.0f32; 2 * 120 * 160],
-        p_finger: vec![0.0f32; 120 * 160],
-    };
-    let mut conf = 0.5;
-    let mut thumb = true;
-    let mut margin = true;
-    let mut quad = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
-    apply_docseg_to_telemetry(&ds_clean, &mut conf, &mut thumb, &mut margin, &mut quad);
-    assert!(
-        !thumb,
-        "DocSeg with p_finger=0 must clear heuristic thumb flag"
-    );
-    assert!(
-        !margin,
-        "DocSeg with p_finger=0 must clear heuristic margin warning"
-    );
 }
 
 #[test]
