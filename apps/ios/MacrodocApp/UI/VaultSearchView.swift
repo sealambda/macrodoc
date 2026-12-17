@@ -226,7 +226,7 @@ public struct VaultSearchView: View {
                 }
             ) {
                 if let url = exportedPdfURL {
-                    ActivityShareSheet(items: [url])
+                    ActivityShareSheet(items: [url], onComplete: {})
                 }
             }
         }
@@ -297,27 +297,4 @@ public struct VaultSearchView: View {
             statusMessage = error.localizedDescription
         }
     }
-}
-
-/// URL-backed `Transferable` streaming `.mdocbackup` archives without loading full-file `Data` onto the Swift heap.
-public struct BackupArchiveTransferable: Transferable, Sendable {
-    public let fileURL: URL
-
-    public init(fileURL: URL) {
-        self.fileURL = fileURL
-    }
-
-    public static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .data) { archive in
-            SentTransferredFile(archive.fileURL)
-        }
-    }
-}
-
-private struct ActivityShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

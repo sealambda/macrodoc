@@ -62,6 +62,7 @@ final class AppCoordinator: ObservableObject {
         try? macrodocControlSetModelsRoot(modelsRoot: roots.modelsRoot.path)
         Self.hydrateBundledPacksIfPresent(modelsRoot: roots.modelsRoot)
         let ks = IosKeystoreBridge(roots: roots, environment: env)
+        ks.sweepEphemeralViewAndShareFiles()
         let cam = CameraSessionController(
             spoolRootURL: roots.vaultRoot.appendingPathComponent("staging", isDirectory: true))
         let sync = SyncScheduler(roots: roots, environment: env, keystore: ks)
