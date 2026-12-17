@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
         // Unconditionally mask task-switcher thumbnail.
         setRecentsScreenshotEnabled(false)
+        sweepCleanShareCache(cacheDir)
 
         initializeRuntimeAndCoordinators()
         registerSystemCallbacks()
@@ -424,10 +425,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        val sharedUris = pdfIngressHandler.extractSharedPdfUris(intent)
-        if (sharedUris.isNotEmpty()) {
-            pdfIngressHandler.sealSharedPdfUrisToHpkeIngress(sharedUris)
-        }
+        pdfIngressHandler.handleSharedIntent(intent) {}
     }
 
     private fun triggerUserInitiatedSyncNow() {

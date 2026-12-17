@@ -25,6 +25,9 @@ object NativeFrameBridge {
     const val PAGE_FLAG_GLARE_OCCLUDED: Int = 1
     const val PAGE_FLAG_MARGIN_THUMB_WARNING: Int = 2
 
+    const val SCRUB_MODE_ORIGINAL: Int = 0
+    const val SCRUB_MODE_CLEAN_SHARE_2U: Int = 1
+
     init {
         System.loadLibrary("macrodoc_ffi")
     }
@@ -110,9 +113,24 @@ object NativeFrameBridge {
         outDims2: IntArray,
     ): ByteArray?
 
+    external fun ingestImportedRgba8(
+        enginePtr: Long,
+        batchSessionId: Long,
+        rgba8: ByteArray,
+        width: Int,
+        height: Int,
+    ): Long
+
     external fun sealImportFdHpke(srcFd: Int, dstFd: Int, pkIngress32: ByteArray): Int
 
     external fun notifySystemPressure(enginePtr: Long, osAvailBytes: Long, thermalTier: Int)
+
+    external fun streamVaultPdfToFd(
+        vaultRoot: String,
+        docId: String,
+        destFd: Int,
+        scrubMode: Int,
+    ): Int
 }
 
 fun NativeFrameBridge.exportDecryptedPdfToParcelFd(

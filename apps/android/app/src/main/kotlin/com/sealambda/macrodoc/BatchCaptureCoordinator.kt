@@ -4,6 +4,7 @@ package com.sealambda.macrodoc
 import android.graphics.Bitmap
 import com.sealambda.macrodoc.camera.PixelCameraController
 import com.sealambda.macrodoc.ui.BatchPageItem
+import com.sealambda.macrodoc.ui.ScannerRoute
 import com.sealambda.macrodoc.ui.ScannerUiState
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.macrodoc_ffi.FfiCaptureProfile
+import uniffi.macrodoc_ffi.FfiDocumentOrigin
 
 internal class BatchCaptureCoordinator(
     private val enginePtr: Long,
@@ -80,6 +82,23 @@ internal class BatchCaptureCoordinator(
                     isError = true,
                 )
             }
+    }
+
+    fun handleImportedImagePage(pageHandle: Long) {
+        val wasEmpty = synchronized(activePageHandles) { activePageHandles.isEmpty() }
+        synchronized(activePageHandles) { activePageHandles.add(pageHandle) }
+        val item = BatchPageItem(pageHandle = pageHandle)
+        updateState { st ->
+            st.copy(
+                batchPageCount = st.batchPageCount + 1,
+                activeBatchPages = st.activeBatchPages + item,
+                activeBatchOrigin =
+                    if (wasEmpty) FfiDocumentOrigin.IMPORT_IMAGE else st.activeBatchOrigin,
+                navigateToRouteRequest = ScannerRoute.REVIEW_SHEET,
+                statusMessage = "Imported EXIF-stripped image into active batch for review.",
+                isErrorStatus = false,
+            )
+        }
     }
 
     fun moveBatchPage(fromIndex: Int, toIndex: Int) {
