@@ -1,9 +1,124 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use macrodoc_vault::DocumentOrigin;
-use macrodoc_vault::query_parser::{ParsedQuery, parse_natural_query, utc_today_iso};
+use macrodoc_imaging::ExtractionStatus;
+use macrodoc_vault::curation::{DocumentQueryFilter, query_documents};
+use macrodoc_vault::query_parser::{
+    ParsedQuery, merge_query_filter, parse_natural_query, utc_today_iso,
+};
+use macrodoc_vault::{
+    ArtifactKind, CasStore, DocumentOrigin, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
+    NewPageRecord, StorageError, insert_document_aligned, open_vault_db, rusqlite,
+};
 
 const REF_WED: &str = "2026-12-16";
+
+struct SeedReceipt<'a> {
+    doc_id: &'a str,
+    title: &'a str,
+    doc_date: &'a str,
+    ocr_text: &'a str,
+    amount_minor: i64,
+    currency: &'a str,
+    origin: DocumentOrigin,
+    tags: &'a [&'a str],
+    needs_review: bool,
+    has_barcode: bool,
+}
+
+fn seed_receipt(
+    conn: &mut rusqlite::Connection,
+    cas: &CasStore,
+    k_cas: &[u8; 32],
+    spec: &SeedReceipt<'_>,
+) -> Result<(), StorageError> {
+    let pdf = cas.commit_bytes(
+        conn,
+        k_cas,
+        ArtifactKind::ArchivalPdf,
+        spec.doc_id.as_bytes(),
+        100,
+    )?;
+    let ocr = cas.commit_bytes(
+        conn,
+        k_cas,
+        ArtifactKind::OcrTokensJson,
+        spec.ocr_text.as_bytes(),
+        100,
+    )?;
+    let mut fields = vec![NewExtractedField {
+        field_kind: "total_amount".to_owned(),
+        currency_code: Some(spec.currency.to_owned()),
+        amount_minor_units: Some(spec.amount_minor),
+        decimal_scale: Some(2),
+        norm_date: Some(spec.doc_date.to_owned()),
+        norm_code: None,
+        page_num: 1,
+        ocr_token_start: 0,
+        ocr_token_end: 0,
+        verbatim_ocr_span: format!("{}.{:02}", spec.amount_minor / 100, spec.amount_minor % 100),
+        validator_passed: "ARITHMETIC_WITNESS".to_owned(),
+        status: ExtractionStatus::Verified,
+    }];
+    if spec.needs_review {
+        fields.push(NewExtractedField {
+            field_kind: "glare_hazard".to_owned(),
+            currency_code: None,
+            amount_minor_units: None,
+            decimal_scale: None,
+            norm_date: None,
+            norm_code: None,
+            page_num: 1,
+            ocr_token_start: -1,
+            ocr_token_end: -1,
+            verbatim_ocr_span: String::new(),
+            validator_passed: "GLARE_OCCLUDED".to_owned(),
+            status: ExtractionStatus::NeedsReview,
+        });
+    }
+    let barcodes = if spec.has_barcode {
+        vec![NewBarcodeRecord {
+            page_num: 1,
+            symbology: "QR_CODE".to_owned(),
+            raw_payload: format!("RECEIPT:{}", spec.doc_id),
+            norm_payload: format!("RECEIPT:{}", spec.doc_id),
+            has_mandatory_checksum: true,
+            parity_verified: true,
+            raw_bytes: None,
+        }]
+    } else {
+        Vec::new()
+    };
+
+    insert_document_aligned(
+        conn,
+        &NewDocumentRecord {
+            doc_id: spec.doc_id.to_owned(),
+            batch_uuid: Some(format!("batch-{}", spec.doc_id)),
+            title: spec.title.to_owned(),
+            slug: spec.doc_id.to_ascii_lowercase(),
+            doc_date: spec.doc_date.to_owned(),
+            correspondent_name: None,
+            doc_type_name: Some("Receipt".to_owned()),
+            tags: spec.tags.iter().map(|t| (*t).to_owned()).collect(),
+            asn: None,
+            pdf_sha256: pdf.sha256.to_hex(),
+            origin: spec.origin,
+            has_embedded_af: false,
+            has_digital_sig: false,
+            sync_filename_stem: None,
+            pages: vec![NewPageRecord {
+                page_num: 1,
+                preview_sha256: None,
+                ocr_json_sha256: ocr.sha256.to_hex(),
+                ocr_plain_text: spec.ocr_text.to_owned(),
+            }],
+            fields,
+            barcodes,
+            now_ms: 1000,
+        },
+    )?;
+    Ok(())
+}
 
 #[test]
 fn parses_multilingual_last_weekday_and_relative_dates() {
@@ -235,4 +350,259 @@ fn parses_facets_and_respects_explicit_filter_precedence() {
     assert!(quoted.has_barcode_only);
     assert_eq!(quoted.origin, Some(DocumentOrigin::ImportPdf));
     assert_eq!(quoted.residual_query, "black jeans");
+
+    // UI filter chips take precedence over parsed query tokens.
+    let base = DocumentQueryFilter {
+        query: "dinner last friday > 50€ tag:dining origin:scan".to_owned(),
+        tag: Some("expenses".to_owned()),
+        min_amount_minor: Some(7000),
+        reference_date_iso: Some(REF_WED.to_owned()),
+        ..Default::default()
+    };
+    let merged = merge_query_filter(&base);
+    assert_eq!(merged.query, "dinner");
+    assert_eq!(merged.tag.as_deref(), Some("expenses"));
+    assert_eq!(merged.min_amount_minor, Some(7000));
+    assert_eq!(merged.currency.as_deref(), Some("EUR"));
+    assert_eq!(merged.origin, Some(DocumentOrigin::Scan));
+    assert_eq!(merged.date_from.as_deref(), Some("2026-12-11"));
+    assert_eq!(merged.date_to.as_deref(), Some("2026-12-11"));
+}
+
+fn sample_fixtures() -> [SeedReceipt<'static>; 5] {
+    [
+        SeedReceipt {
+            doc_id: "01JQRY00000000000000000001",
+            title: "Osteria Roma Dinner",
+            doc_date: "2026-12-11",
+            ocr_text: "Osteria Roma dinner pasta wine total 68.50 EUR",
+            amount_minor: 6850,
+            currency: "EUR",
+            origin: DocumentOrigin::Scan,
+            tags: &["dining"],
+            needs_review: false,
+            has_barcode: true,
+        },
+        SeedReceipt {
+            doc_id: "01JQRY00000000000000000002",
+            title: "Quick Dinner Kebab",
+            doc_date: "2026-12-11",
+            ocr_text: "Dinner wrap drink total 15.00 EUR",
+            amount_minor: 1500,
+            currency: "EUR",
+            origin: DocumentOrigin::Scan,
+            tags: &["dining"],
+            needs_review: false,
+            has_barcode: false,
+        },
+        SeedReceipt {
+            doc_id: "01JQRY00000000000000000003",
+            title: "Thursday Bistro Dinner",
+            doc_date: "2026-12-10",
+            ocr_text: "Bistro dinner steak total 75.00 EUR",
+            amount_minor: 7500,
+            currency: "EUR",
+            origin: DocumentOrigin::ImportPdf,
+            tags: &["dining"],
+            needs_review: false,
+            has_barcode: false,
+        },
+        SeedReceipt {
+            doc_id: "01JQRY00000000000000000004",
+            title: "Farmacia Central",
+            doc_date: "2026-12-15",
+            ocr_text: "Farmacia recetas ibuprofen total 62.00 EUR",
+            amount_minor: 6200,
+            currency: "EUR",
+            origin: DocumentOrigin::Scan,
+            tags: &["medical"],
+            needs_review: true,
+            has_barcode: false,
+        },
+        SeedReceipt {
+            doc_id: "01JQRY00000000000000000005",
+            title: "REWE Supermarkt",
+            doc_date: "2026-11-18",
+            ocr_text: "REWE Markt Berlin Lebensmittel 84.20 EUR",
+            amount_minor: 8420,
+            currency: "EUR",
+            origin: DocumentOrigin::Scan,
+            tags: &["groceries"],
+            needs_review: false,
+            has_barcode: true,
+        },
+    ]
+}
+
+#[test]
+fn end_to_end_sqlcipher_natural_query_filtering() {
+    let dir = std::env::temp_dir().join(format!("macrodoc_qparser_{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let cas = CasStore::new(&dir).unwrap();
+    let mut conn = open_vault_db(&dir.join("db/macrodoc.sqlite"), &[0x51u8; 32]).unwrap();
+    let k_cas = [0x62u8; 32];
+
+    for f in &sample_fixtures() {
+        seed_receipt(&mut conn, &cas, &k_cas, f).unwrap();
+    }
+
+    // 1. "dinner last friday > 50€" matches ONLY Osteria Friday > €50.
+    let res1 = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "dinner last friday > 50€".to_owned(),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(res1.items.len(), 1);
+    assert_eq!(res1.items[0].doc_id, "01JQRY00000000000000000001");
+
+    // 2. Empty residual after parsing ("yesterday > 50€") runs gallery predicates cleanly.
+    let res2 = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "yesterday > 50€".to_owned(),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(res2.items.len(), 1);
+    assert_eq!(res2.items[0].doc_id, "01JQRY00000000000000000004");
+
+    // 3. Facets-only query ("tag:medical needs:review").
+    let res3 = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "tag:medical needs:review".to_owned(),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(res3.items.len(), 1);
+    assert_eq!(res3.items[0].doc_id, "01JQRY00000000000000000004");
+
+    // 4. German relative month + merchant ("rewe letzten monat").
+    let res4 = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "rewe letzten monat".to_owned(),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(res4.items.len(), 1);
+    assert_eq!(res4.items[0].doc_id, "01JQRY00000000000000000005");
+
+    // 5. Explicit UI chip overrides parsed amount ("dinner > 50€" with chip min=7000 -> Thursday €75).
+    let res5 = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "dinner > 50€".to_owned(),
+            min_amount_minor: Some(7000),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(res5.items.len(), 1);
+    assert_eq!(res5.items[0].doc_id, "01JQRY00000000000000000003");
+
+    // 6. Strict > vs inclusive >= boundary on exact 68.50 EUR and barcode+origin+date facets.
+    let res_ge = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: ">= 68.50€ last friday".to_owned(),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(res_ge.items.len(), 1);
+    let res_gt = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "> 68.50€ last friday".to_owned(),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(res_gt.items.is_empty());
+
+    let res_bc = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "has:barcode origin:scan last friday".to_owned(),
+            reference_date_iso: Some(REF_WED.to_owned()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(res_bc.items.len(), 1);
+    assert_eq!(res_bc.items[0].doc_id, "01JQRY00000000000000000001");
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn ranked_search_pages_every_match_once_and_filters_beyond_the_top_hits() {
+    let dir = std::env::temp_dir().join(format!("macrodoc_ranked_pages_{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let cas = CasStore::new(&dir).unwrap();
+    let mut conn = open_vault_db(&dir.join("db/macrodoc.sqlite"), &[0x53u8; 32]).unwrap();
+    let k_cas = [0x64u8; 32];
+
+    // 119 title matches rank above the only document over 90 EUR, which matches in its body.
+    for i in 0..120 {
+        let last = i == 0;
+        seed_receipt(
+            &mut conn,
+            &cas,
+            &k_cas,
+            &SeedReceipt {
+                doc_id: &format!("01JRNK{i:020}"),
+                title: if last { "Hotel" } else { "Dinner" },
+                doc_date: "2026-12-11",
+                ocr_text: "dinner with a long list of other words on the bill",
+                amount_minor: if last { 9900 } else { 1000 },
+                currency: "EUR",
+                origin: DocumentOrigin::Scan,
+                tags: &[],
+                needs_review: false,
+                has_barcode: false,
+            },
+        )
+        .unwrap();
+    }
+
+    let mut filter = DocumentQueryFilter {
+        query: "dinner".to_owned(),
+        limit: 50,
+        ..Default::default()
+    };
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        let page = query_documents(&conn, &filter).unwrap();
+        for item in page.items {
+            assert!(seen.insert(item.doc_id), "a page was repeated");
+        }
+        if !page.has_more {
+            break;
+        }
+        filter.cursor_doc_rowid = page.next_cursor_doc_rowid;
+    }
+    assert_eq!(seen.len(), 120);
+
+    filter.query = "dinner > 90€".to_owned();
+    filter.cursor_doc_rowid = None;
+    let rare = query_documents(&conn, &filter).unwrap();
+    assert_eq!(rare.items.len(), 1);
+    assert_eq!(rare.items[0].title, "Hotel");
+
+    std::fs::remove_dir_all(&dir).ok();
 }

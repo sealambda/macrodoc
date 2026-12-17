@@ -4,6 +4,7 @@
 //! encrypted scratch spooling, 16 KB page-aligned RAM slabs, and `SQLCipher` + `FTS5` CAS vault.
 
 pub mod cas;
+pub mod curation;
 pub mod db;
 pub mod hpke_ingress;
 pub mod keystore_bridge;
@@ -15,6 +16,9 @@ pub mod spool;
 pub mod sqlcipher_provider;
 
 pub use cas::{ArtifactKind, CasCommitOutcome, CasCommitStep, CasStore, SweepStats};
+pub use curation::{
+    DocumentListItem, DocumentQueryFilter, DocumentQueryPage, list_all_tags, query_documents,
+};
 pub use db::{
     DocumentOrigin, FieldReviewState, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
     NewPageRecord, StorageError, VAULT_SCHEMA_VERSION, decode_webp_preview,
@@ -34,7 +38,7 @@ pub use mdocstr2::{
     MdocStreamCipher, MdocStreamHeader, MdocStreamRandomReader, MdocStreamReader, MdocStreamWriter,
     StreamAlgorithm, StreamError,
 };
-pub use query_parser::{ParsedQuery, parse_natural_query, utc_today_iso};
+pub use query_parser::{ParsedQuery, merge_query_filter, parse_natural_query, utc_today_iso};
 pub use recovery_backup::{
     BackupCasItem, BackupCasPath, BackupManifest, RecoveryError, RecoveryKey, RestoredVaultBackup,
     RestoredVaultBackupFiles, export_encrypted_backup, export_encrypted_backup_from_paths,
