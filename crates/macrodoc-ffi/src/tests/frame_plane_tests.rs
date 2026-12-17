@@ -297,4 +297,11 @@ fn ink_overlap_hard_refuses_while_margin_thumb_and_glare_override_succeed() {
     let (rc_g, p_glare) = eng.submit_still(3, &f_glare);
     assert_eq!(rc_g, 0);
     assert!(eng.page_is_glare_occluded(p_glare).unwrap());
+
+    // Profile toggle (vertex_count == 0) must keep geometry intact rather than re-solving fallback.
+    let before = eng.page_warp_stats(p_glare).unwrap();
+    assert_eq!(eng.redewarp(p_glare, None, 1), 0);
+    let after = eng.page_warp_stats(p_glare).unwrap();
+    assert!((before.0 - after.0).abs() < 1e-6);
+    assert_eq!(after.2, macrodoc_imaging::CaptureProfile::ProfileBForensic);
 }

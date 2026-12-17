@@ -16,6 +16,8 @@ mod capture;
 mod compare_import;
 mod docseg_quad;
 mod export;
+mod geometry;
+mod glare;
 mod surface;
 mod telemetry;
 #[cfg(test)]
@@ -41,15 +43,10 @@ use macrodoc_imaging::arap_solver::{
 use macrodoc_imaging::tile_pipeline::register_worker_init_hook;
 use macrodoc_imaging::tile_pool::OutputTilePoolScheduler;
 use macrodoc_imaging::{BackwardDisplacementGrid, CaptureProfile, IlluminationGrid, PixelFormat};
-use macrodoc_ml::{
-    DecodedBarcode, DocSegOutput, DocSegSession, OrtRuntimeConfig, OrtRuntimeError,
-    UVDOC_INPUT_SHAPE, UvDocOutput, UvDocSession, resize_rgb8_to_chw_f32,
-};
+use macrodoc_ml::{DecodedBarcode, DocSegOutput, DocSegSession, OrtRuntimeConfig, OrtRuntimeError};
 use macrodoc_vault::VolatileSpool;
 
-use docseg_quad::{
-    build_arap_mesh_from_quad as build_mesh_from_quad, rotate_rgb8_90_cw, uvdoc_output_to_arap_mesh,
-};
+use geometry::build_arap_mesh_from_quad as build_mesh_from_quad;
 
 pub use c_abi::{
     macrodoc_engine_create, macrodoc_engine_destroy, macrodoc_frame_plane_analyze_viewfinder,
@@ -69,9 +66,9 @@ pub use vault_io::{
     macrodoc_vault_store_page_preview_rgba8, macrodoc_vault_stream_pdf_to_fd,
 };
 
-#[cfg(test)]
-pub(crate) use docseg_quad::build_arap_mesh_from_quad;
 pub(crate) use export::{clear_engine_active_batch, export_active_batch_pipeline_output};
+#[cfg(test)]
+pub(crate) use geometry::build_arap_mesh_from_quad;
 #[cfg(target_os = "android")]
 pub(crate) use surface::android_ahb;
 #[cfg(test)]
@@ -225,8 +222,6 @@ struct CachedCvSessions {
     models_epoch: u64,
     docseg: Option<DocSegSession>,
     docseg_checked: bool,
-    uvdoc: Option<UvDocSession>,
-    uvdoc_checked: bool,
 }
 
 impl CachedCvSessions {
@@ -236,8 +231,6 @@ impl CachedCvSessions {
             self.models_epoch = epoch;
             self.docseg = None;
             self.docseg_checked = false;
-            self.uvdoc = None;
-            self.uvdoc_checked = false;
         }
     }
 }
@@ -335,86 +328,25 @@ impl MacrodocEngineHandle {
         }
     }
 
-    fn run_cached_uvdoc(
+    fn solve_planar_mesh_from_sensor_quad(
         &self,
-        rgb_proxy_chw: &[f32],
-    ) -> Result<Option<UvDocOutput>, OrtRuntimeError> {
-        let cfg = resolve_ort_runtime_config();
-        let epoch = crate::current_models_epoch();
-        let mut cache = lock_unpoisoned(&self.cv_sessions);
-        cache.sync_epoch(&cfg, epoch);
-        if !cache.uvdoc_checked {
-            match UvDocSession::load(&cfg, None) {
-                Ok(s) => {
-                    cache.uvdoc = Some(s);
-                    cache.uvdoc_checked = true;
-                }
-                Err(OrtRuntimeError::ModelPackNotInstalled(_)) => {
-                    cache.uvdoc = None;
-                    cache.uvdoc_checked = true;
-                }
-                Err(other) => return Err(other),
-            }
-        }
-        match cache.uvdoc.as_mut() {
-            Some(sess) => Ok(Some(sess.run(rgb_proxy_chw)?)),
-            None => Ok(None),
-        }
-    }
-
-    fn solve_mesh_with_optional_uvdoc(
-        &self,
-        proxy_rgb8: &[u8],
-        proxy_hw: [u32; 2],
         doc_hw: [u32; 2],
         src_hw: [u32; 2],
-        fallback_quad_uv: [[f32; 2]; 4],
+        sensor_quad_uv: [[f32; 2]; 4],
     ) -> Result<(ArapInputMesh, ArapSolveResult), i32> {
-        let [proxy_w, proxy_h] = proxy_hw;
         let [doc_w, doc_h] = doc_hw;
         let [src_w, src_h] = src_hw;
-        let rotated_cw = src_w > src_h;
-        let rotated_storage;
-        let (uvdoc_in_rgb, uvdoc_in_w, uvdoc_in_h) = if rotated_cw {
-            rotated_storage = rotate_rgb8_90_cw(proxy_rgb8, proxy_w, proxy_h);
-            (
-                rotated_storage.0.as_slice(),
-                rotated_storage.1,
-                rotated_storage.2,
-            )
-        } else {
-            (proxy_rgb8, proxy_w, proxy_h)
-        };
-        let uvdoc_chw = resize_rgb8_to_chw_f32(
-            uvdoc_in_rgb,
-            uvdoc_in_w,
-            uvdoc_in_h,
-            UVDOC_INPUT_SHAPE[3],
-            UVDOC_INPUT_SHAPE[2],
-        );
-        let uvdoc_out = match self.run_cached_uvdoc(&uvdoc_chw) {
-            Ok(opt) => opt,
-            Err(_) => return Err(-7),
-        };
-        if let Some(uv) = uvdoc_out
-            && let Some(uv_mesh) = uvdoc_output_to_arap_mesh(&uv, src_w, src_h, rotated_cw)
-            && let Ok(solved) = solve_piecewise_arap(&uv_mesh, ArapConfig::default())
-            && solved.boundary_simple
-            && solved.min_det_j >= ArapConfig::default().min_det_j
-        {
-            return Ok((uv_mesh, solved));
-        }
-        let fallback_mesh = build_mesh_from_quad(
+        let mesh = build_mesh_from_quad(
             DEFAULT_ARAP_ROWS,
             DEFAULT_ARAP_COLS,
             doc_w,
             doc_h,
             src_w,
             src_h,
-            fallback_quad_uv,
+            sensor_quad_uv,
         );
-        let solved = solve_piecewise_arap(&fallback_mesh, ArapConfig::default()).map_err(|_| -6)?;
-        Ok((fallback_mesh, solved))
+        let solved = solve_piecewise_arap(&mesh, ArapConfig::default()).map_err(|_| -6)?;
+        Ok((mesh, solved))
     }
 
     fn alloc_page_id(&self) -> u64 {

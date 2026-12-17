@@ -21,10 +21,9 @@ use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp};
 use macrodoc_vault::seal_fd_hpke;
 
 use super::capture::{apply_user_control_override_to_page, finalize_still_capture_page};
-use super::docseg_quad::{
-    apply_docseg_to_telemetry, map_camera_roi_bbox_to_doc_norm, render_dewarped_thumbnail_rgba8,
-};
+use super::docseg_quad::apply_docseg_to_telemetry;
 use super::export::export_engine_batch;
+use super::geometry::{map_camera_roi_bbox_to_doc_norm, render_dewarped_thumbnail_rgba8};
 use super::surface::LockedHardwareFrame;
 use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
 use super::{
@@ -524,38 +523,33 @@ pub unsafe extern "C" fn macrodoc_frame_plane_redewarp_page(
             CaptureProfile::ProfileAMrc
         };
 
-        if vertex_count > 0 && !user_control_override_uv.is_null() {
-            let Some(float_len) = vertex_count.checked_mul(2) else {
-                return -2;
-            };
-            // SAFETY: Header contracts `vertex_count * 2` floats when non-null.
-            let floats = unsafe { std::slice::from_raw_parts(user_control_override_uv, float_len) };
-            if let Err(code) = apply_user_control_override_to_page(page, floats) {
-                return code;
-            }
-        }
-
-        let solved = if vertex_count > 0 {
-            let Ok(s) = solve_piecewise_arap(&page.mesh, ArapConfig::default()) else {
-                return -6;
-            };
-            s
-        } else {
-            let quad_uv =
-                compute_preview_telemetry(&page.proxy_rgb8, page.proxy_w, page.proxy_h).quad_uv;
-            match eng.solve_mesh_with_optional_uvdoc(
+        if vertex_count == 0 {
+            // Profile toggle ONLY: never re-solve or corrupt geometry.
+            let (thumb_rgba, thumb_w, thumb_h) = render_dewarped_thumbnail_rgba8(
                 &page.proxy_rgb8,
                 [page.proxy_w, page.proxy_h],
-                [page.doc_w, page.doc_h],
                 [page.src_w, page.src_h],
-                quad_uv,
-            ) {
-                Ok((updated_mesh, s)) => {
-                    page.mesh = updated_mesh;
-                    s
-                }
-                Err(rc) => return rc,
-            }
+                &page.grid,
+                &page.illum,
+                page.profile,
+            );
+            page.thumbnail_rgba = Some(Arc::new(thumb_rgba));
+            page.thumb_w = thumb_w;
+            page.thumb_h = thumb_h;
+            page.compare_cache = None;
+            return 0;
+        }
+
+        let Some(float_len) = vertex_count.checked_mul(2) else {
+            return -2;
+        };
+        // SAFETY: Header contracts `vertex_count * 2` floats when non-null.
+        let floats = unsafe { std::slice::from_raw_parts(user_control_override_uv, float_len) };
+        if let Err(code) = apply_user_control_override_to_page(page, floats) {
+            return code;
+        }
+        let Ok(solved) = solve_piecewise_arap(&page.mesh, ArapConfig::default()) else {
+            return -6;
         };
         let (grid_w, grid_h) = if page.doc_h >= page.doc_w {
             (384, 512)
