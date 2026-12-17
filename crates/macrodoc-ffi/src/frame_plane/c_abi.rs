@@ -775,7 +775,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_export_active_batch_pdf_to_fd(
         // SAFETY: Caller guarantees `doc_ulid_cstr` is a valid NUL-terminated C string.
         let title = unsafe { CStr::from_ptr(doc_ulid_cstr) }.to_string_lossy();
 
-        let out = match export_engine_batch(eng, title.as_ref()) {
+        let out = match export_engine_batch(eng, title.as_ref(), None, None) {
             Ok(out) => out,
             Err(PipelineError::EmptyPages | PipelineError::InvalidPixels) => return -2,
             Err(PipelineError::Governor(_)) => return -3,

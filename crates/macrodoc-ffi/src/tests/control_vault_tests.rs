@@ -6,7 +6,7 @@ use std::os::fd::AsRawFd;
 use crate::frame_plane::{macrodoc_vault_stream_pdf_to_fd, read_while_unlocked};
 use crate::{
     FfiControlError, FfiDocumentQueryFilter, FfiSaveBatchSpec, FfiSyncJobState, FfiSyncTargetKind,
-    MODELS_ROOT_TEST_MUTEX, macrodoc_control_create_paperless_tag_approved,
+    FfiSyncTargetRef, MODELS_ROOT_TEST_MUTEX, macrodoc_control_create_paperless_tag_approved,
     macrodoc_control_delete_document, macrodoc_control_drain_hpke_ingress,
     macrodoc_control_drain_hpke_ingress_dir, macrodoc_control_export_recovery_backup,
     macrodoc_control_flush_outbox, macrodoc_control_ingress_public_key,
@@ -216,13 +216,18 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
         macrodoc_control_save_batch(
             eng.raw_handle(),
             env.vault_root_str.clone(),
-            env.outbox_root_str.clone(),
+            Some(env.outbox_root_str.clone()),
             FfiSaveBatchSpec {
                 batch_uuid: "../evil".to_owned(),
                 title: "Evil".to_owned(),
                 doc_date_iso: "2026-12-11".to_owned(),
-                target_id: "paperless-home".to_owned(),
-                target_kind: FfiSyncTargetKind::PaperlessNgx,
+                sync_target: Some(FfiSyncTargetRef {
+                    target_id: "paperless-home".to_owned(),
+                    target_kind: FfiSyncTargetKind::PaperlessNgx,
+                }),
+                locale_currency: Some("USD".to_owned()),
+                locale_hint_dmy: None,
+                origin: None,
             },
         ),
         Err(FfiControlError::InvalidIdentifier(_))
@@ -232,13 +237,18 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
         batch_uuid: "batch-uuid-01TEST".to_owned(),
         title: "Acme Hardware Receipt".to_owned(),
         doc_date_iso: "2026-12-11".to_owned(),
-        target_id: "paperless-home".to_owned(),
-        target_kind: FfiSyncTargetKind::PaperlessNgx,
+        sync_target: Some(FfiSyncTargetRef {
+            target_id: "paperless-home".to_owned(),
+            target_kind: FfiSyncTargetKind::PaperlessNgx,
+        }),
+        locale_currency: Some("USD".to_owned()),
+        locale_hint_dmy: None,
+        origin: None,
     };
     let committed = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str.clone(),
-        env.outbox_root_str.clone(),
+        Some(env.outbox_root_str.clone()),
         spec.clone(),
     )
     .unwrap();
@@ -246,7 +256,7 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
     let retried = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str.clone(),
-        env.outbox_root_str.clone(),
+        Some(env.outbox_root_str.clone()),
         spec,
     )
     .unwrap();
@@ -270,7 +280,7 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
     exercise_paperless_mock_flush(
         &env.vault_root_str,
         &env.outbox_root_str,
-        &committed.deterministic_filename,
+        committed.deterministic_filename.as_deref().unwrap(),
     );
 
     let sample_pdf = stream_vault_pdf_to_path(
@@ -397,13 +407,18 @@ fn drain_hpke_ingress_dir_export_vault_pdf_and_sweep_orphans() {
     let committed = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str.clone(),
-        env.outbox_root_str.clone(),
+        Some(env.outbox_root_str.clone()),
         FfiSaveBatchSpec {
             batch_uuid: "batch-prev-uuid".to_owned(),
             title: "Preview Check".to_owned(),
             doc_date_iso: "2026-12-12".to_owned(),
-            target_id: "preview-target".to_owned(),
-            target_kind: FfiSyncTargetKind::PaperlessNgx,
+            sync_target: Some(FfiSyncTargetRef {
+                target_id: "preview-target".to_owned(),
+                target_kind: FfiSyncTargetKind::PaperlessNgx,
+            }),
+            locale_currency: None,
+            locale_hint_dmy: None,
+            origin: None,
         },
     )
     .unwrap();
@@ -483,16 +498,22 @@ fn save_batch_populates_ocr_pending_or_text_without_global_cache() {
     let committed = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str,
-        env.outbox_root_str,
+        None,
         FfiSaveBatchSpec {
             batch_uuid: "batch-ocr-uuid".to_owned(),
             title: "Untitled Scan".to_owned(),
             doc_date_iso: "2026-12-12".to_owned(),
-            target_id: "paperless-home".to_owned(),
-            target_kind: FfiSyncTargetKind::PaperlessNgx,
+            sync_target: None,
+            locale_currency: Some("EUR".to_owned()),
+            locale_hint_dmy: Some(true),
+            origin: None,
         },
     )
     .unwrap();
+    assert!(
+        committed.job_id.is_none(),
+        "local-first save must not enqueue an outbox job"
+    );
     drop(eng);
 
     let conn = open_vault_db(&env.vault_root.join("db/macrodoc.sqlite"), &env.k_db).unwrap();
