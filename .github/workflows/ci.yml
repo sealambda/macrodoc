@@ -31,9 +31,6 @@ jobs:
           df -h /
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
       - run: nix flake check --no-write-lock-file
-      - name: Report disk use
-        if: always()
-        run: df -h / /nix
 
   # The hub scanner uses the default gitleaks rules over every branch and tag,
   # and ignores `.gitleaks.toml`. `m-check` still applies the repository rules
