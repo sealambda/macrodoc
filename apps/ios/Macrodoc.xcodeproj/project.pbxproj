@@ -24,6 +24,8 @@
 		4E97DE4F06497C130C661574 /* IosKeystoreBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0815A75CCA4B32BCDD67A0DB /* IosKeystoreBridge.swift */; };
 		4FEEAF1BB64A50715CD75AC1 /* MacrodocApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */; };
 		581E504CB6A4941BC3CD935C /* VaultSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */; };
+		FC4426653A0CBD4CFFAED7A9 /* VaultDocumentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70980BA47ECAC981A2C22E25 /* VaultDocumentDetailView.swift */; };
+		5C056B30990DABBED1CBF0B0 /* VaultMetadataInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77FCC16C8E28D3B09D10885E /* VaultMetadataInspectorView.swift */; };
 		D7F27732A41BEFB30132C8DA /* VaultShareHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06100AC6C5BBB3AF52B982B8 /* VaultShareHelper.swift */; };
 		59E11EEF7C8D543117D2C7EC /* MacrodocApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652DAD9A4E67A3820BFD1215 /* MacrodocApp.swift */; };
 		889D4967738D7302F66A0F3A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8919BEEBB6A4B0D2AF05CDF4 /* Assets.xcassets */; };
@@ -42,6 +44,8 @@
 		BF8D7AEC5A13613272796F7F /* HpkeIngressSealer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7446F91AE54282B44D682DA6 /* HpkeIngressSealer.swift */; };
 		C69D523165088575EE4CE6AF /* CameraSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E12EA403D4A7D68F8CF0EEB /* CameraSessionController.swift */; };
 		C7F0A13484CB91F344455268 /* VaultSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */; };
+		B8B70C84586BCF703C949913 /* VaultDocumentDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70980BA47ECAC981A2C22E25 /* VaultDocumentDetailView.swift */; };
+		7FDE3B1FAEFBC34A6E0562C1 /* VaultMetadataInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77FCC16C8E28D3B09D10885E /* VaultMetadataInspectorView.swift */; };
 		C52FA711F16358FA5ABC1FA8 /* VaultShareHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06100AC6C5BBB3AF52B982B8 /* VaultShareHelper.swift */; };
 		C92C2D8919E9E74AA73219AD /* CameraSessionController+Capture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30AC6A6EC00AD79EF850D3F9 /* CameraSessionController+Capture.swift */; };
 		D79FC70548330429B03FE0DE /* SqlcipherLinkageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B01C21C2EB2B7B813EDCCBC /* SqlcipherLinkageTests.swift */; };
@@ -117,6 +121,8 @@
 		1CBDE77B13B390C45CD973F9 /* MacrodocTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MacrodocTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		30AC6A6EC00AD79EF850D3F9 /* CameraSessionController+Capture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CameraSessionController+Capture.swift"; sourceTree = "<group>"; };
 		41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultSearchView.swift; sourceTree = "<group>"; };
+		70980BA47ECAC981A2C22E25 /* VaultDocumentDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultDocumentDetailView.swift; sourceTree = "<group>"; };
+		77FCC16C8E28D3B09D10885E /* VaultMetadataInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultMetadataInspectorView.swift; sourceTree = "<group>"; };
 		06100AC6C5BBB3AF52B982B8 /* VaultShareHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultShareHelper.swift; sourceTree = "<group>"; };
 		51112700D23530C9E371AF30 /* MacrodocSideloadTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = MacrodocSideloadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		51D8CD3581A47E7146B31FAF /* CaptureModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureModels.swift; sourceTree = "<group>"; };
@@ -152,6 +158,8 @@
 				190ED3E4B6F2F8B31F998300 /* SyncScheduler+Packs.swift */,
 				7872D55631CC34E5FD5EBE81 /* SyncSettingsView.swift */,
 				41232584D4A7AFC0150FDB0D /* VaultSearchView.swift */,
+				70980BA47ECAC981A2C22E25 /* VaultDocumentDetailView.swift */,
+				77FCC16C8E28D3B09D10885E /* VaultMetadataInspectorView.swift */,
 				06100AC6C5BBB3AF52B982B8 /* VaultShareHelper.swift */,
 			);
 			path = UI;
@@ -469,6 +477,8 @@
 				918DC47B44CF47829C967D4F /* SyncScheduler+Packs.swift in Sources */,
 				90197C1B7C0E4A4051DE3C90 /* SyncSettingsView.swift in Sources */,
 				C7F0A13484CB91F344455268 /* VaultSearchView.swift in Sources */,
+				B8B70C84586BCF703C949913 /* VaultDocumentDetailView.swift in Sources */,
+				7FDE3B1FAEFBC34A6E0562C1 /* VaultMetadataInspectorView.swift in Sources */,
 				C52FA711F16358FA5ABC1FA8 /* VaultShareHelper.swift in Sources */,
 				2E87072CA4303DC8786B594A /* macrodoc_ffi.swift in Sources */,
 			);
@@ -489,6 +499,8 @@
 				2CE6C9C3660F03E907266859 /* SyncScheduler+Packs.swift in Sources */,
 				8BB67D438277B03217D90DAA /* SyncSettingsView.swift in Sources */,
 				581E504CB6A4941BC3CD935C /* VaultSearchView.swift in Sources */,
+				FC4426653A0CBD4CFFAED7A9 /* VaultDocumentDetailView.swift in Sources */,
+				5C056B30990DABBED1CBF0B0 /* VaultMetadataInspectorView.swift in Sources */,
 				D7F27732A41BEFB30132C8DA /* VaultShareHelper.swift in Sources */,
 				AC31B7404803804886158527 /* macrodoc_ffi.swift in Sources */,
 			);
