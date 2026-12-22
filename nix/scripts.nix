@@ -97,6 +97,11 @@ let
     export MACRODOC_NIX_TERMINFO_DIRS="${pkgs.ncurses}/share/terminfo:/usr/share/terminfo"
     export MACRODOC_PYTHON_SRC="${../python/src}"
     export MACRODOC_NIX_CONTAINER_BIN="${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "${pkgs.container}/bin/container"}"
+  ''
+  + lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+    export SQLCIPHER_STATIC="${toolchains.env.SQLCIPHER_STATIC}"
+    export SQLCIPHER_LIB_DIR="${toolchains.env.SQLCIPHER_LIB_DIR}"
+    export SQLCIPHER_INCLUDE_DIR="${toolchains.env.SQLCIPHER_INCLUDE_DIR}"
   '';
 
   commonScript = builtins.readFile ../scripts/m-common.sh;

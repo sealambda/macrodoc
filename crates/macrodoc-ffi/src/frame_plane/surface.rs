@@ -3,7 +3,6 @@
 //! Hardware surface locking (`IOSurfaceRef` on Darwin, `AHardwareBuffer*` on Android,
 //! `HostTestPlaneBuffer` on headless hosts) and crop-bounded `NV12`/`RGB8` strip extraction.
 
-use std::ffi::c_void;
 use std::ptr;
 
 use macrodoc_imaging::tile_pipeline::yuv_bt601_to_srgb_u8;
@@ -48,7 +47,9 @@ pub(crate) enum LockedPixelLayout {
     reason = "Locks Apple IOSurfaceRef hardware buffers via CoreVideo/IOSurface C API"
 )]
 mod darwin_iosurface {
-    use super::{LockedPixelLayout, MacrodocPixelFormat, c_void, ptr};
+    use std::ffi::c_void;
+
+    use super::{LockedPixelLayout, MacrodocPixelFormat, ptr};
 
     pub(super) type IOSurfaceRef = *mut c_void;
     const K_IO_SURFACE_LOCK_READ_ONLY: u32 = 0x0000_0001;
@@ -208,7 +209,9 @@ mod darwin_iosurface {
     reason = "Locks Android NDK AHardwareBuffer planes via libandroid C API"
 )]
 pub(crate) mod android_ahb {
-    use super::{LockedPixelLayout, MacrodocPixelFormat, c_void, ptr};
+    use std::ffi::c_void;
+
+    use super::{LockedPixelLayout, MacrodocPixelFormat, ptr};
 
     #[repr(C)]
     pub(crate) struct AHardwareBuffer {
