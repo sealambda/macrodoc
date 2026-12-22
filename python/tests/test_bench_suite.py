@@ -387,7 +387,7 @@ class BenchSuiteTests(unittest.TestCase):
                 assert hi >= r["elo"]
             assert set(report["per_category"].keys()) == set(categories)
 
-        # Direct Davidson MLE sanity check on pure deterministic graph
+        # Direct Davidson MLE check on pure deterministic graph
         det = [{"contender_a": "X", "contender_b": "Y", "outcome": "a"} for _ in range(9)] + [
             {"contender_a": "X", "contender_b": "Y", "outcome": "b"}
         ]

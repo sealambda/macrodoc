@@ -8,7 +8,7 @@
 | :--- | :--- | :--- |
 | `m-env-doctor [--strict-host]` | macOS, Linux | Verifies `/nix/store` toolchains, `.direnv/` cache paths, and stray repo-root cache absence (`--strict-host` also requires absent host tool directories) |
 | `m-check [--static-only]` | macOS, Linux | Runs the 12-stage formatting, SAST, lint, typing, licensing, DAG, and `nextest` suite |
-| `m-pdfa` | macOS, Linux | Runs `macrodoc-pipeline-bench`, strict `verapdf --flavour 2b`, and `pdftoppm` checks |
+| `m-pdfa` | macOS, Linux | Runs `macrodoc-pipeline-bench`, strict `verapdf --flavour 3u`, and `pdftoppm` checks |
 | `m-ios [--bundle-core-cv]` | macOS | Cross-compiles iOS FFI, generates Xcode project, builds `Full`/`Sideload`, audits symbols/plists |
 | `m-ios-deploy <build\|install\|stage-packs\|archive>` | macOS | Builds/installs signed apps, stages packs over USB-C, or archives for App Store Connect |
 | `m-icon <fetch\|render\|audit\|install>` | macOS | Fetches 5 `CC0-1.0` assets, renders K1 key cap in Blender Cycles Metal, audits WCAG/APCA, installs `AppIcon.png` |

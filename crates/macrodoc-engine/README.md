@@ -11,7 +11,7 @@ Core application orchestration: the single shipped page pipeline, OS-pressure me
 
 | Module | Responsibility | Key Invariant |
 | :--- | :--- | :--- |
-| `page_pipeline` | Single shipped capture-to-`PDF/A-2b` band-streaming pipeline shared by C ABI and benchmarks | Direct resident `NV12` sampling into reusable band buffers; zero full-frame `RGBA` buffers |
+| `page_pipeline` | Single shipped capture-to-`PDF/A-3u` band-streaming pipeline shared by C ABI and benchmarks | Direct resident `NV12` sampling into reusable band buffers; zero full-frame `RGBA` buffers |
 | `memory_governor` | OS memory and thermal backpressure state machine | Driven by real `task_vm_info` / `VmRSS` signals and `notifySystemPressure` |
 | `model_packs` | `Ed25519`/`minisign` verification, LAN `macrodoc-packs://` catalog fetch, atomic `tar.zst` install | Leaves zero partial files or staging directories on any failure |
 | `outbox` | Persistent 10-state `AFU` `outbox.sqlite` queue (`<= 5 MiB` cellular, `> 5 MiB` `unmetered` Wi-Fi) | Forward-secure payload shredding on remote ACK while `K_vault` stays zeroed |
@@ -19,12 +19,12 @@ Core application orchestration: the single shipped page pipeline, OS-pressure me
 | `pdf_import` | Sandboxed `hayro-syntax` structural audit (`64 MiB`, `100:1` ratio, `500` pages, action stripping) | Rejects malformed `xref` tables and active scripts without panicking |
 | `vault_ops` | High-level `save_batch`, `HPKE` ingress draining, `sweep_orphans`, and recovery flows | `batch_uuid`-idempotent persistence with off-UI orphan cleanup |
 | `sync_paperless` | `Paperless-ngx` API v10/v9 upload, taxonomy mirror, and two-stage `upload_uncertain` reconciler | Blocks unapproved tag creation except `macrodoc:ocr-review-needed` |
-| `sync_git` | Stateless `Git Smart HTTP(S)` + `Packfile v2` (`128 KiB` RAM) + fail-closed `Git LFS` Batch v1 | Zero `libgit2` or `SSH`; `16 MiB` unexpected-pack circuit breaker |
+| `sync_git` | Stateless `Git Smart HTTP(S)` + constant-RAM `Packfile v2` + fail-closed `Git LFS` Batch v1 | Zero `libgit2` or `SSH`; `16 MiB` unexpected-pack circuit breaker ([`AGENTS.md`](../../AGENTS.md) invariants 5 and 8) |
 
 ## Key Contracts and Non-Goals
 
 - Route every exported C ABI PDF, benchmark runner, and end-to-end test through `page_pipeline` so `m-check` and `m-pdfa` verify that the shipped pipeline matches test results. See [ADR-0009](../../docs/decisions/0009-direct-band-streaming-and-os-pressure-governor.md).
-- Perform all sync I/O in-process over `rustls` (`aws-lc-rs`) with zero OS background transfer daemons or `SSH` transport. See [ADR-0010](../../docs/decisions/0010-in-process-transport-paperless-and-stateless-git-http.md).
+- Perform all sync I/O in-process with zero OS background transfer daemons or `SSH` transport. See [`AGENTS.md`](../../AGENTS.md) invariant 11 and [ADR-0010](../../docs/decisions/0010-in-process-transport-paperless-and-stateless-git-http.md).
 - Keep C ABI pointers, `UniFFI` wire types, and Android `JNI` bindings isolated in `macrodoc-ffi`.
 
 ## Verification

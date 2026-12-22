@@ -3,10 +3,11 @@
 - **Status:** accepted
 - **Date:** 2026-12-16
 - **Scope:** `crates/macrodoc-imaging`, `crates/macrodoc-ml`, `crates/macrodoc-engine`, `crates/macrodoc-vault`, `scripts/m-pdfa.sh`
+- **Amends:** [ADR-0004](0004-lossless-jbig2-seg39-and-pdfa2b-mrc.md), [ADR-0008](0008-split-key-vault-mdocstr2-and-hpke-ingress.md), [ADR-0009](0009-direct-band-streaming-and-os-pressure-governor.md)
 
 ## Context and Problem Statement
 
-`Macrodoc` previously emitted `PDF/A-2b` files with an invisible `3 Tr` OCR layer while writing duplicate JSON and Markdown sidecars to external Git repositories. That design discarded raw barcode byte payloads and split metadata across separate files. Archival self-containment needs one canonical, machine-readable payload inside the PDF itself. We must not emit unverified OCR guesses as authoritative accounting XML (`Factur-X` / `ZUGFeRD`) or maintain a second PDF 2.0 (`PDF/A-4f`) writer before users need it.
+`Macrodoc` previously emitted `PDF/A-2b` files with an invisible `3 Tr` OCR layer while writing duplicate JSON and Markdown sidecars to external Git repositories. That design discarded raw barcode byte payloads and split metadata across separate files. Archival self-containment needs one canonical, machine-readable payload inside the PDF itself. The project must not emit unverified OCR guesses as authoritative accounting XML (`Factur-X` / `ZUGFeRD`) or maintain a second PDF 2.0 (`PDF/A-4f`) writer before users need it.
 
 ## Decision Drivers
 
@@ -34,5 +35,5 @@ Chosen option: **Option 1**, because `PDF/A-3u` embeds `macrodoc.json` cleanly i
 
 ### Verification Seam
 
-- `./scripts/m-pdfa.sh` (`verapdf --flavour 3u` across 15 generated PDFs, `0 failedRules`, `0 failedChecks`, Poppler `pdftoppm`, and `pdfdetach -list`).
+- `./scripts/m-pdfa.sh` (`verapdf --flavour 3u` across 15 generated PDFs, `0 failedRules`, `0 failedChecks`, `pdftoppm`, and `pdfdetach -list`).
 - `macrodoc-imaging` `mrc_writer` tests, `macrodoc-engine` `document_record` and `outbox` tests, and `macrodoc-vault` consolidated `v2 -> v3` migration tests.

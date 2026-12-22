@@ -1,9 +1,9 @@
 # How to Build and Deploy iOS
 
-`Macrodoc` builds two native `iOS 27.0+` (`Xcode 27`, `Swift 6.4`, `SwiftUI`) app flavors from `apps/ios/project.yml`:
+`Macrodoc` builds two native `SwiftUI` app flavors from `apps/ios/project.yml`. [`AGENTS.md`](../../AGENTS.md) invariant 10 states the required iOS, Xcode, and Swift versions.
 
-- **`Macrodoc-Full`:** Includes `MacrodocShareExt.appex` (pure-Swift `CryptoKit.HPKE`, zero `libmacrodoc_ffi.a` linkage) and App Group ingress for notarized marketplaces and paid Apple Developer accounts.
-- **`Macrodoc-Sideload`:** Strictly `1-App-ID`, zero `.appex`, zero App Groups, and omitted `kSecAttrAccessGroup` for free Personal Team accounts, `SideStore`, and `AltStore Classic`.
+- **`Macrodoc-Full`:** Includes the pure-Swift `MacrodocShareExt.appex` and App Group ingress for notarized marketplaces and paid Apple Developer accounts. [`AGENTS.md`](../../AGENTS.md) invariant 6 states the extension rule.
+- **`Macrodoc-Sideload`:** A single-App-ID build with no extension and no App Group, for free Personal Team accounts, `SideStore`, and `AltStore Classic`. [`AGENTS.md`](../../AGENTS.md) invariant 11 states the packaging rule.
 
 ## 1. Build Both iOS Targets Offline
 
@@ -17,7 +17,7 @@ m-ios
 
 1. Regenerates Swift `UniFFI` bindings (`macrodoc_bindgen_uniffi`).
 2. Cross-compiles `libmacrodoc_ffi.a` for `aarch64-apple-ios` with sanitized host Xcode clang (zero Nix compiler flags leaked).
-3. Assembles `onnxruntime.framework` from the cached `ONNX Runtime` build, for Xcode to embed and sign.
+3. Assembles `onnxruntime.framework` from the cached `ONNX Runtime` build. Xcode embeds and signs that framework.
 4. Builds `Macrodoc-Full`, `MacrodocTests`, and `Macrodoc-Sideload` with `DerivedData` isolated inside `.direnv/cache/xcode/`.
 5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, `onnxruntime.framework` as the only entry in each app's `Frameworks/`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
 
@@ -31,7 +31,7 @@ m-ios --bundle-core-cv
 
 Enable Developer Mode on the iPhone and sign in to your Apple ID in Xcode (`Settings -> Accounts`). Store local signing variables inside gitignored `.direnv/secrets/signing.env` (`chmod 600`; see [Configure Release Signing](release-signing.md)); never commit Team IDs, `.p8` keys, or device `UDIDs` (`gitleaks` blocks them).
 
-To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first, and again after Rust changes: Xcode embeds and signs `onnxruntime.framework`, but does not rebuild it, `libmacrodoc_ffi.a`, or the Swift bindings. `m-ios-deploy` and `m-hw-ios` need the same `m-ios` outputs.
+To run from the Xcode GUI instead, set up [`signing.xcconfig`](release-signing.md#sign-from-the-xcode-gui) and run `m-ios` first. Run `m-ios` again after Rust changes. Xcode embeds and signs `onnxruntime.framework`, but does not rebuild it, `libmacrodoc_ffi.a`, or the Swift bindings. `m-ios-deploy` and `m-hw-ios` need the same `m-ios` outputs.
 
 Dry-run first:
 

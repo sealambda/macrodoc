@@ -12,7 +12,7 @@ Internal host-only Rust CLI binaries for end-to-end synthetic pipeline verificat
 | Binary | Entrypoint | Responsibility |
 | :--- | :--- | :--- |
 | `macrodoc-pipeline-bench` | `src/bin/macrodoc_pipeline_bench.rs` | Runs the shipped `page_pipeline` across synthetic `C1–C8` pages (`400 DPI`), reporting `JBIG2` XOR parity, barcode hits, digit precision, and peak RSS |
-| `macrodoc-validate-mesh` | `src/bin/macrodoc_validate_mesh.rs` | Evaluates exported `UVDoc-Crease-65x45` `65×45` meshes against Rust `arap_solver` univalence (`det J_G / det J_H >= 0.15`) and simple boundaries |
+| `macrodoc-validate-mesh` | `src/bin/macrodoc_validate_mesh.rs` | Evaluates exported `UVDoc-Crease-65x45` `65×45` meshes against Rust `arap_solver` univalence ([`AGENTS.md`](../../AGENTS.md) invariant 1) |
 | `macrodoc-bench-eval` | `src/bin/macrodoc_bench_eval/main.rs` | Scores any competitor or `Macrodoc` PDF at `300 DPI` using identical `rxing`, `PP-OCRv5`, and `GroundedExtraction` evaluators |
 | `macrodoc-pack-tool` | `src/bin/macrodoc_pack_tool.rs` | Generates deterministic `tar.zst` model packs, `minisign` (`Ed25519`) signatures, and signed LAN mirror catalogs |
 

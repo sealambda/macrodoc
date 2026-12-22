@@ -1,20 +1,20 @@
 # Architecture Decision Records (`MADR 4.0`)
 
-`Macrodoc` records binding architectural choices as [MADR 4.0](https://adr.github.io/madr/) documents. Every invariant enforced by [`AGENTS.md`](../../AGENTS.md) maps directly to an accepted ADR below.
+`Macrodoc` records binding architectural choices as [MADR 4.0](https://adr.github.io/madr/) documents. [`AGENTS.md`](../../AGENTS.md) states each current rule and its thresholds, and it wins where a record disagrees. A record states one decision as of its date. After acceptance, change only its `Status`, `Amends`, and `Amended by` lines, and write a changed decision as a new record. A wording fix that keeps the meaning is the one exception.
 
 ## Active Decisions
 
 | ID | Decision | Status | Primary Crates / Areas |
 | :---: | :--- | :---: | :--- |
-| [0001](0001-native-shells-and-two-plane-rust-ffi.md) | Native `iOS 27+` / `Android 17+` Shells and Two-Plane Rust FFI | accepted | `macrodoc-ffi`, `apps/ios`, `apps/android` |
-| [0002](0002-optical-framing-ois-gate-and-single-pose-nv12.md) | `1.5×` Optical Framing, Post-`OIS` Gate, and Single-Pose `NV12` Capture | accepted | `macrodoc-imaging`, `apps/ios`, `apps/android` |
-| [0003](0003-projective-residual-backward-geometry.md) | Deterministic Projective+Residual Backward Geometry (`G = H + delta`) | accepted | `macrodoc-imaging`, `macrodoc-tools` |
-| [0004](0004-lossless-jbig2-seg39-and-pdfa2b-mrc.md) | Lossless `Segment Type 39` `JBIG2` and `PDF/A-2b` `MRC` Output | accepted | `macrodoc-imaging`, `m-pdfa` |
+| [0001](0001-native-shells-and-two-plane-rust-ffi.md) | Native `iOS 27+` / `Android 17+` Shells and Two-Plane Rust FFI | accepted, amended | `macrodoc-ffi`, `apps/ios`, `apps/android` |
+| [0002](0002-optical-framing-ois-gate-and-single-pose-nv12.md) | `1.5×` Optical Framing, Post-`OIS` Gate, and Single-Pose `NV12` Capture | accepted, amended | `macrodoc-imaging`, `apps/ios`, `apps/android` |
+| [0003](0003-projective-residual-backward-geometry.md) | Deterministic Projective+Residual Backward Geometry (`G = H + delta`) | accepted, amended | `macrodoc-imaging`, `macrodoc-tools` |
+| [0004](0004-lossless-jbig2-seg39-and-pdfa2b-mrc.md) | Lossless `Segment Type 39` `JBIG2` and `PDF/A-2b` `MRC` Output | accepted, amended | `macrodoc-imaging`, `m-pdfa` |
 | [0005](0005-single-cpu-tile-kernel-and-deferred-gpu.md) | Single Shipped CPU Tile Kernel and Deferred GPU Acceleration | accepted | `macrodoc-imaging`, `macrodoc-engine` |
 | [0006](0006-calibrated-visual-ctc-and-deterministic-witnesses.md) | Calibrated Visual `CTC` `OCR` and Deterministic Grounded Extraction | accepted | `macrodoc-ml`, `macrodoc-engine` |
 | [0007](0007-mpl2-dco-osi-purity-and-cleanroom-ml.md) | `MPL-2.0` + `DCO 1.1`, `OSI`/`CC0` License Purity, and Clean-Room ML | accepted | Workspace, `deny.toml`, `python/` |
-| [0008](0008-split-key-vault-mdocstr2-and-hpke-ingress.md) | Two-Tier Split-Key Vault, `MDOCSTR2`, and `MDOCHPK1` Ingress | accepted | `macrodoc-vault`, `apps/ios`, `apps/android` |
-| [0009](0009-direct-band-streaming-and-os-pressure-governor.md) | Direct `NV12` Band Streaming, Single Page Pipeline, and OS Governor | accepted | `macrodoc-engine`, `macrodoc-ffi` |
+| [0008](0008-split-key-vault-mdocstr2-and-hpke-ingress.md) | Two-Tier Split-Key Vault, `MDOCSTR2`, and `MDOCHPK1` Ingress | accepted, amended | `macrodoc-vault`, `apps/ios`, `apps/android` |
+| [0009](0009-direct-band-streaming-and-os-pressure-governor.md) | Direct `NV12` Band Streaming, Single Page Pipeline, and OS Governor | accepted, amended | `macrodoc-engine`, `macrodoc-ffi` |
 | [0010](0010-in-process-transport-paperless-and-stateless-git-http.md) | In-Process `rustls`, `Paperless-ngx`, and Stateless `Git Smart HTTP + LFS` | accepted | `macrodoc-engine`, `m-services` |
 | [0011](0011-android17-direct-rust-jni-16kb-elf-and-dual-ios-packaging.md) | `Android 17` Direct Rust `JNI`, `16 KiB` ELF, and Dual iOS Packaging | accepted | `macrodoc-ffi`, `apps/`, `packaging/` |
 | [0012](0012-hermetic-nix-direnv-isolation-and-unified-python-tooling.md) | Hermetic Nix Flake, `.direnv/` Isolation, Zero-Trust QA, and `macrodoc-dev` | accepted | `flake.nix`, `nix/`, `scripts/`, `python/` |
@@ -25,4 +25,4 @@
 
 ## Authoring a New Decision
 
-Copy [`template.md`](template.md) to the next four-digit sequence number (`NNNN-short-kebab-title.md`), and add it to the table above. Update [`AGENTS.md`](../../AGENTS.md) if the decision adds or changes a gate-enforced invariant.
+Copy [`template.md`](template.md) to the next four-digit sequence number (`NNNN-short-kebab-title.md`), and add it to the table above. A decision that changes an earlier record names it on the `Amends` line. Link back too: add an `Amended by` line to the earlier record, and mark that record `amended` in the table. Update [`AGENTS.md`](../../AGENTS.md) if the decision adds or changes a gate-enforced invariant.

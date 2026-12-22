@@ -13,7 +13,7 @@ body:
     attributes:
       label: Subsystem
       options:
-        - macrodoc-imaging (geometry, CPU tiles, JBIG2, PDF/A-2b)
+        - macrodoc-imaging (geometry, CPU tiles, JBIG2, PDF/A-3u)
         - macrodoc-ml (ORT, PP-OCRv5, rxing, grounded extraction)
         - macrodoc-vault (MDOCSTR2, HPKE, SQLCipher, backups)
         - macrodoc-engine (page_pipeline, governor, packs, outbox, sync)

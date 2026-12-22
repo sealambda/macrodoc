@@ -5,9 +5,9 @@ Upstream F-Droid submission (`packaging/fdroid/com.sealambda.macrodoc.fdroid.yml
 ## Deferral Blockers
 
 1. **Upstream F-Droid build server support for Android 17 (`API 37`) and `NDK r30 LTS` (`30.0.16248370`):**
-   - `com.sealambda.macrodoc.fdroid.yml` targets `compileSdk = 37`, `minSdk = 37`, `targetSdk = 37`, and `ndk: r30` (`arm64-v8a` only). Upstream `fdroidserver` VM images must include `platforms;android-37` and `ndk;30.0.16248370` before an automated build recipe can pass on F-Droid builders.
+   - `com.sealambda.macrodoc.fdroid.yml` targets the SDK, NDK, and ABI that [`AGENTS.md`](../../AGENTS.md) invariant 9 fixes. Upstream `fdroidserver` VM images must include `platforms;android-37` and `ndk;30.0.16248370` before an automated build recipe can pass on F-Droid builders.
 2. **Offline ORT CMake dependency mirror verification inside `fdroidserver`:**
-   - The `packaging/fdroid/ort-deps.sha256` manifest pins all 15 upstream archive digests, and `packaging/fdroid/build-mobile-ml-runtimes.sh` builds OpenSSL-free `libonnxruntime.so` with `-Wl,-z,max-page-size=16384`. End-to-end execution of `fetch-verified-onnxruntime-deps.sh` + `build-android-reproducible.sh --offline` inside an isolated Debian `fdroidserver` VM image remains deferred until the release cut.
+   - The `packaging/fdroid/ort-deps.sha256` manifest pins all 15 upstream archive digests, and `packaging/fdroid/build-mobile-ml-runtimes.sh` builds OpenSSL-free `libonnxruntime.so` with the page-size flags of [`AGENTS.md`](../../AGENTS.md) invariant 9. End-to-end execution of `fetch-verified-onnxruntime-deps.sh` + `build-android-reproducible.sh --offline` inside an isolated Debian `fdroidserver` VM image remains deferred until the release cut.
 3. **Converged Clean-Room Core-CV Model Checksums:**
    - `packaging/fdroid/core-cv-models.sha256` holds `PENDING_TRAIN_CLUSTER_RELEASE_SHA256` for `mobilenetv4_docseg_320.onnx` (`<= 1,500,000 B`) and `uvdoc_crease_65x45.onnx` (`<= 8,000,000 B`). `UVDoc` local verification baseline EPE currently exceeds the `1.8 px` cloud gate.
    - Before cutting `v1.0.0` binary APKs/IPAs, pin those model digests. Bundle a third-party `NOTICE` file covering `Apache-2.0` (`pdf.ttf`, `ONNX Runtime`), `SQLCipher`, and Rust/Gradle dependencies.

@@ -58,7 +58,7 @@ Do not select a team in **Signing & Capabilities**: Xcode writes it to `project.
 1. Sign in to `Xcode` (`Settings -> Accounts`) with your organization Apple account and create a personal `Apple Development` certificate in `Keychain`.
 2. In Apple Developer Portal, register the `App Group` (`group.com.sealambda.macrodoc`) and explicit `App IDs` (`com.sealambda.macrodoc` and `com.sealambda.macrodoc.share`) with the capabilities in the table above.
 3. In `App Store Connect`, create the `iOS` app record (`com.sealambda.macrodoc`, SKU `com.sealambda.macrodoc`).
-4. Open **Users and Access -> Integrations -> App Store Connect API -> Team Keys** and generate an **App Manager** key (never `Admin`). Download `AuthKey_<KEY_ID>.p8` once and save it at `.direnv/secrets/AuthKey_<KEY_ID>.p8` (`chmod 600`).
+4. Open **Users and Access -> Integrations -> App Store Connect API -> Team Keys** and generate an **App Manager** key (never `Admin`). Download `AuthKey_<KEY_ID>.p8` once to `.direnv/secrets/AuthKey_<KEY_ID>.p8` (`chmod 600`).
 5. Save `DEVELOPMENT_TEAM`, `ASC_API_KEY_PATH`, `ASC_API_KEY_ID`, and `ASC_API_ISSUER_ID` in `.direnv/secrets/signing.env`.
 6. Verify local device signing, hardware tests, and App Store archive export inside `nix develop --offline`:
 
@@ -77,7 +77,7 @@ Separate the permanent release identity from the daily upload key. `Google Play`
 
 Inside `nix develop --offline` (using pinned `JDK 21` `keytool`):
 
-1. Generate the offline `RSA-4096` `PKCS12` **Master Release Key** and store it plus its passphrase in your organization cold vault:
+1. Generate the offline `RSA-4096` `PKCS12` **Master Release Key**. The key and its passphrase belong in your organization cold vault:
 
 ```bash
 keytool -genkeypair -noprompt \
@@ -124,7 +124,7 @@ java -jar .direnv/secrets/pepk.jar \
 
 6. Upload `pepk-output.zip` as the encrypted app signing key and `macrodoc-play-upload-cert.pem` as the upload key certificate in `Google Play Console`, then save.
 7. After confirming enrollment and cold-vault backup of `macrodoc-release-master.p12`, remove `pepk-output.zip` and `macrodoc-release-master.p12` from your daily workstation.
-8. Build and verify a signed Google Play `AAB` offline:
+8. Build a verified, signed Google Play `AAB` offline:
 
 ```bash
 m-android --aab --skip-diffoscope

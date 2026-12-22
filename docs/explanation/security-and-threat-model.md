@@ -15,14 +15,14 @@
 ### Physical Seizure and After-First-Unlock (`AFU`) Forensics
 
 - **Two-tier split-key envelope:** Keeping the entire vault under `AFU` exposes documents after a screen lock. Keeping sync keys strictly under `WhenUnlocked` breaks unattended background uploads. `Macrodoc` splits keys across two hardware tiers:
-  - **Tier 1 (`WhenUnlocked`):** `K_vault` unwraps inside `Apple Secure Enclave` or `Android StrongBox`, derives `K_db`, `K_cas`, and `SK_ingress`, and zeroes out in `mlock`-pinned RAM in `0 s` on screen lock (`15 s` grace on unlocked app-switch).
-  - **Tier 2 (`AfterFirstUnlock`):** Only user-approved outbound jobs pre-seal into `outbox_spool/jobs/<id>/payload.sealed` (`MDOCSTR2`) under an ephemeral per-job `K_job` wrapped by `KEK_outbox` (`72h` TTL). On remote `ACK`, the background worker zeroes `K_job`, scrubs `wrapped_job_key` (`PRAGMA secure_delete = ON` + `wal_checkpoint(TRUNCATE)`), deletes `payload.sealed`, and drops a `128 B` `MDOCHPK1` receipt sealed to `PK_ingress` for draining on next unlock.
-- **No plaintext flash or decrypted `mmap`:** Overflow capture spools encrypt with volatile RAM-only `K_spool`. The architecture bans decrypted file-backed `mmap`, and temporary RAM slabs use anonymous pages cleared before release.
+  - **Tier 1 (`WhenUnlocked`):** `K_vault` unwraps inside `Apple Secure Enclave` or `Android StrongBox`, derives `K_db`, `K_cas`, and `SK_ingress`, and zeroes out in `mlock`-pinned RAM on screen lock. [ADR-0008](../decisions/0008-split-key-vault-mdocstr2-and-hpke-ingress.md) records the lock timing.
+  - **Tier 2 (`AfterFirstUnlock`):** Only user-approved outbound jobs pre-seal into `outbox_spool/jobs/<id>/payload.sealed` (`MDOCSTR2`) under an ephemeral per-job `K_job` wrapped by `KEK_outbox`. [ADR-0008](../decisions/0008-split-key-vault-mdocstr2-and-hpke-ingress.md) records the key lifetime. On remote `ACK`, the background worker zeroes `K_job`, scrubs `wrapped_job_key`, deletes `payload.sealed`, and drops a `128 B` `MDOCHPK1` receipt sealed to `PK_ingress` for draining on next unlock.
+- **No plaintext flash or decrypted `mmap`:** Overflow capture spools encrypt with volatile RAM-only `K_spool`. The architecture bans decrypted file-backed `mmap`, and temporary RAM slabs use anonymous pages cleared before release. [`AGENTS.md`](../../AGENTS.md) invariant 7 states the storage rules.
 
 ### Silent OS Cloud, Photo-Roll, and AI Harvesting
 
 - **Zero backup leakage:** iOS applies `NSFileProtectionComplete` and `NSURLIsExcludedFromBackupKey = true` on `vault/` with `*ThisDeviceOnly` Keychain classes. Android sets `android:allowBackup="false"` and excludes all five domains across `<cloud-backup>` and `<device-transfer>` in `data_extraction_rules.xml`.
-- **Zero OS indexing or photo-roll pollution:** The builds exclude `CoreSpotlight`, `AppIntents.IndexedEntity`, `NSUserActivity`, `AppSearch`, `PHPhotoLibrary`, and `READ_MEDIA_IMAGES`, enforced by `swiftlint`, `m-ios`, and `m-check`.
+- **Zero OS indexing or photo-roll pollution:** The builds exclude every OS search-indexing and photo-library API, enforced by `swiftlint`, `m-ios`, and `m-check`. [`AGENTS.md`](../../AGENTS.md) invariant 11 lists the excluded APIs.
 - **Screen and clipboard shielding:** iOS covers the task switcher with an opaque solid `UIWindow` on `sceneWillResignActive`; Android calls `setRecentsScreenshotEnabled(false)` unconditionally. Clipboard copies expire after `60 s` and stay local-only (`[.localOnly: true]` on iOS, `EXTRA_IS_SENSITIVE` on Android).
 
 ### Hostile Inputs (Barcodes, Shared PDFs, Unicode Paths)
@@ -33,7 +33,7 @@
 
 ### Untrusted Networks, TLS Downgrades, and `SSRF`
 
-- **In-process `rustls` (`aws-lc-rs`) only:** The app disables out-of-process `URLSessionConfiguration.background` (`nsurlsessiond`) so plaintext multipart PDFs never spill to NAND flash. Custom root `CAs` and `SPKI` pins stay enforced inside Rust.
+- **In-process `rustls` (`aws-lc-rs`) only:** The app disables out-of-process `URLSessionConfiguration.background` (`nsurlsessiond`) so plaintext multipart PDFs never spill to NAND flash. Custom root `CAs` and `SPKI` pins stay enforced inside Rust. [`AGENTS.md`](../../AGENTS.md) invariant 11 states the transport rule.
 - **Strict origin and DNS checks:** Outbound sync rejects plaintext `http://` (except explicit `RFC1918`/loopback LAN model mirrors) and blocks cross-origin redirects and pagination (`Paperless` `page.next`). Pre-connect DNS filtering blocks loopback, link-local, and the `Tailscale` local daemon (`100.100.100.100`).
 
 ## 3. Explicit Non-Goals
