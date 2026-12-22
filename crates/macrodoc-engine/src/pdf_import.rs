@@ -473,7 +473,7 @@ fn inspect_dict_actions(
 mod tests {
     use super::*;
     use macrodoc_imaging::CaptureProfile;
-    use macrodoc_imaging::{PdfPageInput, build_pdfa_2b_document};
+    use macrodoc_imaging::{PdfPageInput, build_pdfa_3u_document};
     use std::time::Instant;
 
     fn build_minimal_pdf_with_pages_and_extra(pages: usize, extra_catalog: &[u8]) -> Vec<u8> {
@@ -567,7 +567,7 @@ mod tests {
         assert!(t0.elapsed() < std::time::Duration::from_millis(50));
 
         // 5. Valid clean Macrodoc PDF/A-2b (including sparse 240x320 JBIG2 mask) imports cleanly
-        let clean = build_pdfa_2b_document(
+        let clean = build_pdfa_3u_document(
             "Clean Import",
             &[PdfPageInput {
                 width: 240,
@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn high_ratio_1bit_flate_image_mask_imports_cleanly_while_non_bilevel_bomb_fails() {
         use macrodoc_imaging::CaptureProfile;
-        use macrodoc_imaging::{PdfPageInput, build_pdfa_2b_document};
+        use macrodoc_imaging::{PdfPageInput, build_pdfa_3u_document};
 
         // 800x800 sparse mono image -> packed mask = 80,000 B (> 64 KiB) with fault-injected Flate1BitFallback,
         // so zlib compression ratio >> 100:1. Import must allow the bounded 1-bit Flate image mask!
@@ -745,7 +745,7 @@ mod tests {
             text_spans: Vec::new(),
             fault_flip_jbig2_byte: Some(40),
         };
-        let pdf_bytes = build_pdfa_2b_document("Flate1Bit Import Test", &[page]).unwrap();
+        let pdf_bytes = build_pdfa_3u_document("Flate1Bit Import Test", &[page]).unwrap();
         let (audit, pages) =
             inspect_and_import_pdf(pdf_bytes, DangerousActionMode::Reject, 1.0).unwrap();
         assert_eq!(audit.page_count, 1);

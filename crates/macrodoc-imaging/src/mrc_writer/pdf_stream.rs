@@ -15,37 +15,97 @@ use crate::jbig2_seg39::MaskEncodedStream;
 
 use super::{
     PDF_TTF_BYTES, PdfBuildError, PdfTextSpan, SRGB_ICC_BYTES, StreamingPageAccumulator,
-    StreamingPdfA2bBuilder,
+    StreamingPdfA3uBuilder,
 };
 
-impl StreamingPdfA2bBuilder {
+/// Sanitizes OCR text before `/ToUnicode` CMap emission (`ISO 19005-3 §6.2.11.7.2`).
+/// Drops NUL, BOM, and C0/C1 controls (normalizing ASCII whitespace controls to `' '`),
+/// and replaces Unicode noncharacters (`U+FDD0..=U+FDEF`, `U+xxFFFE`, `U+xxFFFF`) with `U+FFFD`.
+pub(super) fn sanitize_to_unicode_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        let cp = ch as u32;
+        if matches!(ch, '\t' | '\r' | '\n') {
+            out.push(' ');
+        } else if cp == 0x0000 || cp == 0xFEFF || cp <= 0x1F || (0x7F..=0x9F).contains(&cp) {
+            continue;
+        } else if (cp & 0xFFFE) == 0xFFFE || (0xFDD0..=0xFDEF).contains(&cp) {
+            out.push('\u{FFFD}');
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Strips XML 1.0 illegal control characters from document titles so `/Info /Title`
+/// and XMP `dc:title` match byte-for-byte.
+pub(super) fn sanitize_xml_title(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        let cp = ch as u32;
+        if matches!(ch, '\t' | '\r' | '\n') {
+            out.push(' ');
+        } else if cp < 0x20 || cp == 0x7F || cp == 0xFFFE || cp == 0xFFFF {
+            continue;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn escape_xml_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+impl StreamingPdfA3uBuilder {
     pub(super) fn write_invisible_text_layer(
         &mut self,
         acc: &mut StreamingPageAccumulator,
         text_spans: &[PdfTextSpan],
     ) {
-        if text_spans.is_empty() {
+        let sanitized: Vec<(String, [f32; 4])> = text_spans
+            .iter()
+            .filter_map(|span| {
+                let clean = sanitize_to_unicode_text(&span.text);
+                (!clean.is_empty()).then_some((clean, span.bbox_norm))
+            })
+            .collect();
+        if sanitized.is_empty() {
             return;
         }
+
+        acc.has_text = true;
+        let _ = self.ensure_font_type0_ref();
+
         acc.content.begin_text();
         acc.content
             .set_text_rendering_mode(TextRenderingMode::Invisible);
-        for span in text_spans {
-            let char_count = span.text.chars().count();
-            if char_count == 0 {
-                continue;
-            }
-            let x = span.bbox_norm[0].clamp(0.0, 1.0) * acc.pt_w;
-            let y = (1.0 - span.bbox_norm[3].clamp(0.0, 1.0)) * acc.pt_h;
-            let h_pt = ((span.bbox_norm[3] - span.bbox_norm[1]).abs() * acc.pt_h).max(8.0);
-            let w_pt = ((span.bbox_norm[2] - span.bbox_norm[0]).abs() * acc.pt_w).max(1.0);
+        for (clean_text, bbox_norm) in sanitized {
+            let char_count = clean_text.chars().count();
+            let x = bbox_norm[0].clamp(0.0, 1.0) * acc.pt_w;
+            let y = (1.0 - bbox_norm[3].clamp(0.0, 1.0)) * acc.pt_h;
+            let h_pt = ((bbox_norm[3] - bbox_norm[1]).abs() * acc.pt_h).max(8.0);
+            let w_pt = ((bbox_norm[2] - bbox_norm[0]).abs() * acc.pt_w).max(1.0);
             let natural_w = (char_count as f32) * 0.5 * h_pt;
             let tz_percent = ((w_pt / natural_w) * 100.0).clamp(10.0, 400.0);
             acc.content.set_font(Name(b"F0"), h_pt);
             acc.content.set_horizontal_scaling(tz_percent);
             acc.content.set_text_matrix([1.0, 0.0, 0.0, 1.0, x, y]);
             let mut cids_be = Vec::with_capacity(char_count * 2);
-            for ch in span.text.chars() {
+            for ch in clean_text.chars() {
                 let cid = self.intern_char(ch);
                 cids_be.extend_from_slice(&cid.to_be_bytes());
             }
@@ -54,29 +114,75 @@ impl StreamingPdfA2bBuilder {
         acc.content.end_text();
     }
 
+    fn emit_glyphless_font_objects(&mut self, font_type0_id: Ref) {
+        let cid_font_id = self.alloc_ref();
+        let font_desc_id = self.alloc_ref();
+        let font_file_id = self.alloc_ref();
+        let cid_to_gid_id = self.alloc_ref();
+        let to_unicode_id = self.alloc_ref();
+
+        let sys_info = SystemInfo {
+            registry: Str(b"Adobe"),
+            ordering: Str(b"Identity"),
+            supplement: 0,
+        };
+        self.pdf
+            .type0_font(font_type0_id)
+            .base_font(Name(b"GlyphLessFont"))
+            .encoding_predefined(Name(b"Identity-H"))
+            .descendant_font(cid_font_id)
+            .to_unicode(to_unicode_id);
+
+        let mut cid_font = self.pdf.cid_font(cid_font_id);
+        cid_font
+            .subtype(CidFontType::Type2)
+            .base_font(Name(b"GlyphLessFont"))
+            .system_info(sys_info)
+            .font_descriptor(font_desc_id)
+            .default_width(500.0)
+            .pair(Name(b"CIDToGIDMap"), cid_to_gid_id);
+        cid_font.finish();
+
+        self.pdf
+            .font_descriptor(font_desc_id)
+            .name(Name(b"GlyphLessFont"))
+            .flags(FontFlags::SYMBOLIC)
+            .bbox(Rect::new(0.0, -200.0, 1000.0, 800.0))
+            .italic_angle(0.0)
+            .ascent(800.0)
+            .descent(-200.0)
+            .cap_height(700.0)
+            .stem_v(80.0)
+            .font_file2(font_file_id);
+
+        self.pdf
+            .stream(font_file_id, PDF_TTF_BYTES)
+            .pair(Name(b"Length1"), PDF_TTF_BYTES.len() as i32);
+
+        let max_cid = self.char_to_cid.values().copied().max().unwrap_or(1) as usize;
+        let mut gid_map = vec![0u8; (max_cid + 1) * 2];
+        for cid in 1..=max_cid {
+            gid_map[cid * 2] = 0x00;
+            gid_map[cid * 2 + 1] = 0x01;
+        }
+        self.pdf.stream(cid_to_gid_id, &gid_map);
+
+        let mut cmap = UnicodeCmap::new(Name(b"MacrodocToUnicode"), sys_info);
+        for (&ch, &cid) in &self.char_to_cid {
+            cmap.pair(cid, ch);
+        }
+        let cmap_buf = cmap.finish();
+        self.pdf.stream(to_unicode_id, cmap_buf.as_slice());
+    }
+
     pub fn finish(mut self) -> Result<Vec<u8>, PdfBuildError> {
         if self.page_refs.is_empty() {
             return Err(PdfBuildError::EmptyPages);
         }
 
-        let (yr, mo, dy, hr, mn, sc) = self
-            .timestamp_utc_secs
-            .map(unix_seconds_to_utc_ymdhms)
-            .unwrap_or_else(resolve_pdf_timestamp);
+        let (yr, mo, dy, hr, mn, sc) = unix_seconds_to_utc_ymdhms(self.timestamp_utc_secs);
         let xmp_ts = format!("{yr:04}-{mo:02}-{dy:02}T{hr:02}:{mn:02}:{sc:02}Z");
-
-        self.pdf
-            .catalog(self.catalog_id)
-            .pages(self.pages_id)
-            .metadata(self.xmp_id)
-            .output_intents()
-            .push()
-            .subtype(OutputIntentSubtype::PDFA)
-            .output_condition_identifier(TextStr("sRGB"))
-            .output_condition(TextStr("sRGB IEC61966-2.1"))
-            .registry_name(TextStr("http://www.color.org"))
-            .info(TextStr("sRGB"))
-            .dest_output_profile(self.icc_id);
+        let clean_title = sanitize_xml_title(&self.title);
 
         let pdf_date = Date::new(yr as u16)
             .month(mo)
@@ -86,15 +192,31 @@ impl StreamingPdfA2bBuilder {
             .second(sc)
             .utc_offset_hour(0)
             .utc_offset_minute(0);
+
+        {
+            let mut catalog = self.pdf.catalog(self.catalog_id);
+            catalog.pages(self.pages_id).metadata(self.xmp_id);
+            catalog
+                .output_intents()
+                .push()
+                .subtype(OutputIntentSubtype::PDFA)
+                .output_condition_identifier(TextStr("sRGB"))
+                .output_condition(TextStr("sRGB IEC61966-2.1"))
+                .registry_name(TextStr("http://www.color.org"))
+                .info(TextStr("sRGB"))
+                .dest_output_profile(self.icc_id);
+            catalog.finish();
+        }
+
         self.pdf
             .document_info(self.info_id)
-            .title(TextStr(&self.title))
+            .title(TextStr(&clean_title))
             .producer(TextStr("Macrodoc"))
             .creator(TextStr("Macrodoc"))
             .creation_date(pdf_date)
             .modified_date(pdf_date);
 
-        let xmp_str = build_xmp_pdfa2b(&self.title, &xmp_ts);
+        let xmp_str = build_xmp_pdfa2b(&clean_title, &xmp_ts);
         self.pdf
             .stream(self.xmp_id, xmp_str.as_bytes())
             .pair(Name(b"Type"), Name(b"Metadata"))
@@ -106,58 +228,11 @@ impl StreamingPdfA2bBuilder {
             .alternate()
             .device_rgb();
 
-        let sys_info = SystemInfo {
-            registry: Str(b"Adobe"),
-            ordering: Str(b"Identity"),
-            supplement: 0,
-        };
-        self.pdf
-            .type0_font(self.font_type0_id)
-            .base_font(Name(b"GlyphLessFont"))
-            .encoding_predefined(Name(b"Identity-H"))
-            .descendant_font(self.cid_font_id)
-            .to_unicode(self.to_unicode_id);
-
-        let mut cid_font = self.pdf.cid_font(self.cid_font_id);
-        cid_font
-            .subtype(CidFontType::Type2)
-            .base_font(Name(b"GlyphLessFont"))
-            .system_info(sys_info)
-            .font_descriptor(self.font_desc_id)
-            .default_width(500.0)
-            .pair(Name(b"CIDToGIDMap"), self.cid_to_gid_id);
-        cid_font.finish();
-
-        self.pdf
-            .font_descriptor(self.font_desc_id)
-            .name(Name(b"GlyphLessFont"))
-            .flags(FontFlags::SYMBOLIC)
-            .bbox(Rect::new(0.0, -200.0, 1000.0, 800.0))
-            .italic_angle(0.0)
-            .ascent(800.0)
-            .descent(-200.0)
-            .cap_height(700.0)
-            .stem_v(80.0)
-            .font_file2(self.font_file_id);
-
-        self.pdf
-            .stream(self.font_file_id, PDF_TTF_BYTES)
-            .pair(Name(b"Length1"), PDF_TTF_BYTES.len() as i32);
-
-        let max_cid = self.char_to_cid.values().copied().max().unwrap_or(1) as usize;
-        let mut gid_map = vec![0u8; (max_cid + 1) * 2];
-        for cid in 1..=max_cid {
-            gid_map[cid * 2] = 0x00;
-            gid_map[cid * 2 + 1] = 0x01;
+        if let Some(font_type0_id) = self.font_type0_id
+            && !self.char_to_cid.is_empty()
+        {
+            self.emit_glyphless_font_objects(font_type0_id);
         }
-        self.pdf.stream(self.cid_to_gid_id, &gid_map);
-
-        let mut cmap = UnicodeCmap::new(Name(b"MacrodocToUnicode"), sys_info);
-        for (&ch, &cid) in &self.char_to_cid {
-            cmap.pair(cid, ch);
-        }
-        let cmap_buf = cmap.finish();
-        self.pdf.stream(self.to_unicode_id, cmap_buf.as_slice());
 
         self.pdf
             .pages(self.pages_id)
@@ -175,7 +250,7 @@ impl StreamingPdfA2bBuilder {
     }
 }
 
-pub(super) fn unix_seconds_to_utc_ymdhms(secs: i64) -> (i32, u8, u8, u8, u8, u8) {
+pub fn unix_seconds_to_utc_ymdhms(secs: i64) -> (i32, u8, u8, u8, u8, u8) {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let hour = (rem / 3600) as u8;
@@ -195,25 +270,27 @@ pub(super) fn unix_seconds_to_utc_ymdhms(secs: i64) -> (i32, u8, u8, u8, u8, u8)
     (year, m as u8, d as u8, hour, minute, second)
 }
 
-pub(super) fn resolve_pdf_timestamp() -> (i32, u8, u8, u8, u8, u8) {
+/// Formats a UTC Unix timestamp in seconds as `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn format_utc_iso8601(secs: i64) -> String {
+    let (yr, mo, dy, hr, mn, sc) = unix_seconds_to_utc_ymdhms(secs);
+    format!("{yr:04}-{mo:02}-{dy:02}T{hr:02}:{mn:02}:{sc:02}Z")
+}
+
+pub fn resolve_pdf_timestamp_secs() -> i64 {
     if let Ok(raw) = std::env::var("SOURCE_DATE_EPOCH")
         && let Ok(secs) = raw.trim().parse::<i64>()
         && secs >= 0
     {
-        return unix_seconds_to_utc_ymdhms(secs);
+        return secs;
     }
-    let now_secs = SystemTime::now()
+    SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    unix_seconds_to_utc_ymdhms(now_secs)
+        .unwrap_or(0)
 }
 
-fn build_xmp_pdfa2b(title: &str, xmp_iso_utc: &str) -> String {
-    let esc_title = title
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
+fn build_xmp_pdfa2b(clean_title: &str, xmp_iso_utc: &str) -> String {
+    let esc_title = escape_xml_text(clean_title);
     format!(
         "<?xpacket begin=\"\u{FEFF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n\
 <x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n\
