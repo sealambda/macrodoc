@@ -24,6 +24,7 @@ ktfmt
 lychee
 markdownlint
 minisign
+neurodiversity
 nextest
 nixfmt
 nixpkgs
@@ -38,6 +39,7 @@ rumdl
 rustfmt
 rustup
 sed
+Sexualization
 shellcheck
 shfmt
 statix
