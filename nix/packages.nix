@@ -43,7 +43,7 @@ let
     llvmPackages.bintools-unwrapped
     cmake
     ninja
-    jdk21
+    toolchains.jdk
     gradle_9
     toolchains.diffoscopePkg
     verapdf

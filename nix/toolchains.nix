@@ -20,15 +20,23 @@ let
     ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.hostPlatform.rust.rustcTarget ];
   };
 
-  ndkVersion = "30.0.16248370";
+  # `build.gradle.kts` owns the Android versions, because F-Droid builds without Nix.
+  androidVersion =
+    name:
+    builtins.head (
+      builtins.match ".*${name} = \"([0-9.]+)\".*" (
+        builtins.readFile ../apps/android/app/build.gradle.kts
+      )
+    );
+  ndkVersion = androidVersion "ndkVersion";
+  buildToolsVersion = androidVersion "buildToolsVersion";
   prebuiltTag = if pkgs.stdenv.hostPlatform.isDarwin then "darwin-x86_64" else "linux-x86_64";
 
   androidComposition = pkgs.androidenv.composeAndroidPackages {
     includeNDK = true;
     ndkVersions = [ ndkVersion ];
     platformVersions = [ "37" ];
-    buildToolsVersions = [ "37.0.0" ];
-    cmakeVersions = [ "4.1.2" ];
+    buildToolsVersions = [ buildToolsVersion ];
     includeEmulator = false;
     includeSystemImages = false;
   };
@@ -40,6 +48,10 @@ let
   diffoscopePkg = pkgs.diffoscopeMinimal.overridePythonAttrs (_: {
     doCheck = false;
   });
+
+  # renovate: datasource=custom.endoflife-lts depName=oracle-jdk versioning=docker
+  jdkVersion = "21";
+  jdk = pkgs."jdk${jdkVersion}";
 
   shlibExt = if pkgs.stdenv.hostPlatform.isDarwin then ".dylib" else ".so";
 
@@ -127,6 +139,7 @@ in
     ndkRoot
     ndkToolchainBin
     diffoscopePkg
+    jdk
     onnxruntimePkg
     pythonMl
     notoFontsCjk
@@ -141,7 +154,8 @@ in
     ANDROID_SDK_ROOT = androidHome;
     ANDROID_NDK_HOME = ndkRoot;
     ANDROID_NDK_ROOT = ndkRoot;
-    JAVA_HOME = "${pkgs.jdk21}";
+    MACRODOC_ANDROID_BUILD_TOOLS = "${androidHome}/build-tools/${buildToolsVersion}";
+    JAVA_HOME = "${jdk}";
     CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "${ndkToolchainBin}/aarch64-linux-android37-clang";
     CC_aarch64_linux_android = "${ndkToolchainBin}/aarch64-linux-android37-clang";
     AR_aarch64_linux_android = "${ndkToolchainBin}/llvm-ar";

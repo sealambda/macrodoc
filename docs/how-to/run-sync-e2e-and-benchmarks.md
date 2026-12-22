@@ -10,7 +10,7 @@ This guide covers running live local `Paperless-ngx` and `Git Smart HTTP + LFS` 
 - Local `Git Smart HTTP + Git LFS Batch v1` server (`macrodoc_dev.services.git_http_lfs` on `127.0.0.1:22223`) backing both `SHA-1` and `SHA-256` bare repositories.
 
 > [!NOTE]
-> `m-services` pulls `ghcr.io/paperless-ngx/paperless-ngx:latest` and `redis:alpine` container images when not already cached in `.direnv/services/`.
+> `m-services` pulls the Paperless-ngx and Redis images that `scripts/m-services.sh` pins, unless `.direnv/services/` already holds them. After an image update, run `m-services down` first, because `m-services up` starts an existing container again.
 
 Run the full automated cycle (start services, run `live_paperless_e2e` and `live_git_http_lfs_e2e`, run `git fsck --full --strict`, and tear down with an `EXIT` trap):
 

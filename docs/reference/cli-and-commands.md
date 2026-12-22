@@ -61,7 +61,7 @@ All caches, tools, datasets, models, and local service volumes stay under `$REPO
 | :--- | :--- |
 | `.direnv/cache/{cargo,gradle,android,uv,ruff,pip,matplotlib,xdg,xcode,blender,gcloud,advisory-db,colab-*}` | Isolated toolchain, linter, Xcode `DerivedData`, Blender, and Colab caches |
 | `.direnv/ml-venv/` | `UV_PROJECT_ENVIRONMENT` Python 3.14 ML virtual environment (`[ml]` extras) |
-| `.direnv/tools/{blender,uv-tools}/` | Pinned local `Blender 4.5.17 LTS` and `google-colab-cli` tool binaries |
+| `.direnv/tools/{blender,uv-tools}/` | Pinned local `Blender 4.5 LTS` and `google-colab-cli` tool binaries |
 | `.direnv/datasets/` | Downloaded `CC0-1.0` PBR/HDRI/icon assets, `Typst` corpora, and holdout kits |
 | `.direnv/models/{installed,packs,trained}/` | Hydrated `PP-OCRv5` weights, signed `.tar.zst` packs, and trained `core-cv` weights |
 | `.direnv/services/` | Ephemeral `Apple container` app-root, `Paperless-ngx`/`Redis` state, Git bare repos, LAN pack logs |

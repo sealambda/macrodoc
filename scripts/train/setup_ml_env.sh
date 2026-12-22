@@ -73,9 +73,10 @@ assert_host_untouched() {
   fi
 }
 
+# renovate: datasource=custom.endoflife-lts depName=blender versioning=semver
 BLENDER_VERSION="4.5.17"
 BLENDER_DMG_NAME="blender-${BLENDER_VERSION}-macos-arm64.dmg"
-BLENDER_DMG_URL="https://download.blender.org/release/Blender4.5/${BLENDER_DMG_NAME}"
+BLENDER_DMG_URL="https://download.blender.org/release/Blender${BLENDER_VERSION%.*}/${BLENDER_DMG_NAME}"
 BLENDER_DMG_SHA256="42e93c32d8c7a2eff057139de332fbab029ba21d08163b14269e7c342163e406"
 
 DMG_PATH="$REPO_ROOT/.direnv/cache/blender/${BLENDER_DMG_NAME}"

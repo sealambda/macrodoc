@@ -29,7 +29,7 @@ zeroize = { workspace = true }
 zstd = { workspace = true }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-rusqlite = { version = "=0.40.0", features = [
+rusqlite = { version = "0.40.0", features = [
     "bundled-sqlcipher",
     "functions",
     "limits",
@@ -37,7 +37,7 @@ rusqlite = { version = "=0.40.0", features = [
 ] }
 
 [target.'cfg(not(target_vendor = "apple"))'.dependencies]
-rusqlite = { version = "=0.40.0", features = [
+rusqlite = { version = "0.40.0", features = [
     "sqlcipher",
     "modern_sqlite",
     "functions",

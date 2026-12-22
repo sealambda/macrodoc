@@ -36,7 +36,7 @@ let
     pkgs.llvmPackages.bintools-unwrapped
     pkgs.cmake
     pkgs.ninja
-    pkgs.jdk21
+    toolchains.jdk
     pkgs.gradle_9
     toolchains.diffoscopePkg
     pkgs.verapdf
@@ -79,6 +79,7 @@ let
     export ANDROID_SDK_ROOT="${toolchains.env.ANDROID_SDK_ROOT}"
     export ANDROID_NDK_HOME="${toolchains.env.ANDROID_NDK_HOME}"
     export ANDROID_NDK_ROOT="${toolchains.env.ANDROID_NDK_ROOT}"
+    export MACRODOC_ANDROID_BUILD_TOOLS="${toolchains.env.MACRODOC_ANDROID_BUILD_TOOLS}"
     export JAVA_HOME="${toolchains.env.JAVA_HOME}"
     export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="${toolchains.env.CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER}"
     export CC_aarch64_linux_android="${toolchains.env.CC_aarch64_linux_android}"
