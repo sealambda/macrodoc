@@ -121,10 +121,6 @@ run_file_size_check() {
   fi
   for f in "${files[@]}"; do
     [ -f "$f" ] || continue
-    case "$f" in
-      # Pure static ISO/IEC 15438 codeword lookup table (non-executable data)
-      python/src/macrodoc_dev/bench/pdf417_table.py) continue ;;
-    esac
     lines="$(wc -l < "$f" | tr -d ' ')"
     if [ "$lines" -gt "$max_lines" ]; then
       echo "FAIL: $f has $lines lines (ceiling: $max_lines lines)" >&2

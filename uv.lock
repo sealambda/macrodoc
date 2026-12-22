@@ -141,6 +141,7 @@ dependencies = [
     { name = "onnx" },
     { name = "pillow" },
     { name = "pyyaml" },
+    { name = "zxing-cpp" },
 ]
 
 [package.optional-dependencies]
@@ -174,6 +175,7 @@ requires-dist = [
     { name = "pyyaml", marker = "extra == 'ml'", specifier = "==6.0.4" },
     { name = "scipy", marker = "extra == 'ml'", specifier = "==1.18.1" },
     { name = "torch", marker = "extra == 'ml'", specifier = "==2.15.0" },
+    { name = "zxing-cpp", specifier = ">=3.1,<4" },
 ]
 provides-extras = ["ml"]
 
@@ -726,4 +728,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/f6/cc/6253133b5bb138fc3306cebfbda2c520f545d36b5be2c7255cc528bb45d6/typing_extensions-4.16.0.tar.gz", hash = "sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5", size = 113555, upload-time = "2026-07-02T08:40:05.92Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl", hash = "sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8", size = 45571, upload-time = "2026-07-02T08:40:04.659Z" },
+]
+
+[[package]]
+name = "zxing-cpp"
+version = "3.2.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/80/fc/313ba987568ca1570b710ed9b1c55939586b60af6bca66582b6fd0177ef3/zxing_cpp-3.2.2.tar.gz", hash = "sha256:bf36676ab13f5c9f084ade185b9bdafd590f7a88eba9f3aec56f1c61483d303f", size = 1448740, upload-time = "2026-12-10T08:45:03.637Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f9/03/a192cbdcb82e3da851f764171f9e2d757e231465dbe5ad8118819f8a354d/zxing_cpp-3.2.2-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:b78c9609f4ec3caeda0fd8d1ebe426915092b1918fc120a8b772f2033238006c", size = 889033, upload-time = "2026-12-10T08:44:37.234Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/f5/5f6f882237cea275cda607fbb2b7d794a6817f5bb61fa81bdda01de09854/zxing_cpp-3.2.2-cp312-abi3-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:740147d018fabcbe586a5ab12c15de705f978d9f125137c4b49666334275facb", size = 1118245, upload-time = "2026-12-10T08:44:40.495Z" },
+    { url = "https://files.pythonhosted.org/packages/93/68/5f221e4394caba45e4c04687b03ccf0ca81a5a55d2767c7a3f623b0ee473/zxing_cpp-3.2.2-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:3d04af63cc4b09fa9533130e805bd1aff9cc5057f2a664ea83e491e6fe92e309", size = 894705, upload-time = "2026-12-10T08:44:46.286Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/6a/6b587b533a543f13679484b494e8ba20fcc780081e072477ed1392f9a20d/zxing_cpp-3.2.2-cp314-cp314t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:502b51f89772e382dc15a24e9b32940ed79eec1a338be66b38b01184b413ff80", size = 1120888, upload-time = "2026-12-10T08:44:49.33Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/94/c8a297dc861a382ccb18489133e748be37252b4247ec9ca775c7353f5527/zxing_cpp-3.2.2-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:7b85e0b019df946db9d0020e866188ff4d9d0973496e2069449e01606040ad97", size = 894619, upload-time = "2026-12-10T08:44:55.476Z" },
+    { url = "https://files.pythonhosted.org/packages/23/94/02e41c06a8361080c15924244bcb34757ed18333bb72ea84b6704055448e/zxing_cpp-3.2.2-cp315-cp315t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:a5fc5c94ffbe6d50dff72206803cc07d95da65a6689f4870be48dbf562af6d1d", size = 1120975, upload-time = "2026-12-10T08:44:59Z" },
 ]

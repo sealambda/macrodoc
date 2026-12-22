@@ -37,6 +37,10 @@ REQUIRED_TYPST_FONTS = (
 
 CATEGORIES = ("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8")
 
+# ITF has no mandatory checksum, so macrodoc-bench-eval accepts it only when 3 of the 5 scan bands
+# of a page tile agree. Shorter bars cross too few bands on an A4 sheet.
+ITF_HEIGHT_MM = 47
+
 
 @dataclass
 class DocSpec:
@@ -258,7 +262,7 @@ def _build_c2(idx: int, rng: random.Random) -> DocSpec:
   #text(size: 8pt)[{audit_line}]
 ]
 #place(top + left, dx: 0mm, dy: 162mm)[#image("barcode_c128.svg", width: 78mm)]
-#place(top + left, dx: 92mm, dy: 162mm)[#image("barcode_itf14.svg", width: 78mm)]
+#place(top + left, dx: 92mm, dy: 162mm)[#image("barcode_itf14.svg", width: 78mm, height: {ITF_HEIGHT_MM}mm, fit: "stretch")]
 """
     anchors = [
         {"line_id": "L1", "y_mm": 15.0 + 12.2, "x0_mm": 15.0, "x1_mm": 165.0},
@@ -585,7 +589,7 @@ def _build_c7(idx: int, _rng: random.Random) -> DocSpec:
 #place(top + left, dx: 96mm, dy: 14mm)[Code 128: {code128}]
 #place(top + left, dx: 96mm, dy: 20mm)[#image("bc_code128.svg", width: 82mm)]
 #place(top + left, dx: 0mm, dy: 64mm)[ITF-14: {itf14}]
-#place(top + left, dx: 0mm, dy: 70mm)[#image("bc_itf14.svg", width: 82mm)]
+#place(top + left, dx: 0mm, dy: 70mm)[#image("bc_itf14.svg", width: 82mm, height: {ITF_HEIGHT_MM}mm, fit: "stretch")]
 #place(top + left, dx: 102mm, dy: 64mm)[QR Code: {qr_payload}]
 #place(top + left, dx: 102mm, dy: 70mm)[#image("bc_qr.svg", width: 48mm)]
 #place(top + left, dx: 0mm, dy: 144mm)[DataMatrix: {dm_payload}]

@@ -57,8 +57,6 @@ pre-commit:
         fi
     file-size-ceiling:
       glob: "*.{rs,py,sh}"
-      exclude:
-        - "python/src/macrodoc_dev/bench/pdf417_table.py"
       run: |
         fail=0
         for f in {staged_files}; do

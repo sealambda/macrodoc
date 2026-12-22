@@ -19,6 +19,7 @@ dependencies = [
     "onnx>=1.20,<2",
     "pillow>=11,<14",
     "pyyaml>=6.0,<7",
+    "zxing-cpp>=3.1,<4",
 ]
 
 [project.optional-dependencies]

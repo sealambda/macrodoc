@@ -174,23 +174,13 @@ fi
 VENV_DIR="$REPO_ROOT/.direnv/ml-venv"
 VENV_PY="$VENV_DIR/bin/python"
 
-check_venv() {
-  [ -x "$VENV_PY" ] && "$VENV_PY" -c "
-import torch, onnx, onnxruntime, onnxscript, scipy, PIL, yaml, numpy
-assert torch.backends.mps.is_available() if '$(uname -s)' == 'Darwin' else True
-" > /dev/null 2>&1
-}
+echo "Syncing hermetic PyTorch MPS environment at ${VENV_DIR} from uv.lock..."
+BASE_PY="$(command -v python3)"
+UV_PROJECT_ENVIRONMENT="$VENV_DIR" uv sync --locked --extra ml --no-dev --python "$BASE_PY" --no-install-project
+uv pip install --python "$VENV_PY" --no-build-isolation --no-deps -e "$REPO_ROOT"
 
-if [ "$FORCE" -eq 1 ] || ! check_venv; then
-  echo "Setting up hermetic PyTorch MPS environment at ${VENV_DIR} from uv.lock..."
-  BASE_PY="$(command -v python3)"
-  UV_PROJECT_ENVIRONMENT="$VENV_DIR" uv sync --locked --extra ml --no-dev --python "$BASE_PY" --no-install-project
-  uv pip install --python "$VENV_PY" --no-build-isolation --no-deps -e "$REPO_ROOT"
-else
-  echo "Using existing verified ML venv at ${VENV_DIR}"
-fi
-
-"$VENV_PY" - << 'PY'
+# The dev shell sets PYTHONPATH to the Nix packages, which would hide the packages of the venv.
+env -u PYTHONPATH "$VENV_PY" - << 'PY'
 import platform
 import numpy as np
 import onnx

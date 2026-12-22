@@ -111,6 +111,7 @@ let
       pytest
       pyyaml
       setuptools
+      zxing-cpp
     ]
   );
 
