@@ -57,6 +57,7 @@ path = [
     "packaging/fdroid/ort-deps.sha256",
     "packaging/obtainium/macrodoc.json",
     "pyproject.toml",
+    "renovate.json",
     "rules/**",
     "rust-toolchain.toml",
     "rustfmt.toml",

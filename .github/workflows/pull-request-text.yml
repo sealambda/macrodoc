@@ -35,8 +35,10 @@ jobs:
       MAX_COMMITS: 20
     steps:
       # The sections of `.github/PULL_REQUEST_TEMPLATE.md`. `AI assistance` is
-      # optional there, so it is not required here.
+      # optional there, so it is not required here. Renovate writes its own
+      # description, and the person who approves its pull request reviews it.
       - name: Check the description against the template
+        if: ${{ github.event.pull_request.user.login != 'sealambda-renovate[bot]' }}
         shell: bash
         run: |
           body="$(tr -d '\r' <<< "$PR_BODY")"

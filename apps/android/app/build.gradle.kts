@@ -34,7 +34,9 @@ val releaseKeyPassword: String? =
 android {
     namespace = "com.sealambda.macrodoc"
     compileSdk = 37
+    // renovate: datasource=custom.android-build-tools depName=android-build-tools
     buildToolsVersion = "37.0.0"
+    // renovate: datasource=custom.android-ndk-lts depName=android-ndk
     ndkVersion = "30.0.16248370"
 
     defaultConfig {

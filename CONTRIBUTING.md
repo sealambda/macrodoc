@@ -36,6 +36,16 @@ Before adding any crate, Gradle dependency, Python package, or training asset, v
 - **Strictly banned:** `OpenSSL`, `IJG` (`mozjpeg`, `libjpeg-turbo`, `jpeg-encoder`), `AGPL-3.0`, `GPL-*`, `LGPL-*`, `libgit2`, `PDFium`, and Google proprietary mobile SDKs (`com.google.android.gms:*`, `com.google.mlkit:*`, `androidx.appsearch:*`, `play-services`). Also banned: non-clean-room datasets (`Doc3D`, `WarpDoc`, `DIR300`, `Project Gutenberg`, `MakeHuman`/`MPFB`), pre-trained model hub imports, and binary artifacts (`.onnx`, `.gguf`, `.spv`, `.apk`, `.ipa`) in Git.
 - **Android lockfile:** Any Gradle dependency change must update `apps/android/gradle/verification-metadata.xml` with SHA-256 digests and keep `dependenciesInfo.includeInApk = false`.
 
+### Dependency Updates
+
+Every Monday, [Renovate](https://docs.renovatebot.com/) opens pull requests for the dependencies that have a newer stable release. `renovate.json` holds its rules. Declare the oldest version you tested as a compatible range, such as `"1.2.3"` in Cargo or `>=1.2,<2` in Python, and let the lock file fix the exact version. Use an exact version only for Gradle dependencies and downloads, which have no lock file.
+
+- **A version in a script or a Nix file:** put a `# renovate: datasource=<source> depName=<name>` comment on the line above it, so that Renovate finds it. Keep each version in one place and read it from there.
+- **Long-term support:** the Android NDK, the JDK, and Blender follow their long-term support releases.
+- **Android checksums:** after a Gradle dependency update, run `m-android --online --skip-diffoscope --write-verification-metadata sha256`, and review the new entries in `verification-metadata.xml`.
+- **ONNX Runtime:** `nixpkgs` decides the version. `nix flake check` fails when `packaging/fdroid/ort-deps.sha256` lists another one, and its message says what to update.
+- **Before you merge an update:** run the checks in [Pre-PR Verification](#5-pre-pr-verification) on the branch. CI does not compile the code or run its tests.
+
 ## 4. Coding Standards and Architecture Decisions
 
 - **Keep changes minimal and direct:** Prefer deleting redundant code over adding wrappers or speculative abstractions. Respect the 4-tier Rust crate DAG (`macrodoc-imaging -> macrodoc-ml/macrodoc-vault -> macrodoc-engine -> macrodoc-ffi/macrodoc-tools`) and the Python module DAG (`python/tests/test_import_dag.py`).

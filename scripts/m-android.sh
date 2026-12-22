@@ -152,8 +152,8 @@ if [ -z "$APK_MAIN" ]; then
   exit 1
 fi
 
-ZIPALIGN_BIN="$ANDROID_HOME/build-tools/37.0.0/zipalign"
-APKSIGNER_BIN="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+ZIPALIGN_BIN="$MACRODOC_ANDROID_BUILD_TOOLS/zipalign"
+APKSIGNER_BIN="$MACRODOC_ANDROID_BUILD_TOOLS/apksigner"
 echo "=== [5/6] Verify 16 KB zipalign, embedded .so ELF alignment, and optional signatures ==="
 "$ZIPALIGN_BIN" -c -P 16 -v 4 "$APK_MAIN"
 if [ "$SIGN_RELEASE" -eq 1 ] && [ -x "$APKSIGNER_BIN" ]; then

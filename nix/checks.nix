@@ -202,6 +202,22 @@ in
         touch "$out"
       '';
 
+  # The mobile apps build ONNX Runtime from the nixpkgs source and from the archives in this list.
+  ort-deps-version =
+    pkgs.runCommand "macrodoc-ort-deps-version"
+      {
+        version = toolchains.onnxruntimePkg.version;
+        manifest = ../packaging/fdroid/ort-deps.sha256;
+      }
+      ''
+        if ! grep -qF " onnxruntime-v$version.tar.gz " "$manifest"; then
+          echo "FAIL: nixpkgs has ONNX Runtime $version, but packaging/fdroid/ort-deps.sha256 lists another version." >&2
+          echo "Update that list and the ort*Src pins in nix/toolchains.nix from cmake/deps.txt of ONNX Runtime $version, then run m-check, m-ios, and m-android." >&2
+          exit 1
+        fi
+        touch "$out"
+      '';
+
   repo-static-qa =
     pkgs.runCommand "macrodoc-repo-static-qa"
       {

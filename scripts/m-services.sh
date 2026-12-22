@@ -131,13 +131,17 @@ start_paperless_stack() {
   fi
 
   if [ "$backend" = "apple-container" ]; then
+    # renovate: datasource=docker depName=redis
+    local redis_image="redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2"
+    # renovate: datasource=docker depName=ghcr.io/paperless-ngx/paperless-ngx
+    local paperless_image="ghcr.io/paperless-ngx/paperless-ngx:3.6.0@sha256:1b19c2776eac9188d3ce2dde9795ef97260c190ba8ad5abf77a3f8a74e2125d0"
     echo "$backend" > "$PL_DIR/backend"
     echo "$cbin" > "$PL_DIR/container_bin"
     "$cbin" network inspect macrodoc-net > /dev/null 2>&1 || "$cbin" network create macrodoc-net > /dev/null
 
     if ! "$cbin" inspect macrodoc-redis > /dev/null 2>&1; then
       "$cbin" run -d --name macrodoc-redis --network macrodoc-net \
-        redis:alpine > /dev/null
+        "$redis_image" > /dev/null
     else
       "$cbin" start macrodoc-redis > /dev/null 2>&1 || true
     fi
@@ -164,7 +168,7 @@ start_paperless_stack() {
         -e "PAPERLESS_ADMIN_PASSWORD=macrodoc-dev-pass" \
         -e "PAPERLESS_URL=http://127.0.0.1:$PAPERLESS_PORT" \
         -e "PAPERLESS_OCR_LANGUAGE=eng" \
-        ghcr.io/paperless-ngx/paperless-ngx:latest > /dev/null
+        "$paperless_image" > /dev/null
     else
       "$cbin" start macrodoc-paperless > /dev/null 2>&1 || true
     fi
