@@ -658,11 +658,22 @@ mod tests {
         assert_eq!(r1.sk_ingress().unwrap(), r2.sk_ingress().unwrap());
         assert_eq!(r1.pk_ingress().unwrap(), r2.pk_ingress().unwrap());
 
-        let mut expected_db = [0u8; 32];
-        Hkdf::<Sha256>::new(Some(&[0x11u8; 16]), &[0xA7u8; 32])
-            .expand(b"macrodoc.v2.sqlcipher.rawkey", &mut expected_db)
-            .unwrap();
-        assert_eq!(r1.k_db().unwrap(), &expected_db);
+        let expected = |label: &[u8]| {
+            let mut key = [0u8; 32];
+            Hkdf::<Sha256>::new(Some(&[0x11u8; 16]), &[0xA7u8; 32])
+                .expand(label, &mut key)
+                .unwrap();
+            key
+        };
+        assert_eq!(
+            r1.k_db().unwrap(),
+            &expected(b"macrodoc.v2.sqlcipher.rawkey")
+        );
+        assert_eq!(r1.k_cas().unwrap(), &expected(b"macrodoc.v2.cas.master"));
+        assert_eq!(
+            r1.sk_ingress().unwrap(),
+            &expected(b"macrodoc.v2.hpke.ingress")
+        );
     }
 
     #[test]
