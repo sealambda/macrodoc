@@ -1,40 +1,34 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+Report a vulnerability privately. Never open a public issue, pull request, or discussion for it.
 
-`Macrodoc` is currently pre-`1.0` (`v0.1.0`). Security fixes target the `main` branch only, without legacy release branches.
+The [Sealambda security policy](https://github.com/sealambda/.github/blob/main/SECURITY.md) defines how to report, what to include, the response targets, coordinated disclosure, the good-faith rules, and credit. This page adds only what is specific to Macrodoc.
 
-## Reporting a Vulnerability
+## How to report
 
-**Do not open a public GitHub issue for security vulnerabilities.**
+Use [GitHub private vulnerability reporting](https://github.com/sealambda/macrodoc/security/advisories/new) on this repository. Name the affected crate, mobile target, or script, and the commit.
 
-Report vulnerabilities privately through **GitHub Private Vulnerability Reporting**:
+Never attach private scans, real API tokens, Apple Developer Team IDs, or device `UDIDs`.
 
-- <https://github.com/sealambda/macrodoc/security/advisories/new>
+## Supported versions
 
-Include:
+Macrodoc has no tagged release yet. Only the latest commit of `main` receives security fixes.
 
-1. Affected crate, mobile target, or script path and commit SHA.
-2. Concrete reproduction steps or proof-of-concept test (never attach private personal scans, real API tokens, Apple Developer Team IDs, or physical device `UDIDs`).
-3. An impact assessment against the threat model ([Security and Threat Model](docs/explanation/security-and-threat-model.md)).
+## In scope
 
-Maintainers aim to acknowledge private advisories within 7 days and coordinate a fix before public disclosure. `Macrodoc` is a volunteer FOSS project and does not offer a financial bug bounty program.
+The [security and threat model](docs/explanation/security-and-threat-model.md) describes the protected assets and the attackers. A break of one of these boundaries is a security bug:
 
-## In-Scope Security Boundaries
+- **Vault and keys** (`macrodoc-vault`): encrypted storage, backups, share ingress, key wiping on lock, and any plaintext that reaches flash.
+- **Hostile input** (`macrodoc-engine`, `macrodoc-imaging`): PDF import limits, silent corruption of archived output, path traversal in sync paths, and barcode content that runs without the user's action.
+- **Network and supply chain** (`macrodoc-engine`): TLS and pin validation, server-side request forgery, credentials sent to another origin, and model-pack signature checks.
+- **Native boundaries and OS leakage** (`macrodoc-ffi`, `apps/ios`, `apps/android`): memory safety across the C ABI and JNI. Also document data that reaches OS backups, the photo library, system search indexes, or the keys of the share extension.
 
-Maintainers treat violations of the following boundaries as security bugs:
+## Out of scope
 
-- **Cryptographic storage and key lifecycle (`macrodoc-vault`):** `MDOCSTR2` `STREAM AEAD`, `MDOCHPK1` `RFC 9180` ingress, `MDOCBAK1` backups, and `K_vault` zero-wipe (`0 s` screen lock / `15 s` grace). Also in scope: `SQLCipher` (`aws-lc-rs`) key handling and plaintext flash or decrypted file-backed `mmap` leakage.
-- **Hostile document and input parsing (`macrodoc-engine`, `macrodoc-imaging`):** `hayro-syntax` PDF bomb/script/action bypasses (`64 MiB` / `100:1` / `500`-page limits, malformed `xref` panics), silent `JBIG2` `Segment Type 39` corruption, `RTLO` / path-traversal escapes in `sanitize_git_relpath`, or automatic barcode URL execution.
-- **Network and supply-chain verification (`macrodoc-engine`):** `rustls` TLS/CA/`SPKI`-pin bypasses, pre-connect DNS `SSRF` escapes, and cross-origin pagination or redirect leaks. Also in scope: credential exposure across origins, or `Ed25519` / `minisign` (`pack=<id>`) signature bypasses.
-- **FFI/JNI memory safety and OS leakage (`macrodoc-ffi`, `apps/ios`, `apps/android`):** Uncaught panics or memory-safety bugs across `extern "C"` / `JNI` boundaries, unintended OS backup / photo-roll / `CoreSpotlight` / `AppSearch` / `nsurlsessiond` / `dataSync` leakage, or `MacrodocShareExt` key exposure.
+- A device whose kernel is already compromised while the user views unlocked documents.
+- A biometric or passcode unlock under duress.
+- Vulnerabilities in a `Paperless-ngx` or Git server that the user operates.
 
-## Out of Scope
+## Audit status
 
-- Live root or kernel compromise executing *while* the user actively unlocks and views documents in memory.
-- Coerced biometric or device PIN unlock under physical duress.
-- Third-party vulnerabilities in user-operated `Paperless-ngx` or `Git` servers outside `Macrodoc` client code.
-
-## Audit Status
-
-`Macrodoc` has undergone internal adversarial code reviews and automated offline static analysis (`cargo-deny` with pinned RustSec advisories, `clippy`, `ast-grep`, `gitleaks`, `swiftlint`, `detekt`, `ruff`). No independent external third-party cryptographic audit exists yet.
+No independent third party has audited Macrodoc. The maintainers review the code and run the offline static analysis that [`m-check`](docs/reference/cli-and-commands.md) describes.
