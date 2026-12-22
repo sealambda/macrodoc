@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use macrodoc_vault::{
+    RecoveryKey, VAULT_SCHEMA_VERSION, VaultSessionKeyring, export_encrypted_backup_from_paths,
+    open_vault_db,
+};
+use zeroize::Zeroizing;
+
 use crate::sync_paperless::PaperlessError;
 
 use super::git_delivery::{reject_unsupported_git_transport, sanitize_target_id_segment};
@@ -86,6 +92,44 @@ fn sweep_orphans_removes_old_staging_and_outbox_part_files() {
     assert!(!part_cas.exists());
     assert!(!stale_pdf.exists());
     assert!(!part_outbox.exists());
+    std::fs::remove_dir_all(&tmp).ok();
+}
+
+#[test]
+fn restore_keeps_the_current_vault_when_the_backup_has_another_schema_version() {
+    let tmp = std::env::temp_dir().join(format!("macrodoc_restore_version_{}", std::process::id()));
+    std::fs::remove_dir_all(&tmp).ok();
+    let vault_root = tmp.join("vault");
+    let db_path = vault_root.join("db/macrodoc.sqlite");
+    let old_db_path = tmp.join("old.sqlite");
+    let backup_path = tmp.join("old.mdocbackup");
+    let recovery_key = RecoveryKey::from_bytes([0xAB; 32]);
+    let vault_uuid_hex = "11".repeat(16);
+    let vault_uuid = parse_uuid_16(&vault_uuid_hex).unwrap();
+    let k_vault = [0x33; 32];
+    let keyring = VaultSessionKeyring::unlock(vault_uuid, Zeroizing::new(k_vault));
+    let k_db = keyring.k_db().unwrap();
+
+    open_vault_db(&db_path, k_db).unwrap();
+    open_vault_db(&old_db_path, k_db)
+        .unwrap()
+        .pragma_update(None, "user_version", VAULT_SCHEMA_VERSION - 1)
+        .unwrap();
+    export_encrypted_backup_from_paths(
+        &recovery_key,
+        &vault_uuid_hex,
+        0,
+        &k_vault,
+        Some(&old_db_path),
+        &[],
+        &backup_path,
+    )
+    .unwrap();
+
+    let restored = restore_recovery_backup(&vault_root, &recovery_key.to_hex(), &backup_path);
+    open_vault_db(&db_path, k_db).unwrap();
+    let err = restored.err().unwrap().to_string();
+    assert!(err.contains("cannot open vault schema version"), "{err}");
     std::fs::remove_dir_all(&tmp).ok();
 }
 

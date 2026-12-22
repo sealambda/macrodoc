@@ -425,14 +425,16 @@ fn save_batch_populates_ocr_pending_or_text_without_global_cache() {
     drop(eng);
 
     let conn = open_vault_db(&env.vault_root.join("db/macrodoc.sqlite"), &env.k_db).unwrap();
-    let (tags_flat, bc_count): (String, i64) = conn
+    let (has_pending_tag, bc_count): (i64, i64) = conn
         .query_row(
-            "SELECT d.tags_flat, (SELECT count(*) FROM document_barcodes b WHERE b.doc_id = d.doc_id)
+            "SELECT
+                EXISTS(SELECT 1 FROM document_tags t WHERE t.doc_id = d.doc_id AND t.tag = ?2),
+                (SELECT count(*) FROM document_barcodes b WHERE b.doc_id = d.doc_id)
              FROM documents d WHERE d.doc_id = ?1",
-            [&committed.doc_id],
+            macrodoc_vault::rusqlite::params![&committed.doc_id, macrodoc_engine::OCR_PENDING_TAG],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert!(tags_flat.contains(macrodoc_engine::OCR_PENDING_TAG) || bc_count >= 1);
+    assert!(has_pending_tag != 0 || bc_count >= 1);
     assert!(bc_count >= 1, "decoded EAN-13 barcode must be indexed");
 }

@@ -31,11 +31,39 @@ pub enum StorageError {
     InjectedFault(crate::cas::CasCommitStep),
     #[error("invalid document or embedding dimension: {0}")]
     InvalidInput(String),
-    #[error("unsupported vault schema user_version: {0}")]
+    #[error("this build cannot open vault schema version {0}; use the build that wrote it")]
     UnsupportedSchemaVersion(i32),
 }
 
-pub const VAULT_SCHEMA_VERSION: i32 = 2;
+pub const VAULT_SCHEMA_VERSION: i32 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentOrigin {
+    Scan,
+    ImportPdf,
+    ImportImage,
+}
+
+impl DocumentOrigin {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Scan => "scan",
+            Self::ImportPdf => "import_pdf",
+            Self::ImportImage => "import_image",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "import_pdf" => Self::ImportPdf,
+            "import_image" => Self::ImportImage,
+            _ => Self::Scan,
+        }
+    }
+}
 
 /// Guarantees our non-OpenSSL `aws-lc-rs` SQLCipher provider is linked on non-Apple targets.
 pub fn ensure_sqlite_extensions_registered() {
@@ -78,6 +106,7 @@ pub fn open_sqlcipher_connection(
          PRAGMA temp_store = MEMORY;
          PRAGMA mmap_size = 0;
          PRAGMA foreign_keys = ON;
+         PRAGMA secure_delete = ON;
          PRAGMA busy_timeout = 5000;",
     )?;
     // Verify key unlocks database pages immediately
@@ -85,41 +114,21 @@ pub fn open_sqlcipher_connection(
     Ok(conn)
 }
 
-/// Opens `vault/db/macrodoc.sqlite` under `K_db` and initializes schema `user_version = 2`
-/// (clean pre-release reset from v1 -> v2, skipping redundant DDL when already at v2).
+/// Opens `vault/db/macrodoc.sqlite` under `K_db` and applies the schema to a new vault.
+/// A vault with any other schema version is an error and stays unchanged.
 pub fn open_vault_db(db_path: &Path, k_db: &[u8; 32]) -> Result<Connection, StorageError> {
     let conn = open_sqlcipher_connection(db_path, k_db)?;
-    let user_version: i32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if user_version > VAULT_SCHEMA_VERSION {
-        return Err(StorageError::UnsupportedSchemaVersion(user_version));
-    }
-    if user_version == 1 {
-        conn.execute_batch(
-            "BEGIN IMMEDIATE;
-            DROP TABLE IF EXISTS document_barcodes;
-            DROP TABLE IF EXISTS extracted_fields;
-            DROP TABLE IF EXISTS document_pages;
-            DROP TABLE IF EXISTS fts_documents;
-            DROP TABLE IF EXISTS fts_titles_trigram;
-            DROP TABLE IF EXISTS documents;
-            DROP TABLE IF EXISTS cas_blobs;
-            PRAGMA user_version = 0;
-            COMMIT;",
-        )?;
-    }
-    let initialized: i64 = conn.query_row(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'fts_titles_trigram'",
-        [],
-        |r| r.get(0),
-    )?;
-    if initialized == 0 || user_version != VAULT_SCHEMA_VERSION {
-        init_vault_schema(&conn)?;
+    // SQLite reports version 0 for a new database.
+    match conn.query_row("PRAGMA user_version", [], |r| r.get(0))? {
+        VAULT_SCHEMA_VERSION => {}
+        0 => init_vault_schema(&conn)?,
+        other => return Err(StorageError::UnsupportedSchemaVersion(other)),
     }
     Ok(conn)
 }
 
-/// Applies the v2 schema (`STRICT` relational tables + contentless-delete `FTS5` + trigram `FTS5`)
-/// inside an atomic transaction and stamps `PRAGMA user_version = 2`.
+/// Applies the v3 schema (`STRICT` relational tables + `document_tags` + contentless-delete `FTS5`
+/// + trigram `FTS5`) inside an atomic transaction and stamps `PRAGMA user_version = 3`.
 pub fn init_vault_schema(conn: &Connection) -> Result<(), StorageError> {
     conn.execute_batch(
         "BEGIN IMMEDIATE;
@@ -143,12 +152,15 @@ pub fn init_vault_schema(conn: &Connection) -> Result<(), StorageError> {
             doc_date            TEXT NOT NULL,
             correspondent_name  TEXT,
             doc_type_name       TEXT,
-            tags_flat           TEXT NOT NULL DEFAULT '',
             asn                 INTEGER UNIQUE,
             page_count          INTEGER NOT NULL CHECK (page_count >= 1),
             pdf_sha256          TEXT NOT NULL REFERENCES cas_blobs(sha256),
-            sidecar_sha256      TEXT REFERENCES cas_blobs(sha256),
             local_pdf_resident  INTEGER NOT NULL DEFAULT 1,
+            origin              TEXT NOT NULL DEFAULT 'scan'
+                                CHECK (origin IN ('scan', 'import_pdf', 'import_image')),
+            has_embedded_af     INTEGER NOT NULL DEFAULT 0 CHECK (has_embedded_af IN (0, 1)),
+            has_digital_sig     INTEGER NOT NULL DEFAULT 0 CHECK (has_digital_sig IN (0, 1)),
+            sync_filename_stem  TEXT,
             created_at_ms       INTEGER NOT NULL,
             updated_at_ms       INTEGER NOT NULL
         ) STRICT;
@@ -160,10 +172,19 @@ pub fn init_vault_schema(conn: &Connection) -> Result<(), StorageError> {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_documents_batch_uuid
             ON documents(batch_uuid) WHERE batch_uuid IS NOT NULL;
 
+        CREATE TABLE IF NOT EXISTS document_tags (
+            doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+            tag    TEXT NOT NULL,
+            PRIMARY KEY (doc_id, tag)
+        ) STRICT;
+
+        CREATE INDEX IF NOT EXISTS idx_document_tags_tag
+            ON document_tags(tag, doc_id);
+
         CREATE TABLE IF NOT EXISTS document_pages (
             doc_id              TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
             page_num            INTEGER NOT NULL CHECK (page_num >= 1),
-            preview_sha256      TEXT NOT NULL REFERENCES cas_blobs(sha256),
+            preview_sha256      TEXT REFERENCES cas_blobs(sha256),
             ocr_json_sha256     TEXT NOT NULL REFERENCES cas_blobs(sha256),
             ocr_plain_text      TEXT NOT NULL,
             PRIMARY KEY (doc_id, page_num)
@@ -199,7 +220,13 @@ pub fn init_vault_schema(conn: &Connection) -> Result<(), StorageError> {
             ocr_token_start     INTEGER NOT NULL,
             ocr_token_end       INTEGER NOT NULL,
             verbatim_ocr_span   TEXT NOT NULL,
-            validator_passed    TEXT NOT NULL
+            validator_passed    TEXT NOT NULL,
+            status              TEXT NOT NULL DEFAULT 'VERIFIED'
+                                CHECK (status IN ('VERIFIED', 'CANDIDATE_PREFILL', 'NEEDS_REVIEW')),
+            review_state        TEXT NOT NULL DEFAULT 'machine'
+                                CHECK (review_state IN ('machine', 'user_confirmed', 'user_edited', 'user_dismissed')),
+            user_override_value TEXT,
+            reviewed_at_ms      INTEGER
         ) STRICT;
 
         CREATE INDEX IF NOT EXISTS idx_fields_currency_amount
@@ -208,6 +235,8 @@ pub fn init_vault_schema(conn: &Connection) -> Result<(), StorageError> {
             ON extracted_fields(field_kind, norm_date);
         CREATE INDEX IF NOT EXISTS idx_fields_norm_code
             ON extracted_fields(norm_code);
+        CREATE INDEX IF NOT EXISTS idx_fields_doc_status
+            ON extracted_fields(doc_id, status, review_state);
 
         CREATE TABLE IF NOT EXISTS document_barcodes (
             barcode_id             INTEGER PRIMARY KEY,
@@ -217,12 +246,13 @@ pub fn init_vault_schema(conn: &Connection) -> Result<(), StorageError> {
             raw_payload            TEXT NOT NULL,
             norm_payload           TEXT NOT NULL,
             has_mandatory_checksum INTEGER NOT NULL CHECK (has_mandatory_checksum IN (0, 1)),
-            parity_verified        INTEGER NOT NULL CHECK (parity_verified IN (0, 1))
+            parity_verified        INTEGER NOT NULL CHECK (parity_verified IN (0, 1)),
+            raw_bytes              BLOB
         ) STRICT;
 
         CREATE INDEX IF NOT EXISTS idx_barcodes_payload
             ON document_barcodes(norm_payload);
-        PRAGMA user_version = 2;
+        PRAGMA user_version = 3;
         COMMIT;",
     )?;
     Ok(())
@@ -231,7 +261,7 @@ pub fn init_vault_schema(conn: &Connection) -> Result<(), StorageError> {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewPageRecord {
     pub page_num: i64,
-    pub preview_sha256: String,
+    pub preview_sha256: Option<String>,
     pub ocr_json_sha256: String,
     pub ocr_plain_text: String,
 }
@@ -270,10 +300,13 @@ pub struct NewDocumentRecord {
     pub doc_date: String,
     pub correspondent_name: Option<String>,
     pub doc_type_name: Option<String>,
-    pub tags_flat: String,
+    pub tags: Vec<String>,
     pub asn: Option<i64>,
     pub pdf_sha256: String,
-    pub sidecar_sha256: Option<String>,
+    pub origin: DocumentOrigin,
+    pub has_embedded_af: bool,
+    pub has_digital_sig: bool,
+    pub sync_filename_stem: Option<String>,
     pub extracted_kv_text: String,
     pub pages: Vec<NewPageRecord>,
     pub fields: Vec<NewExtractedField>,
@@ -285,6 +318,16 @@ fn insert_document_children(
     tx: &rusqlite::Transaction<'_>,
     doc: &NewDocumentRecord,
 ) -> Result<String, StorageError> {
+    for tag in &doc.tags {
+        let trimmed = tag.trim();
+        if !trimmed.is_empty() {
+            tx.execute(
+                "INSERT OR IGNORE INTO document_tags (doc_id, tag) VALUES (?1, ?2)",
+                params![doc.doc_id, trimmed],
+            )?;
+        }
+    }
+
     let mut ocr_body = String::new();
     for page in &doc.pages {
         tx.execute(
@@ -348,8 +391,8 @@ fn insert_document_children(
     Ok(ocr_body)
 }
 
-/// Inserts a document and synchronizes `documents.doc_rowid` identically across `fts_documents`,
-/// `fts_titles_trigram`, `document_pages`, `extracted_fields`, and `document_barcodes`.
+/// Inserts a document and synchronizes `documents.doc_rowid` identically across `document_tags`,
+/// `fts_documents`, `fts_titles_trigram`, `document_pages`, `extracted_fields`, and `document_barcodes`.
 pub fn insert_document_aligned(
     conn: &mut Connection,
     doc: &NewDocumentRecord,
@@ -364,9 +407,10 @@ pub fn insert_document_aligned(
     tx.execute(
         "INSERT INTO documents (
             doc_id, batch_uuid, title, slug, doc_date, correspondent_name, doc_type_name,
-            tags_flat, asn, page_count, pdf_sha256, sidecar_sha256,
-            local_pdf_resident, created_at_ms, updated_at_ms
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, ?13)",
+            asn, page_count, pdf_sha256, local_pdf_resident,
+            origin, has_embedded_af, has_digital_sig, sync_filename_stem,
+            created_at_ms, updated_at_ms
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?14, ?15, ?15)",
         params![
             doc.doc_id,
             doc.batch_uuid,
@@ -375,11 +419,13 @@ pub fn insert_document_aligned(
             doc.doc_date,
             doc.correspondent_name,
             doc.doc_type_name,
-            doc.tags_flat,
             doc.asn,
             doc.pages.len() as i64,
             doc.pdf_sha256,
-            doc.sidecar_sha256,
+            doc.origin.as_str(),
+            i64::from(doc.has_embedded_af),
+            i64::from(doc.has_digital_sig),
+            doc.sync_filename_stem,
             doc.now_ms,
         ],
     )?;
@@ -390,7 +436,7 @@ pub fn insert_document_aligned(
         "{} {} {}",
         doc.correspondent_name.as_deref().unwrap_or(""),
         doc.doc_type_name.as_deref().unwrap_or(""),
-        doc.tags_flat
+        doc.tags.join(" ")
     );
     let title_and_vendor = format!(
         "{} {}",
@@ -417,8 +463,7 @@ pub fn insert_document_aligned(
 
     // Mark referenced CAS blobs COMMITTED and bump ref_counts.
     for sha in std::iter::once(doc.pdf_sha256.as_str())
-        .chain(doc.sidecar_sha256.as_deref())
-        .chain(doc.pages.iter().map(|p| p.preview_sha256.as_str()))
+        .chain(doc.pages.iter().filter_map(|p| p.preview_sha256.as_deref()))
         .chain(doc.pages.iter().map(|p| p.ocr_json_sha256.as_str()))
     {
         tx.execute(
@@ -527,6 +572,16 @@ mod tests {
         let _ = elapsed;
 
         assert!(open_vault_db(&db_path, &[0xFFu8; 32]).is_err());
+
+        for version in [VAULT_SCHEMA_VERSION - 1, VAULT_SCHEMA_VERSION + 1] {
+            let conn = open_sqlcipher_connection(&db_path, &k_db).unwrap();
+            conn.pragma_update(None, "user_version", version).unwrap();
+            drop(conn);
+            assert!(matches!(
+                open_vault_db(&db_path, &k_db),
+                Err(StorageError::UnsupportedSchemaVersion(v)) if v == version
+            ));
+        }
 
         // Verify disk bytes are encrypted (not SQLite magic plaintext)
         let raw_db = std::fs::read(&db_path).unwrap();

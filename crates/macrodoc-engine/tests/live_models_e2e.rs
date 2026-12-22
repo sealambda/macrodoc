@@ -453,7 +453,9 @@ fn live_models_warped_receipt_to_pdfa3u_and_grounded_extraction() {
             e.field == "barcode_gtin"
                 && e.status == ExtractionStatus::Verified
                 && e.normalized_value
-                    == Some(NormalizedFieldValue::Identifier(TEST_EAN13.to_owned()))
+                    == Some(NormalizedFieldValue::Identifier {
+                        value: TEST_EAN13.to_owned(),
+                    })
         }),
         "missing verified barcode_gtin extraction"
     );

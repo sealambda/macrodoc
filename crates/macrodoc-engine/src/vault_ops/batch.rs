@@ -12,8 +12,8 @@ use macrodoc_imaging::{DocUlid, Sha256Digest, sanitize_git_relpath};
 use macrodoc_ml::grounded_validators::{ExtractionStatus, NormalizedFieldValue};
 use macrodoc_vault::rusqlite::{OptionalExtension, params};
 use macrodoc_vault::{
-    ArtifactKind, CasStore, NewBarcodeRecord, NewDocumentRecord, NewExtractedField, NewPageRecord,
-    insert_document_aligned, open_sqlcipher_connection, open_vault_db,
+    ArtifactKind, CasStore, DocumentOrigin, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
+    NewPageRecord, insert_document_aligned, open_sqlcipher_connection, open_vault_db,
 };
 use sha2::{Digest, Sha256};
 
@@ -227,7 +227,7 @@ fn build_batch_page_records(
             .map_err(|e| VaultOpError::Unavailable(format!("CAS commit ocr json: {e}")))?;
         page_records.push(NewPageRecord {
             page_num: (idx as i64) + 1,
-            preview_sha256: preview_commit.sha256.to_hex(),
+            preview_sha256: Some(preview_commit.sha256.to_hex()),
             ocr_json_sha256: ocr_commit.sha256.to_hex(),
             ocr_plain_text: page_text,
         });
@@ -254,8 +254,10 @@ fn collect_extracted_fields_and_barcodes(
                     None,
                     None,
                 ),
-                Some(NormalizedFieldValue::IsoDate(d)) => (None, None, None, Some(d.clone()), None),
-                Some(NormalizedFieldValue::Identifier(id)) => {
+                Some(NormalizedFieldValue::IsoDate { value: d }) => {
+                    (None, None, None, Some(d.clone()), None)
+                }
+                Some(NormalizedFieldValue::Identifier { value: id }) => {
                     (None, None, None, None, Some(id.clone()))
                 }
                 None => (None, None, None, None, None),
@@ -416,6 +418,7 @@ where
     let (fields, barcodes, extracted_kv_text) = collect_extracted_fields_and_barcodes(&out);
     let deterministic_filename =
         compute_deterministic_filename(args.target_kind, &clean_date, &slug, &pdf_commit.sha256)?;
+    let sync_stem = format!("{clean_date}_{slug}");
 
     insert_document_aligned(
         &mut conn,
@@ -427,10 +430,13 @@ where
             doc_date: clean_date.clone(),
             correspondent_name: None,
             doc_type_name: None,
-            tags_flat: out.tags.join(" "),
+            tags: out.tags.clone(),
             asn: None,
             pdf_sha256: pdf_commit.sha256.to_hex(),
-            sidecar_sha256: None,
+            origin: DocumentOrigin::Scan,
+            has_embedded_af: true,
+            has_digital_sig: false,
+            sync_filename_stem: Some(sync_stem),
             extracted_kv_text,
             pages: page_records,
             fields,
@@ -527,8 +533,9 @@ pub fn sweep_orphans(
     {
         let mut conn = open_vault_db(&vault_root.join("db/macrodoc.sqlite"), db_key)
             .map_err(|e| VaultOpError::Unavailable(format!("open vault db for gc: {e}")))?;
+        let cutoff_ms = now_unix_ms().saturating_sub((min_age_secs as i64).saturating_mul(1000));
         let gc = cas
-            .gc_sweep(&mut conn)
+            .gc_sweep_with_cutoff(&mut conn, Some(cutoff_ms))
             .map_err(|e| VaultOpError::Unavailable(format!("CAS gc_sweep: {e}")))?;
         stats.staged_rows_deleted += gc.staged_rows_deleted;
         stats.orphan_blobs_removed += gc.orphan_blobs_removed;
