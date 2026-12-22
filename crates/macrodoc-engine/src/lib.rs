@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Core application orchestration across nine modules:
+//! Core application orchestration across ten modules:
 //! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline.
+//! - [`document_record`]: canonical `macrodoc.record.v1` JSON payload embedded as `/AF` `macrodoc.json`.
 //! - [`memory_governor`]: OS-pressure memory and thermal backpressure state machine.
 //! - [`model_packs`]: signed out-of-Git model-pack verification, LAN mirror fetch, and atomic install.
 //! - [`outbox`]: persistent after-first-unlock (`AFU`) upload queue with forward-secure payload shredding.
@@ -12,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod document_record;
 pub mod memory_governor;
 pub mod model_packs;
 pub mod outbox;
@@ -22,6 +24,11 @@ pub mod sync_paperless;
 pub mod transport_tls;
 pub mod vault_ops;
 
+pub use document_record::{
+    BarcodeRecordV1, CaptureProvenanceV1, DOCUMENT_RECORD_SCHEMA_V1, DocumentRecordBuildInput,
+    DocumentRecordV1, MACRODOC_RECORD_DESCRIPTION, MACRODOC_RECORD_FILENAME, MACRODOC_RECORD_MIME,
+    PageRecordV1, ReviewHazardV1, VerifiedExtractionV1, round4,
+};
 pub use memory_governor::{
     GovernorError, MemoryGovernor, PHASE3_DIRTY_RSS_CEILING_BYTES, PipelinePhase,
 };
@@ -39,7 +46,7 @@ pub use model_packs::{
 };
 pub use outbox::{
     CELLULAR_IMMEDIATE_MAX_BYTES, EnqueueOutboxRequest, NetworkCondition, OUTBOX_PAYLOAD_TTL_MS,
-    OutboxError, OutboxJobState, OutboxManager, SyncJobRecord, TargetKind,
+    OutboxError, OutboxJobState, OutboxManager, OutboxSyncMeta, SyncJobRecord, TargetKind,
     compute_full_jitter_backoff_secs, parse_retry_after_secs,
 };
 pub use page_pipeline::{
@@ -55,7 +62,7 @@ pub use pdf_import::inspect_and_import_pdf;
 pub use pdf_import::{
     DangerousActionMode, ImportedPageRaster, MAX_COMPRESSION_BOMB_RATIO, MAX_IMPORT_PAGES,
     MAX_IMPORT_PDF_BYTES, MAX_IMPORT_STREAM_BYTES, PdfImportAudit, PdfImportError,
-    inspect_and_audit_pdf, inspect_and_render_first_page_preview,
+    extract_associated_file_bytes, inspect_and_audit_pdf, inspect_and_render_first_page_preview,
 };
 pub use transport_tls::{
     HomeServerTlsProfile, SsrfPolicy, SsrfSafeDnsResolver, TransportTlsError,

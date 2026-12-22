@@ -15,7 +15,7 @@ use hayro::hayro_interpret::InterpreterSettings;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 use hayro_syntax::Pdf;
-use hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object};
+use hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object, Stream, String as PdfString};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -467,6 +467,65 @@ fn inspect_dict_actions(
         }
     }
     Ok(())
+}
+
+/// Bounded read-only extraction of a catalog-level `/AF` embedded file by UTF-8 filename
+/// (e.g. `"macrodoc.json"`). Never promotes untrusted external `/AF` contents to `VERIFIED`.
+pub fn extract_associated_file_bytes(
+    pdf_bytes: &[u8],
+    filename: &str,
+    max_bytes: usize,
+) -> Result<Option<Vec<u8>>, PdfImportError> {
+    if pdf_bytes.len() > MAX_IMPORT_PDF_BYTES {
+        return Err(PdfImportError::FileTooLarge(pdf_bytes.len()));
+    }
+    let data = Arc::new(pdf_bytes.to_vec());
+    let parsed = catch_unwind(AssertUnwindSafe(|| Pdf::new(Arc::clone(&data))))
+        .map_err(|_| PdfImportError::MalformedPdf)?
+        .map_err(|_| PdfImportError::MalformedPdf)?;
+
+    let root_id = parsed.xref().root_id();
+    let Some(Object::Dict(catalog)) = parsed.xref().get::<Object<'_>>(root_id) else {
+        return Ok(None);
+    };
+    let Some(af_arr) = catalog.get::<Array<'_>>(b"AF") else {
+        return Ok(None);
+    };
+    for spec in af_arr.iter::<Dict<'_>>() {
+        let uf_match = spec
+            .get::<PdfString<'_>>(b"UF")
+            .is_some_and(|s| s.as_bytes() == filename.as_bytes());
+        let f_match = spec
+            .get::<PdfString<'_>>(b"F")
+            .is_some_and(|s| s.as_bytes() == filename.as_bytes());
+        if !(uf_match || f_match) {
+            continue;
+        }
+        let Some(ef_dict) = spec.get::<Dict<'_>>(b"EF") else {
+            continue;
+        };
+        let stream_opt = ef_dict
+            .get::<Stream<'_>>(b"UF")
+            .or_else(|| ef_dict.get::<Stream<'_>>(b"F"));
+        let Some(stream) = stream_opt else {
+            continue;
+        };
+        let raw_data = stream.raw_data();
+        if raw_data.len() > max_bytes.min(MAX_IMPORT_STREAM_BYTES) {
+            return Err(PdfImportError::StreamTooLarge(raw_data.len()));
+        }
+        if stream_uses_flate_filter(stream.dict()) {
+            precheck_flate_stream_bounds(&raw_data, None)?;
+        }
+        let decoded = catch_unwind(AssertUnwindSafe(|| stream.decoded()))
+            .map_err(|_| PdfImportError::MalformedPdf)?
+            .map_err(|_| PdfImportError::MalformedPdf)?;
+        if decoded.len() > max_bytes {
+            return Err(PdfImportError::StreamTooLarge(decoded.len()));
+        }
+        return Ok(Some(decoded.into_owned()));
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
