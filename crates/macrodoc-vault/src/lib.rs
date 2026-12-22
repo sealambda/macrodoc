@@ -33,9 +33,8 @@ pub use mdocstr2::{
     StreamAlgorithm, StreamError,
 };
 pub use recovery_backup::{
-    BackupCasItem, BackupCasPath, BackupManifest, RecoveryError, RecoveryKey, RestoredVaultBackup,
-    RestoredVaultBackupFiles, export_encrypted_backup, export_encrypted_backup_from_paths,
-    restore_encrypted_backup, restore_encrypted_backup_to_dir,
+    BackupCasPath, BackupManifest, RecoveryError, RecoveryKey, RestoredVaultBackupFiles,
+    export_encrypted_backup_from_paths, restore_encrypted_backup_to_dir,
 };
 pub use rusqlite;
 pub use search::{SearchHit, build_safe_fts5_match_query, hybrid_search_rrf};
