@@ -285,18 +285,14 @@ assert_android_ffi_jni_exports() {
   done
 }
 
-macrodoc_build_android_sqlcipher() {
-  local root="${1:-${REPO_ROOT:-$(pwd)}}"
-  local out_dir="$root/target/android-sqlcipher"
-  local sqlcipher_src
+# Compiles the SQLCipher source that libsqlite3-sys bundles into a static library, with the
+# aws-lc provider of macrodoc-vault. Apple targets do not need it: Cargo compiles SQLCipher
+# there with CommonCrypto.
+macrodoc_build_sqlcipher() {
+  local sqlcipher_src="$1" out_dir="$2" cc="$3" ar="$4" root="$5"
   mkdir -p "$out_dir/include"
-  sqlcipher_src="$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path '*/libsqlite3-sys-0.38.*/sqlcipher' -type d | sort -V | tail -n 1)"
-  if [ -z "$sqlcipher_src" ]; then
-    echo "FAIL: missing libsqlite3-sys-0.38.*/sqlcipher in CARGO_HOME" >&2
-    exit 4
-  fi
   cp "$sqlcipher_src/sqlite3.h" "$sqlcipher_src/sqlite3ext.h" "$out_dir/include/"
-  "${CC_aarch64_linux_android:?CC_aarch64_linux_android must be set}" -O2 -fPIC -w \
+  "$cc" -O2 -fPIC -w \
     -ffile-prefix-map="$root=/build/macrodoc" \
     -DSQLITE_HAS_CODEC -DSQLITE_TEMP_STORE=3 \
     -DSQLITE_EXTRA_INIT=sqlcipher_extra_init -DSQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown \
@@ -305,7 +301,21 @@ macrodoc_build_android_sqlcipher() {
     -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_THREADSAFE=1 -DSQLITE_USE_URI \
     -DHAVE_USLEEP=1 -DHAVE_STDINT_H=1 -DHAVE_LOCALTIME_R \
     -c "$sqlcipher_src/sqlite3.c" -o "$out_dir/sqlite3.o"
-  "${AR_aarch64_linux_android:?AR_aarch64_linux_android must be set}" rcsD "$out_dir/libsqlcipher.a" "$out_dir/sqlite3.o"
+  "$ar" rcsD "$out_dir/libsqlcipher.a" "$out_dir/sqlite3.o"
+}
+
+macrodoc_build_android_sqlcipher() {
+  local root="${1:-${REPO_ROOT:-$(pwd)}}"
+  local version sqlcipher_src
+  version="$(awk -F'"' '$0 == "name = \"libsqlite3-sys\"" { getline; print $2; exit }' "$root/Cargo.lock")"
+  sqlcipher_src="$(find "${CARGO_HOME:-$HOME/.cargo}/registry/src" -path "*/libsqlite3-sys-$version/sqlcipher" -type d | head -n 1)"
+  if [ -z "$sqlcipher_src" ]; then
+    echo "FAIL: missing libsqlite3-sys-$version/sqlcipher in CARGO_HOME; run 'cargo fetch --locked'" >&2
+    exit 4
+  fi
+  macrodoc_build_sqlcipher "$sqlcipher_src" "$root/target/android-sqlcipher" \
+    "${CC_aarch64_linux_android:?CC_aarch64_linux_android must be set}" \
+    "${AR_aarch64_linux_android:?AR_aarch64_linux_android must be set}" "$root"
 }
 
 macrodoc_build_android_ffi_so() {

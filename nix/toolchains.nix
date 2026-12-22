@@ -81,6 +81,22 @@ let
     hash = "sha256-YqgzCyNywixebpHGx16tUuczmFS5pjCz5WjR89mv9eI=";
   };
 
+  # On Linux, Cargo links SQLCipher from this library, in the version that Cargo.lock fixes.
+  libsqlite3Sys = lib.findFirst (
+    p: p.name == "libsqlite3-sys"
+  ) (throw "Cargo.lock lists no libsqlite3-sys") (lib.importTOML ../Cargo.lock).package;
+  hostSqlcipher = pkgs.runCommandCC "macrodoc-host-sqlcipher-${libsqlite3Sys.version}" { } ''
+    tar -xzf ${
+      pkgs.fetchurl {
+        name = "libsqlite3-sys-${libsqlite3Sys.version}.tar.gz";
+        url = "https://static.crates.io/crates/libsqlite3-sys/libsqlite3-sys-${libsqlite3Sys.version}.crate";
+        sha256 = libsqlite3Sys.checksum;
+      }
+    }
+    source ${../scripts/m-common.sh}
+    macrodoc_build_sqlcipher libsqlite3-sys-${libsqlite3Sys.version}/sqlcipher "$out" "$CC" "$AR" "$PWD"
+  '';
+
   valeBundle = import ./vale.nix {
     inherit pkgs;
     inherit (extraSources)
@@ -169,5 +185,10 @@ in
     VALE_STYLES_PATH = "${valeStylesBundle}";
     VALE_CONFIG_PATH = "${valeConfigFile}";
     MACRODOC_ADVISORY_DB_SRC = "${advisoryDb}";
+  }
+  // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+    SQLCIPHER_STATIC = "1";
+    SQLCIPHER_LIB_DIR = "${hostSqlcipher}";
+    SQLCIPHER_INCLUDE_DIR = "${hostSqlcipher}/include";
   };
 }
