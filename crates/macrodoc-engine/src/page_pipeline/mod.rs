@@ -5,7 +5,7 @@
 //!
 //! Coordinates encrypted `VolatileSpool` strip assembly, deterministic table-driven
 //! `macrodoc-imaging` CPU tile execution, 256-row streaming `rxing` barcode consensus,
-//! dynamic `ort` OCR / layout, and band-streaming `Segment Type 39` `PDF/A-2b` assembly.
+//! dynamic `ort` OCR / layout, and band-streaming `Segment Type 39` `PDF/A-3u` assembly.
 
 mod band_render;
 mod ocr_stage;
@@ -18,8 +18,8 @@ use thiserror::Error;
 use macrodoc_imaging::arap_solver::{ArapError, ArapInputMesh};
 use macrodoc_imaging::tile_pool::OutputTilePoolScheduler;
 use macrodoc_imaging::{
-    BackwardDisplacementGrid, CaptureProfile, DocUlid, EnhancementParams, IlluminationGrid,
-    PdfBuildError, PdfTextSpan, PixelFormat, StreamingPdfA2bBuilder,
+    BackwardDisplacementGrid, CaptureProfile, EnhancementParams, IlluminationGrid, PdfAttachment,
+    PdfAttachmentRelationship, PdfBuildError, PdfTextSpan, PixelFormat, StreamingPdfA3uBuilder,
 };
 use macrodoc_ml::{
     DecodedBarcode, ExtractionStatus, GroundedExtraction, OcrPipelineError, OcrSessionConfig,
@@ -27,6 +27,10 @@ use macrodoc_ml::{
 };
 use macrodoc_vault::{SpoolError, VolatileSpool};
 
+use crate::document_record::{
+    DocumentRecordBuildInput, DocumentRecordV1, MACRODOC_RECORD_DESCRIPTION,
+    MACRODOC_RECORD_FILENAME, MACRODOC_RECORD_MIME, PageRecordV1,
+};
 use crate::memory_governor::{GovernorError, MemoryGovernor};
 
 use band_render::process_page_direct_band_stream;
@@ -57,7 +61,7 @@ pub enum PipelineError {
     Spool(#[from] SpoolError),
     #[error("ARAP solver failed: {0}")]
     Arap(#[from] ArapError),
-    #[error("PDF/A-2b packaging failed: {0}")]
+    #[error("PDF/A-3u packaging failed: {0}")]
     Pdf(#[from] PdfBuildError),
     #[error("OCR pipeline failed: {0}")]
     Ocr(#[from] OcrPipelineError),
@@ -199,7 +203,6 @@ pub struct PipelineRuntime<'a> {
 
 #[derive(Debug, Clone)]
 pub struct PipelineOutput {
-    pub doc_ulid: DocUlid,
     pub pdf_bytes: Vec<u8>,
     pub spool_handles: Vec<u64>,
     pub processed_tiles: usize,
@@ -245,6 +248,73 @@ pub(super) struct PageStageResult {
     pub(super) processed_tiles: usize,
 }
 
+/// Emits an invisible `3 Tr` barcode text span only for short, single-line printable payloads
+/// (`<= 128` chars, zero control characters) so binary/multi-line 2D codes (UIC/BCBP) stay
+/// lossless in `/AF` `macrodoc.json` without polluting PDF text selection.
+pub(super) fn barcode_text_span_if_searchable(
+    bc: &DecodedBarcode,
+    hint_bbox_norm: Option<[f32; 4]>,
+) -> Option<PdfTextSpan> {
+    let text = bc.raw_payload.trim();
+    if text.is_empty() || text.chars().count() > 128 || text.chars().any(char::is_control) {
+        return None;
+    }
+    Some(PdfTextSpan {
+        text: text.to_owned(),
+        bbox_norm: hint_bbox_norm.unwrap_or([0.05, 0.90, 0.45, 0.95]),
+    })
+}
+
+struct RecordAttachMeta {
+    ocr_pending: bool,
+    min_det_j: f32,
+    boundary_simple: bool,
+}
+
+fn attach_document_record_v1(
+    pdf_builder: &mut StreamingPdfA3uBuilder,
+    cfg: &BatchPipelineConfig,
+    pages: &[PreparedPageJob],
+    decoded_barcodes: &[Option<DecodedBarcode>],
+    extractions: &[GroundedExtraction],
+    meta: RecordAttachMeta,
+) -> Result<bool, PipelineError> {
+    let jbig2_roundtrip_xor_zero = pdf_builder.all_jbig2_xor_zero();
+    let page_records: Vec<PageRecordV1> = pages
+        .iter()
+        .enumerate()
+        .map(|(idx, job)| PageRecordV1 {
+            page_num: idx + 1,
+            width_px: job.doc_w,
+            height_px: job.doc_h,
+            glare_occluded: job.glare_occluded,
+        })
+        .collect();
+    let doc_record = DocumentRecordV1::from_pipeline(DocumentRecordBuildInput {
+        timestamp_utc_secs: pdf_builder.timestamp_utc_secs(),
+        profile: cfg.profile,
+        dpi: cfg.dpi,
+        ocr_pending: meta.ocr_pending,
+        min_det_j: meta.min_det_j,
+        boundary_simple: meta.boundary_simple,
+        jbig2_roundtrip_xor_zero,
+        pages: page_records,
+        decoded_barcodes,
+        extractions,
+    });
+    let record_json = doc_record
+        .to_canonical_json_bytes()
+        .map_err(|e| PipelineError::Pdf(PdfBuildError::InvalidAttachment(e.to_string())))?;
+    pdf_builder.add_attachment(PdfAttachment {
+        filename: MACRODOC_RECORD_FILENAME.to_owned(),
+        mime_type: MACRODOC_RECORD_MIME.to_owned(),
+        description: MACRODOC_RECORD_DESCRIPTION.to_owned(),
+        relationship: PdfAttachmentRelationship::Supplement,
+        bytes: record_json,
+    })?;
+    Ok(jbig2_roundtrip_xor_zero)
+}
+
 /// Runs the single shipped end-to-end Macrodoc pipeline across prepared pages.
 pub fn execute_prepared_pipeline(
     rt: &mut PipelineRuntime<'_>,
@@ -261,7 +331,7 @@ pub fn execute_prepared_pipeline(
     let mut sessions = OcrLayoutSessions::load(ml_opts)?;
     let ocr_models_active = sessions.ocr_active();
 
-    let mut pdf_builder = StreamingPdfA2bBuilder::new(&cfg.title);
+    let mut pdf_builder = StreamingPdfA3uBuilder::new(&cfg.title);
     if let Some(ts) = cfg.timestamp_utc_secs {
         pdf_builder = pdf_builder.with_timestamp_utc_secs(ts);
     }
@@ -335,10 +405,21 @@ pub fn execute_prepared_pipeline(
         }
     }
 
-    let jbig2_roundtrip_xor_zero = pdf_builder.all_jbig2_xor_zero();
+    let ocr_pending = !ocr_models_active;
+    let jbig2_roundtrip_xor_zero = attach_document_record_v1(
+        &mut pdf_builder,
+        cfg,
+        pages,
+        &decoded_barcodes,
+        &extractions,
+        RecordAttachMeta {
+            ocr_pending,
+            min_det_j,
+            boundary_simple: all_boundaries_simple,
+        },
+    )?;
     let pdf_bytes = pdf_builder.finish()?;
 
-    let ocr_pending = !ocr_models_active;
     let mut tags = Vec::new();
     if ocr_pending {
         tags.push(OCR_PENDING_TAG.to_owned());
@@ -352,7 +433,6 @@ pub fn execute_prepared_pipeline(
     }
 
     Ok(PipelineOutput {
-        doc_ulid: DocUlid::new(),
         pdf_bytes,
         spool_handles,
         processed_tiles: total_processed_tiles,

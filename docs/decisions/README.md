@@ -18,6 +18,7 @@
 | [0010](0010-in-process-transport-paperless-and-stateless-git-http.md) | In-Process `rustls`, `Paperless-ngx`, and Stateless `Git Smart HTTP + LFS` | accepted | `macrodoc-engine`, `m-services` |
 | [0011](0011-android17-direct-rust-jni-16kb-elf-and-dual-ios-packaging.md) | `Android 17` Direct Rust `JNI`, `16 KiB` ELF, and Dual iOS Packaging | accepted | `macrodoc-ffi`, `apps/`, `packaging/` |
 | [0012](0012-hermetic-nix-direnv-isolation-and-unified-python-tooling.md) | Hermetic Nix Flake, `.direnv/` Isolation, Zero-Trust QA, and `macrodoc-dev` | accepted | `flake.nix`, `nix/`, `scripts/`, `python/` |
+| [0013](0013-pdfa3u-and-canonical-document-metadata.md) | `PDF/A-3u` Archival Container and Canonical `macrodoc.record.v1` Metadata | accepted | `macrodoc-imaging`, `macrodoc-engine`, `macrodoc-vault` |
 
 ## Authoring a New Decision
 

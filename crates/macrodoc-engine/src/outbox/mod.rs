@@ -20,7 +20,8 @@ use macrodoc_vault::mdocstr2::{
 use macrodoc_vault::open_sqlcipher_connection;
 use macrodoc_vault::rusqlite::{Connection, OptionalExtension, params};
 use macrodoc_vault::{
-    KeystoreError, random_bytes_32, random_u64, unwrap_outbox_job_key, wrap_outbox_job_key,
+    KeystoreError, open_outbox_job_meta, random_bytes_32, random_u64, seal_outbox_job_meta,
+    unwrap_outbox_job_key, wrap_outbox_job_key,
 };
 
 /// Outbound job pre-seal retention TTL (`72h`).
@@ -222,6 +223,16 @@ pub struct SyncJobRecord {
     pub updated_at_ms: i64,
 }
 
+/// Per-job delivery metadata sealed under a domain-separated HKDF subkey derived from `K_job`
+/// (`OUTBOX_META_SEAL_INFO`) so background `AFU` sync uploads accurate title, date, and tags
+/// while keeping `K_vault` locked and shredding metadata on ACK or 72h TTL expiry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutboxSyncMeta {
+    pub title: String,
+    pub doc_date: String,
+    pub tags: Vec<String>,
+}
+
 pub struct EnqueueOutboxRequest<'a> {
     pub doc_id: &'a str,
     pub target_id: &'a str,
@@ -229,6 +240,7 @@ pub struct EnqueueOutboxRequest<'a> {
     pub canonical_meta_sha256: &'a Sha256Digest,
     pub deterministic_filename: &'a str,
     pub payload_plaintext: &'a [u8],
+    pub sync_meta: Option<&'a OutboxSyncMeta>,
     pub now_ms: i64,
 }
 
@@ -285,6 +297,7 @@ impl OutboxManager {
                 deterministic_filename  TEXT NOT NULL,
                 sealed_spool_relpath    TEXT NOT NULL,
                 wrapped_job_key         BLOB NOT NULL,
+                sealed_job_meta         BLOB,
                 payload_bytes           INTEGER NOT NULL,
                 state                   TEXT NOT NULL CHECK (state IN (
                                             'queued', 'ready_for_sync', 'uploading', 'upload_uncertain',
@@ -306,6 +319,16 @@ impl OutboxManager {
             CREATE INDEX IF NOT EXISTS idx_sync_jobs_sched
                 ON sync_jobs(state, next_eligible_at_ms, target_id);",
         )?;
+        let has_sealed_meta: bool = {
+            let mut stmt = conn.prepare("PRAGMA table_info(sync_jobs)")?;
+            let names: Vec<String> = stmt
+                .query_map([], |r| r.get::<_, String>(1))?
+                .collect::<Result<Vec<_>, _>>()?;
+            names.iter().any(|n| n == "sealed_job_meta")
+        };
+        if !has_sealed_meta {
+            conn.execute_batch("ALTER TABLE sync_jobs ADD COLUMN sealed_job_meta BLOB;")?;
+        }
 
         let mut mgr = Self { spool_root, conn };
         if run_recovery {
@@ -385,6 +408,14 @@ impl OutboxManager {
 
         let k_job = random_bytes_32()?;
         let wrapped_job_key = wrap_outbox_job_key(kek_outbox, &job_id, &k_job)?;
+        let sealed_job_meta = match req.sync_meta {
+            Some(meta) => {
+                let meta_json = serde_json::to_vec(meta)
+                    .map_err(|e| OutboxError::Io(std::io::Error::other(e.to_string())))?;
+                Some(seal_outbox_job_meta(&k_job, &job_id, &meta_json)?)
+            }
+            None => None,
+        };
 
         let header = MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm)?;
         let cipher = MdocStreamCipher::new(&k_job, header, pdf_sha256)?;
@@ -415,10 +446,10 @@ impl OutboxManager {
         tx.execute(
             "INSERT INTO sync_jobs (
                 job_id, doc_id, target_id, target_kind, idempotency_key, pdf_sha256,
-                deterministic_filename, sealed_spool_relpath, wrapped_job_key, payload_bytes,
-                state, bytes_sent_on_wire, attempt_count, next_eligible_at_ms,
+                deterministic_filename, sealed_spool_relpath, wrapped_job_key, sealed_job_meta,
+                payload_bytes, state, bytes_sent_on_wire, attempt_count, next_eligible_at_ms,
                 created_at_ms, updated_at_ms
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'ready_for_sync', 0, 0, ?11, ?11, ?11)",
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'ready_for_sync', 0, 0, ?12, ?12, ?12)",
             params![
                 job_id,
                 req.doc_id,
@@ -429,6 +460,7 @@ impl OutboxManager {
                 req.deterministic_filename,
                 relpath,
                 wrapped_job_key,
+                sealed_job_meta,
                 payload_bytes as i64,
                 req.now_ms,
             ],
@@ -501,7 +533,7 @@ impl OutboxManager {
                 }
                 self.conn
                     .execute(
-                        "UPDATE sync_jobs SET wrapped_job_key = X'' WHERE job_id = ?1",
+                        "UPDATE sync_jobs SET wrapped_job_key = X'', sealed_job_meta = X'' WHERE job_id = ?1",
                         params![job.job_id],
                     )
                     .ok();
@@ -520,6 +552,36 @@ impl OutboxManager {
             }
         }
         Ok(None)
+    }
+
+    /// Unseals the optional per-job [`OutboxSyncMeta`] using `KEK_outbox` while `K_vault` stays locked.
+    pub fn open_sealed_job_meta(
+        &self,
+        kek_outbox: &[u8; 32],
+        job_id: &str,
+        now_ms: i64,
+    ) -> Result<Option<OutboxSyncMeta>, OutboxError> {
+        let (wrapped_key, sealed_meta_opt, created_at_ms): (Vec<u8>, Option<Vec<u8>>, i64) = self
+            .conn
+            .query_row(
+                "SELECT wrapped_job_key, sealed_job_meta, created_at_ms
+                 FROM sync_jobs WHERE job_id = ?1",
+                params![job_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .ok_or_else(|| OutboxError::JobNotFound(job_id.to_owned()))?;
+        if now_ms.saturating_sub(created_at_ms) > OUTBOX_PAYLOAD_TTL_MS {
+            return Err(OutboxError::TtlExpired(job_id.to_owned()));
+        }
+        let Some(sealed_meta) = sealed_meta_opt.filter(|b| !b.is_empty()) else {
+            return Ok(None);
+        };
+        let k_job = unwrap_outbox_job_key(kek_outbox, job_id, &wrapped_key)?;
+        let pt = open_outbox_job_meta(&k_job, job_id, &sealed_meta)?;
+        let meta: OutboxSyncMeta = serde_json::from_slice(&pt)
+            .map_err(|e| OutboxError::Io(std::io::Error::other(e.to_string())))?;
+        Ok(Some(meta))
     }
 
     /// Streams decrypted `64 KiB` plaintext chunks from `payload.sealed` using ONLY `KEK_outbox`
@@ -680,6 +742,7 @@ impl OutboxManager {
                 "UPDATE sync_jobs
                  SET state = 'succeeded',
                      wrapped_job_key = X'',
+                     sealed_job_meta = X'',
                      remote_object_ref = ?2,
                      updated_at_ms = ?3
                  WHERE job_id = ?1",

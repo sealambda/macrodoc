@@ -15,8 +15,9 @@ use crate::sync_paperless::{
     PaperlessClient, PaperlessError, PostDocumentMetadata, ReconcileOutcome,
 };
 use crate::{
-    NetworkCondition, OutboxJobState, OutboxManager, SyncJobRecord, TargetKind,
-    compute_full_jitter_backoff_secs, parse_retry_after_secs,
+    NetworkCondition, OCR_PENDING_TAG, OCR_REVIEW_NEEDED_TAG, OutboxJobState, OutboxManager,
+    OutboxSyncMeta, SyncJobRecord, TargetKind, compute_full_jitter_backoff_secs,
+    parse_retry_after_secs,
 };
 
 use super::git_delivery::{deliver_git_http_job, reject_unsupported_git_transport};
@@ -25,11 +26,54 @@ use super::target_config::{
 };
 use super::{FlushSummary, VaultOpError, now_unix_ms, now_unix_secs, utc_date_iso};
 
+async fn resolve_paperless_tag_ids(
+    client: &PaperlessClient,
+    cfg: &SyncTargetConfig,
+    meta: Option<&OutboxSyncMeta>,
+) -> Vec<i64> {
+    let mut tag_ids = cfg.tag_ids.clone();
+    let Some(meta) = meta else {
+        return tag_ids;
+    };
+    let mut non_system_tags = Vec::new();
+    for raw_tag in &meta.tags {
+        let tag = raw_tag.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        if tag == OCR_REVIEW_NEEDED_TAG || tag == OCR_PENDING_TAG {
+            if let Ok(item) = client.create_tag_if_allowed(tag, false).await
+                && !tag_ids.contains(&item.id)
+            {
+                tag_ids.push(item.id);
+            }
+        } else {
+            non_system_tags.push(tag);
+        }
+    }
+    if !non_system_tags.is_empty()
+        && let Ok(mirror) = client.mirror_taxonomy().await
+    {
+        for tag in non_system_tags {
+            if let Some(existing) = mirror
+                .tags
+                .iter()
+                .find(|t| t.name.eq_ignore_ascii_case(tag))
+                && !tag_ids.contains(&existing.id)
+            {
+                tag_ids.push(existing.id);
+            }
+        }
+    }
+    tag_ids
+}
+
 async fn deliver_paperless_job(
     cfg: &SyncTargetConfig,
     job_state: OutboxJobState,
     deterministic_filename: &str,
     pdf_sha256: &str,
+    sync_meta: Option<OutboxSyncMeta>,
     payload: Vec<u8>,
 ) -> JobDeliveryOutcome {
     let http = match cfg.build_http_client(&cfg.base_url) {
@@ -55,7 +99,14 @@ async fn deliver_paperless_job(
         match client.adopt_uncertain(deterministic_filename).await {
             Ok(Some(adopted)) => adopted.task_uuid,
             Ok(None) => {
-                match upload_paperless_payload(&client, cfg, deterministic_filename, payload).await
+                match upload_paperless_payload(
+                    &client,
+                    cfg,
+                    deterministic_filename,
+                    sync_meta.as_ref(),
+                    payload,
+                )
+                .await
                 {
                     Ok(t) => t,
                     Err(e) => return classify_paperless_error(e),
@@ -64,7 +115,15 @@ async fn deliver_paperless_job(
             Err(e) => return classify_paperless_error(e),
         }
     } else {
-        match upload_paperless_payload(&client, cfg, deterministic_filename, payload).await {
+        match upload_paperless_payload(
+            &client,
+            cfg,
+            deterministic_filename,
+            sync_meta.as_ref(),
+            payload,
+        )
+        .await
+        {
             Ok(t) => t,
             Err(e) => return classify_paperless_error(e),
         }
@@ -109,17 +168,23 @@ async fn upload_paperless_payload(
     client: &PaperlessClient,
     cfg: &SyncTargetConfig,
     deterministic_filename: &str,
+    sync_meta: Option<&OutboxSyncMeta>,
     payload: Vec<u8>,
 ) -> Result<String, PaperlessError> {
     let len = payload.len() as u64;
-    let title = cfg
-        .title
-        .clone()
+    let title = sync_meta
+        .map(|m| m.title.as_str())
+        .filter(|t| !t.trim().is_empty())
+        .map(str::to_owned)
+        .or_else(|| cfg.title.clone())
         .unwrap_or_else(|| deterministic_filename.to_owned());
-    let created = cfg
-        .doc_date_iso
-        .clone()
+    let created = sync_meta
+        .map(|m| m.doc_date.as_str())
+        .filter(|d| !d.trim().is_empty())
+        .map(str::to_owned)
+        .or_else(|| cfg.doc_date_iso.clone())
         .unwrap_or_else(|| utc_date_iso(now_unix_secs()));
+    let tag_ids = resolve_paperless_tag_ids(client, cfg, sync_meta).await;
     client
         .post_document_chunked(
             Cursor::new(payload),
@@ -132,7 +197,7 @@ async fn upload_paperless_payload(
                 document_type_id: cfg.document_type_id,
                 storage_path_id: cfg.storage_path_id,
                 archive_serial_number: None,
-                tag_ids: cfg.tag_ids.clone(),
+                tag_ids,
                 custom_fields: vec![],
             },
         )
@@ -356,6 +421,10 @@ pub fn flush_outbox(
             .map_err(|e| VaultOpError::Unavailable(format!("transition uploading: {e}")))?;
         }
 
+        let sync_meta = mgr
+            .open_sealed_job_meta(kek_outbox, &job.job_id, now_ms)
+            .ok()
+            .flatten();
         let Some(payload) = unseal_outbox_job_payload(&mut mgr, kek_outbox, &job.job_id, now_ms)
         else {
             summary.failed_count += 1;
@@ -373,7 +442,8 @@ pub fn flush_outbox(
         let outcome = run_on_dedicated_tokio(async move {
             let res = match job.target_kind {
                 TargetKind::PaperlessNgx => {
-                    deliver_paperless_job(&cfg, job_state, &det_name, &pdf_sha, payload).await
+                    deliver_paperless_job(&cfg, job_state, &det_name, &pdf_sha, sync_meta, payload)
+                        .await
                 }
                 TargetKind::GitInbox => {
                     if let Some(rejection) = reject_unsupported_git_transport(&cfg) {

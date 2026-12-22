@@ -5,6 +5,7 @@
 
 pub mod cas;
 pub mod db;
+mod db_migrate;
 pub mod hpke_ingress;
 pub mod keystore_bridge;
 pub mod mdocstr2;
@@ -15,17 +16,18 @@ pub mod sqlcipher_provider;
 
 pub use cas::{ArtifactKind, CasCommitOutcome, CasCommitStep, CasStore, SweepStats};
 pub use db::{
-    NewBarcodeRecord, NewDocumentRecord, NewExtractedField, NewPageRecord, StorageError,
-    decode_webp_preview, encode_webp_preview_lossless, ensure_sqlite_extensions_registered,
+    DocumentOrigin, FieldReviewState, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
+    NewPageRecord, StorageError, VAULT_SCHEMA_VERSION, decode_webp_preview,
+    encode_webp_preview_lossless, ensure_sqlite_extensions_registered,
     format_sqlcipher_raw_key_pragma, init_vault_schema, insert_document_aligned,
-    open_sqlcipher_connection, open_vault_db,
+    open_sqlcipher_connection, open_vault_db, reindex_document,
 };
 pub use hpke_ingress::{HpkeKeypair, HpkeSealError, seal_fd_hpke};
 pub use keystore_bridge::{
     HardwareKeyProtectionTier, IosKeychainDescriptor, KeystoreError, MlockedKey32,
     UNLOCKED_APP_SWITCH_GRACE, VaultSessionKeyring, current_process_footprint_bytes,
-    encode_base64_url, random_bytes_32, random_u64, unwrap_outbox_job_key,
-    volatile_zeroize_and_verify, wrap_outbox_job_key,
+    encode_base64_url, open_outbox_job_meta, random_bytes_32, random_u64, seal_outbox_job_meta,
+    unwrap_outbox_job_key, volatile_zeroize_and_verify, wrap_outbox_job_key,
 };
 pub use mdocstr2::{
     MDOCSTR2_CHUNK_PLAIN_LEN, MDOCSTR2_HEADER_LEN, MDOCSTR2_MAGIC, MDOCSTR2_TAG_LEN,

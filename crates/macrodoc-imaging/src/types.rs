@@ -333,11 +333,45 @@ fn is_windows_reserved_stem(stem: &str) -> bool {
     )
 }
 
+/// Epistemic extraction tier shared across `macrodoc-ml`, `macrodoc-vault`, and `macrodoc-engine`.
+///
+/// Archival PDF attachments (`macrodoc.json`) and external accounting sync targets emit ONLY
+/// [`ExtractionStatus::Verified`] values; [`ExtractionStatus::CandidatePrefill`] stays strictly
+/// inside local SQLCipher for in-app human review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ExtractionStatus {
+    Verified,
+    CandidatePrefill,
+    NeedsReview,
+}
+
+impl ExtractionStatus {
+    /// Canonical uppercase SQL / JSON wire representation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Verified => "VERIFIED",
+            Self::CandidatePrefill => "CANDIDATE_PREFILL",
+            Self::NeedsReview => "NEEDS_REVIEW",
+        }
+    }
+
+    /// Parses canonical database status text back into [`ExtractionStatus`].
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "VERIFIED" => Some(Self::Verified),
+            "CANDIDATE_PREFILL" => Some(Self::CandidatePrefill),
+            "NEEDS_REVIEW" => Some(Self::NeedsReview),
+            _ => None,
+        }
+    }
+}
+
 /// Output archiving profile (`ProfileA` archival MRC vs. `ProfileB` forensic continuous-tone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u32)]
 pub enum CaptureProfile {
-    /// Default 3-layer MRC (`PDF/A-2b`, Seg-39 lossless JBIG2 + clean BG/FG).
+    /// Default 3-layer MRC (`PDF/A-3u`, Seg-39 lossless JBIG2 + clean BG/FG).
     ProfileAMrc = 0,
     /// Forensic continuous-tone `4:4:4` Q=90 JPEG, auto finger-fill disabled.
     ProfileBForensic = 1,
