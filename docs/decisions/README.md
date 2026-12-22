@@ -21,6 +21,7 @@
 | [0013](0013-pdfa3u-and-canonical-document-metadata.md) | `PDF/A-3u` Archival Container and Canonical `macrodoc.record.v1` Metadata | accepted | `macrodoc-imaging`, `macrodoc-engine`, `macrodoc-vault` |
 | [0014](0014-local-first-vault-viewing-and-clean-share.md) | Local-First Vault Gallery, RAM-First Viewing, and Default-ON `PDF/A-2u` Clean Share | accepted | `macrodoc-vault`, `macrodoc-engine`, `macrodoc-ffi`, `apps/` |
 | [0015](0015-tier0-search-eval-gated-semantics-and-hold-to-compare.md) | Deterministic Tier-0 Multilingual Search, Eval-Gated Semantics, and Pre-Save Hold-to-Compare | accepted | `macrodoc-vault`, `macrodoc-engine`, `apps/` |
+| [0016](0016-flatbed-photometry-planar-geometry-and-rust-capture-contracts.md) | Flatbed Photometry, Planar-Only Shipped Geometry, and Rust-Owned Capture Contracts | accepted | `macrodoc-imaging`, `macrodoc-engine`, `macrodoc-ffi`, `apps/` |
 
 ## Authoring a New Decision
 

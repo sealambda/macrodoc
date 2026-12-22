@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-15
 - **Scope:** `crates/macrodoc-engine`, `crates/macrodoc-ffi`, `crates/macrodoc-tools`
+- **Amended by:** [ADR-0016](0016-flatbed-photometry-planar-geometry-and-rust-capture-contracts.md)
 
 ## Context and Problem Statement
 

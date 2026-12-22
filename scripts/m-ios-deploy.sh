@@ -13,6 +13,7 @@ cd "$REPO_ROOT"
 
 DRY_RUN=0
 UPLOAD=0
+BUNDLE_OCR=1
 VARIANT="both"
 DEVICE_ID="${IOS_DEVICE:-}"
 PACKS_DIR="${MACRODOC_PACKS_DIR:-$REPO_ROOT/.direnv/models/packs}"
@@ -36,6 +37,7 @@ Options:
   --device <udid-or-name>          Target iOS device for devicectl (or IOS_DEVICE env)
   --packs-dir <dir>                Signed packs directory (default: .direnv/models/packs)
   --configuration <Release|Debug>  Xcode configuration (default: Release)
+  --no-bundle-ocr                  Skip default bundling of ppocrv5-base OCR pack
   --upload                         Upload archive directly to App Store Connect (archive only)
   --dry-run                        Print and validate commands without running xcodebuild/devicectl
   -h, --help                       Show this help
@@ -80,6 +82,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --upload)
       UPLOAD=1
+      shift
+      ;;
+    --no-bundle-ocr)
+      BUNDLE_OCR=0
       shift
       ;;
     --variant)
@@ -183,6 +189,33 @@ asc_auth_flags() {
   fi
 }
 
+stage_ios_ocr_pack() {
+  local app_dir="$1"
+  local had_stale=0
+  if [ "$DRY_RUN" -eq 0 ] && { [ -e "$app_dir/core-cv" ] || [ -e "$app_dir/ppocrv5-base" ]; }; then
+    had_stale=1
+  fi
+  if [ "$BUNDLE_OCR" -eq 0 ] && [ "$had_stale" -eq 0 ]; then
+    return 0
+  fi
+  run_cmd rm -rf "$app_dir/core-cv" "$app_dir/ppocrv5-base"
+  if [ "$BUNDLE_OCR" -eq 1 ]; then
+    if [ "$DRY_RUN" -eq 1 ]; then
+      echo "[dry-run] stage_ppocrv5_base_bundle $app_dir/ppocrv5-base"
+    else
+      stage_ppocrv5_base_bundle "$app_dir/ppocrv5-base"
+    fi
+  fi
+  # Xcode signed the app before modifying resources: reseal the bundle with the same identity.
+  local identity="DRYRUNIDENTITY"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    identity="$(run_apple_clean /usr/bin/codesign -dvv "$app_dir" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)"
+  fi
+  run_cmd run_apple_clean /usr/bin/codesign --force --sign "$identity" \
+    --preserve-metadata=identifier,entitlements,flags "$app_dir"
+  run_cmd run_apple_clean /usr/bin/codesign --verify --deep --strict "$app_dir"
+}
+
 do_build() {
   if [ -z "$TEAM_ID" ]; then
     if [ "$DRY_RUN" -eq 1 ]; then
@@ -235,6 +268,7 @@ do_build() {
       "CODE_SIGN_STYLE=Automatic" \
       "LD_RUNPATH_SEARCH_PATHS=\$(inherited) @executable_path/Frameworks" \
       build
+    stage_ios_ocr_pack "$APP_FULL_PATH"
     echo "Macrodoc-Full app path: $APP_FULL_PATH (share ext ID: com.sealambda.macrodoc.share)"
   fi
 
@@ -261,6 +295,7 @@ do_build() {
       echo "FAIL: Macrodoc-Sideload must stay strictly 1-App-ID (zero .appex)" >&2
       exit 1
     fi
+    stage_ios_ocr_pack "$APP_SIDELOAD_PATH"
     echo "Macrodoc-Sideload app path: $APP_SIDELOAD_PATH (bundle ID: ${BUNDLE_PREFIX}.sideload)"
   fi
 }

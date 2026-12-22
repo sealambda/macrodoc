@@ -235,7 +235,7 @@ fn spool_page_tiles_for_ocr(
             y: row_y,
             width: job.doc_w,
             height: row_h,
-            halo_px: 12,
+            halo_px: macrodoc_imaging::TILE_HALO_PX,
         };
         let _slot = rt.tile_scheduler.acquire_slot();
         let outputs = process_chunks_parallel(rt.spool, job, band_rect, row_tiles)?;

@@ -21,9 +21,6 @@ internal data class CameraSensorProfile(
     val viewfinderSize: Size = Size(1280, 960),
     val stillImageSize: Size = Size(4080, 3072),
 ) {
-    fun stillCaptureArray(): Rect =
-        if (supportsUltraHighRes) sensorMaxResArray else sensorActiveArray
-
     fun resolveOutputFocalPx(
         isMaxResStill: Boolean,
         cropWidthPx: Float,

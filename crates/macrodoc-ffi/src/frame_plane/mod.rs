@@ -14,6 +14,8 @@
 mod c_abi;
 mod capture;
 mod compare_import;
+#[cfg(not(target_os = "ios"))]
+mod docseg_quad;
 mod export;
 mod geometry;
 mod surface;
@@ -27,13 +29,13 @@ use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::ptr;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::lock_unpoisoned;
 
-use macrodoc_engine::MemoryGovernor;
 use macrodoc_engine::page_pipeline::PageSource;
+use macrodoc_engine::{AutoShutterMachine, ImuRateSample, MemoryGovernor, RotationDeg};
 use macrodoc_imaging::arap_solver::{
     ArapConfig, ArapInputMesh, ArapSolveResult, solve_piecewise_arap,
 };
@@ -41,28 +43,27 @@ use macrodoc_imaging::arap_solver::{
 use macrodoc_imaging::tile_pipeline::register_worker_init_hook;
 use macrodoc_imaging::tile_pool::OutputTilePoolScheduler;
 use macrodoc_imaging::{BackwardDisplacementGrid, CaptureProfile, IlluminationGrid, PixelFormat};
-use macrodoc_ml::{
-    DecodedBarcode, DocSegOutput, DocSegSession, OrtRuntimeConfig, OrtRuntimeError,
-    UVDOC_INPUT_SHAPE, UvDocOutput, UvDocSession, resize_rgb8_to_chw_f32,
-};
+use macrodoc_ml::{DecodedBarcode, OrtRuntimeConfig};
+#[cfg(not(target_os = "ios"))]
+use macrodoc_ml::{DocSegOutput, DocSegSession, OrtRuntimeError};
 use macrodoc_vault::VolatileSpool;
 
-use geometry::{
-    build_arap_mesh_from_quad as build_mesh_from_quad, rotate_rgb8_90_cw, uvdoc_output_to_arap_mesh,
-};
+use geometry::build_arap_mesh_from_quad as build_mesh_from_quad;
 
 pub use c_abi::{
     macrodoc_engine_create, macrodoc_engine_destroy, macrodoc_frame_plane_analyze_viewfinder,
     macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
     macrodoc_frame_plane_get_page_flags, macrodoc_frame_plane_map_page_thumbnail_rgba8,
     macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
-    macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_thumbnail,
-    macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
-    macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
+    macrodoc_frame_plane_recommended_roi_scale, macrodoc_frame_plane_redewarp_page,
+    macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_reorder_pages,
+    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_set_page_barcode_hint,
+    macrodoc_frame_plane_submit_still_capture,
 };
 pub use compare_import::{
-    macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
-    macrodoc_frame_plane_release_page_compare,
+    macrodoc_frame_plane_get_page_quad_uv, macrodoc_frame_plane_ingest_imported_rgba8,
+    macrodoc_frame_plane_map_page_compare_rgba8, macrodoc_frame_plane_map_page_source_proxy_rgba8,
+    macrodoc_frame_plane_release_page_compare, macrodoc_frame_plane_release_page_source_proxy,
 };
 pub use vault_io::{
     macrodoc_vault_map_page_preview_webp, macrodoc_vault_map_pdf_bytes,
@@ -82,7 +83,12 @@ pub(crate) use vault_io::wipe_mapped_vault_buffers;
 pub(crate) use vault_io::{read_unlocked_vault_pdf_bytes, read_unlocked_vault_preview_webp};
 
 const MACRODOC_ERR_INVALID_ARG: i32 = -2;
-const MACRODOC_ERR_INK_OVERLAP: i32 = -8;
+pub(crate) const FRAME_FLAG_AF_SETTLED: u32 = 1 << 0;
+pub(crate) const FRAME_FLAG_HAS_EXTERNAL_QUAD: u32 = 1 << 1;
+pub(crate) const FRAME_FLAG_USE_15X_ROI: u32 = 1 << 2;
+pub(crate) const PAGE_FLAG_GLARE_OCCLUDED: u32 = 1 << 0;
+pub(crate) const PAGE_FLAG_GEOMETRY_FALLBACK: u32 = 1 << 1;
+pub(crate) const PAGE_FLAG_AUTO_FORENSIC: u32 = 1 << 2;
 const THUMB_MAX_DIM: u32 = 240;
 const VF_W: u32 = 320;
 const VF_H: u32 = 240;
@@ -126,26 +132,28 @@ pub struct MacrodocExternalFrame {
     pub format: u32,
     pub timestamp_ns: u64,
     pub focal_length_px: f32,
-    pub exposure_time_s: f32,
-    pub working_distance_mm: f32,
+    /// Clockwise degrees to upright display orientation (`0`, `90`, `180`, or `270`).
+    pub rotation_deg: u32,
+    /// Bitmask of `FRAME_FLAG_*` (`AF_SETTLED`, `HAS_EXTERNAL_QUAD`, `USE_15X_ROI`).
+    pub flags: u32,
+    /// Display-upright `[TL, TR, BL, BR]` normalized quad in `[0, 1]^2` when `HAS_EXTERNAL_QUAD`.
+    pub external_quad_uv: [f32; 8],
+    /// Detector confidence `[0, 1]` when `HAS_EXTERNAL_QUAD` is set.
+    pub external_doc_confidence: f32,
 }
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct MacrodocHudTelemetry {
     pub doc_confidence: f32,
-    pub focus_mtf_center: f32,
-    pub focus_mtf_corner_ratio: f32,
     pub glare_clipped_ratio: f32,
-    pub shadow_range_ratio: f32,
-    pub post_ois_omega_rad_s: f32,
-    pub angular_accel_rad_s2: f32,
-    pub tilt_deg: f32,
+    pub rms_omega_rad_s: f32,
+    pub dwell_progress: f32,
+    pub guidance: u32,
     pub auto_shutter_green: bool,
-    pub two_page_book_detected: bool,
-    pub thumb_touches_ink_moat: bool,
-    pub margin_thumb_warning: bool,
-    pub mesh_vertices_uv: [f32; 16 * 12 * 2],
+    pub should_fire_shutter: bool,
+    pub has_quad: bool,
+    pub quad_display_uv: [f32; 8],
 }
 
 /// Host-only test buffer descriptor used exclusively when compiling/testing on targets without
@@ -172,14 +180,6 @@ pub const HOST_TEST_PLANE_MAGIC: u64 = 0x4D44_4F43_484F_5354; // "MDOCHOST"
 // Engine State & Output Tile Pool
 // ============================================================================
 
-#[derive(Debug, Clone)]
-struct ImuSample {
-    timestamp_ns: u64,
-    omega_xy: f32,
-    gyro_xy: [f32; 2],
-    tilt_deg: f32,
-}
-
 type ComparePair = (Arc<Vec<u8>>, Arc<Vec<u8>>);
 type CompareCacheEntry = (Arc<Vec<u8>>, Arc<Vec<u8>>, u32, u32);
 
@@ -191,6 +191,10 @@ struct StoredPage {
     doc_w: u32,
     doc_h: u32,
     focal_length_px: f32,
+    rotation_deg: RotationDeg,
+    quad_display_uv: [[f32; 2]; 4],
+    geometry_fallback: bool,
+    profile_auto_forensic: bool,
     source_barcode: Option<DecodedBarcode>,
     barcode_hint_bbox_norm: Option<[f32; 4]>,
     source: PageSource,
@@ -204,10 +208,10 @@ struct StoredPage {
     boundary_simple: bool,
     profile: CaptureProfile,
     glare_occluded: bool,
-    margin_thumb_warning: bool,
     thumbnail_rgba: Option<Arc<Vec<u8>>>,
     thumb_w: u32,
     thumb_h: u32,
+    source_proxy_rgba: Option<(Arc<Vec<u8>>, u32, u32)>,
     compare_cache: Option<CompareCacheEntry>,
 }
 
@@ -219,16 +223,16 @@ pub(crate) fn resolve_ort_runtime_config() -> OrtRuntimeConfig {
     cfg
 }
 
+#[cfg(not(target_os = "ios"))]
 #[derive(Default)]
 struct CachedCvSessions {
     models_root: Option<PathBuf>,
     models_epoch: u64,
     docseg: Option<DocSegSession>,
     docseg_checked: bool,
-    uvdoc: Option<UvDocSession>,
-    uvdoc_checked: bool,
 }
 
+#[cfg(not(target_os = "ios"))]
 impl CachedCvSessions {
     fn sync_epoch(&mut self, cfg: &OrtRuntimeConfig, epoch: u64) {
         if self.models_root != cfg.models_root || self.models_epoch != epoch {
@@ -236,8 +240,6 @@ impl CachedCvSessions {
             self.models_epoch = epoch;
             self.docseg = None;
             self.docseg_checked = false;
-            self.uvdoc = None;
-            self.uvdoc_checked = false;
         }
     }
 }
@@ -245,19 +247,21 @@ impl CachedCvSessions {
 pub struct MacrodocEngineHandle {
     governor: Mutex<MemoryGovernor>,
     spool: VolatileSpool,
-    imu_ring: Mutex<Vec<ImuSample>>,
+    imu_ring: Mutex<Vec<ImuRateSample>>,
+    imu_seq: AtomicU64,
+    auto_shutter: Mutex<AutoShutterMachine>,
     pages: Mutex<HashMap<u64, StoredPage>>,
     /// Keeps mapped thumbnail buffers pinned alive across concurrent `clear_batch`/`redewarp_page`
     /// calls until the caller explicitly invokes `macrodoc_frame_plane_release_page_thumbnail`.
     mapped_thumbnails: Mutex<HashMap<u64, Arc<Vec<u8>>>>,
+    /// Keeps mapped upright source proxy buffers pinned alive until `release_page_source_proxy`.
+    mapped_source_proxies: Mutex<HashMap<u64, Arc<Vec<u8>>>>,
     /// Keeps mapped Hold-to-Compare Before/After buffers pinned alive until `release_page_compare`.
     mapped_compare: Mutex<HashMap<u64, ComparePair>>,
     active_batch_session_id: Mutex<Option<u64>>,
     next_page_id: Mutex<u64>,
     tile_scheduler: Mutex<OutputTilePoolScheduler>,
-    /// Cleared when a page is captured and set again once the viewfinder leaves the green gate,
-    /// so a page that stays in view is not captured over and over.
-    auto_shutter_armed: AtomicBool,
+    #[cfg(not(target_os = "ios"))]
     cv_sessions: Mutex<CachedCvSessions>,
     #[cfg(test)]
     pdf_timestamp_override: Mutex<Option<i64>>,
@@ -289,14 +293,17 @@ impl MacrodocEngineHandle {
         Ok(Self {
             governor: Mutex::new(MemoryGovernor::default()),
             spool,
-            imu_ring: Mutex::new(Vec::with_capacity(64)),
+            imu_ring: Mutex::new(Vec::with_capacity(128)),
+            imu_seq: AtomicU64::new(0),
+            auto_shutter: Mutex::new(AutoShutterMachine::new()),
             pages: Mutex::new(HashMap::new()),
             mapped_thumbnails: Mutex::new(HashMap::new()),
+            mapped_source_proxies: Mutex::new(HashMap::new()),
             mapped_compare: Mutex::new(HashMap::new()),
             active_batch_session_id: Mutex::new(None),
             next_page_id: Mutex::new(1),
             tile_scheduler: Mutex::new(OutputTilePoolScheduler::new()),
-            auto_shutter_armed: AtomicBool::new(true),
+            #[cfg(not(target_os = "ios"))]
             cv_sessions: Mutex::new(CachedCvSessions::default()),
             #[cfg(test)]
             pdf_timestamp_override: Mutex::new(None),
@@ -308,6 +315,7 @@ impl MacrodocEngineHandle {
         *self.pdf_timestamp_override.lock().unwrap() = secs;
     }
 
+    #[cfg(not(target_os = "ios"))]
     fn run_cached_docseg(
         &self,
         frame_ycrcb_hp: &[u8],
@@ -335,86 +343,25 @@ impl MacrodocEngineHandle {
         }
     }
 
-    fn run_cached_uvdoc(
+    fn solve_planar_mesh_from_sensor_quad(
         &self,
-        rgb_proxy_chw: &[f32],
-    ) -> Result<Option<UvDocOutput>, OrtRuntimeError> {
-        let cfg = resolve_ort_runtime_config();
-        let epoch = crate::current_models_epoch();
-        let mut cache = lock_unpoisoned(&self.cv_sessions);
-        cache.sync_epoch(&cfg, epoch);
-        if !cache.uvdoc_checked {
-            match UvDocSession::load(&cfg, None) {
-                Ok(s) => {
-                    cache.uvdoc = Some(s);
-                    cache.uvdoc_checked = true;
-                }
-                Err(OrtRuntimeError::ModelPackNotInstalled(_)) => {
-                    cache.uvdoc = None;
-                    cache.uvdoc_checked = true;
-                }
-                Err(other) => return Err(other),
-            }
-        }
-        match cache.uvdoc.as_mut() {
-            Some(sess) => Ok(Some(sess.run(rgb_proxy_chw)?)),
-            None => Ok(None),
-        }
-    }
-
-    fn solve_mesh_with_optional_uvdoc(
-        &self,
-        proxy_rgb8: &[u8],
-        proxy_hw: [u32; 2],
         doc_hw: [u32; 2],
         src_hw: [u32; 2],
-        fallback_quad_uv: [[f32; 2]; 4],
+        sensor_quad_uv: [[f32; 2]; 4],
     ) -> Result<(ArapInputMesh, ArapSolveResult), i32> {
-        let [proxy_w, proxy_h] = proxy_hw;
         let [doc_w, doc_h] = doc_hw;
         let [src_w, src_h] = src_hw;
-        let rotated_cw = src_w > src_h;
-        let rotated_storage;
-        let (uvdoc_in_rgb, uvdoc_in_w, uvdoc_in_h) = if rotated_cw {
-            rotated_storage = rotate_rgb8_90_cw(proxy_rgb8, proxy_w, proxy_h);
-            (
-                rotated_storage.0.as_slice(),
-                rotated_storage.1,
-                rotated_storage.2,
-            )
-        } else {
-            (proxy_rgb8, proxy_w, proxy_h)
-        };
-        let uvdoc_chw = resize_rgb8_to_chw_f32(
-            uvdoc_in_rgb,
-            uvdoc_in_w,
-            uvdoc_in_h,
-            UVDOC_INPUT_SHAPE[3],
-            UVDOC_INPUT_SHAPE[2],
-        );
-        let uvdoc_out = match self.run_cached_uvdoc(&uvdoc_chw) {
-            Ok(opt) => opt,
-            Err(_) => return Err(-7),
-        };
-        if let Some(uv) = uvdoc_out
-            && let Some(uv_mesh) = uvdoc_output_to_arap_mesh(&uv, src_w, src_h, rotated_cw)
-            && let Ok(solved) = solve_piecewise_arap(&uv_mesh, ArapConfig::default())
-            && solved.boundary_simple
-            && solved.min_det_j >= ArapConfig::default().min_det_j
-        {
-            return Ok((uv_mesh, solved));
-        }
-        let fallback_mesh = build_mesh_from_quad(
+        let mesh = build_mesh_from_quad(
             DEFAULT_ARAP_ROWS,
             DEFAULT_ARAP_COLS,
             doc_w,
             doc_h,
             src_w,
             src_h,
-            fallback_quad_uv,
+            sensor_quad_uv,
         );
-        let solved = solve_piecewise_arap(&fallback_mesh, ArapConfig::default()).map_err(|_| -6)?;
-        Ok((fallback_mesh, solved))
+        let solved = solve_piecewise_arap(&mesh, ArapConfig::default()).map_err(|_| -6)?;
+        Ok((mesh, solved))
     }
 
     fn alloc_page_id(&self) -> u64 {
@@ -445,6 +392,7 @@ impl MacrodocEngineHandle {
         if *active == Some(batch_session_id) {
             *active = None;
         }
+        lock_unpoisoned(&self.auto_shutter).rearm();
     }
 
     pub fn page_warp_stats(&self, page_handle: u64) -> Option<(f32, bool, CaptureProfile)> {

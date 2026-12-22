@@ -78,8 +78,8 @@ pub fn build_page_illumination(
     )
 }
 
-/// Integer nearest-neighbor downsample matching `LockedHardwareFrame::downsample_roi_rgb8`.
-pub fn downsample_rgb8_nearest(
+/// Area-averaged RGB8 downsampler (up to 3x3 cell taps) matching `LockedHardwareFrame::downsample_roi_rgb8`.
+pub fn downsample_rgb8_box(
     src_rgb8: &[u8],
     src_w: u32,
     src_h: u32,
@@ -90,13 +90,38 @@ pub fn downsample_rgb8_nearest(
     if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
         return out;
     }
+    let sw = src_w as usize;
+    let dw = dst_w as usize;
+    let taps_x = (src_w / dst_w).clamp(1, 3);
+    let taps_y = (src_h / dst_h).clamp(1, 3);
+    let tap_count = taps_x * taps_y;
+    let half = tap_count / 2;
     for dy in 0..dst_h {
-        let sy = ((dy as u64 * src_h as u64) / dst_h as u64) as usize;
+        let y0 = ((dy as u64 * src_h as u64) / dst_h as u64) as u32;
+        let y1 = (((dy as u64 + 1) * src_h as u64) / dst_h as u64).max(u64::from(y0 + 1)) as u32;
+        let span_y = (y1 - y0).max(1);
         for dx in 0..dst_w {
-            let sx = ((dx as u64 * src_w as u64) / dst_w as u64) as usize;
-            let src_off = (sy * src_w as usize + sx) * 3;
-            let dst_off = ((dy * dst_w + dx) * 3) as usize;
-            out[dst_off..dst_off + 3].copy_from_slice(&src_rgb8[src_off..src_off + 3]);
+            let x0 = ((dx as u64 * src_w as u64) / dst_w as u64) as u32;
+            let x1 =
+                (((dx as u64 + 1) * src_w as u64) / dst_w as u64).max(u64::from(x0 + 1)) as u32;
+            let span_x = (x1 - x0).max(1);
+            let (mut r_sum, mut g_sum, mut b_sum) = (0u32, 0u32, 0u32);
+            for ty in 0..taps_y {
+                let sy = (y0 + ((ty * span_y + span_y / 2) / taps_y).min(span_y - 1)).min(src_h - 1)
+                    as usize;
+                for tx in 0..taps_x {
+                    let sx = (x0 + ((tx * span_x + span_x / 2) / taps_x).min(span_x - 1))
+                        .min(src_w - 1) as usize;
+                    let src_off = (sy * sw + sx) * 3;
+                    r_sum += src_rgb8[src_off] as u32;
+                    g_sum += src_rgb8[src_off + 1] as u32;
+                    b_sum += src_rgb8[src_off + 2] as u32;
+                }
+            }
+            let dst_off = ((dy as usize) * dw + (dx as usize)) * 3;
+            out[dst_off] = ((r_sum + half) / tap_count) as u8;
+            out[dst_off + 1] = ((g_sum + half) / tap_count) as u8;
+            out[dst_off + 2] = ((b_sum + half) / tap_count) as u8;
         }
     }
     out
@@ -198,8 +223,7 @@ pub fn prepare_page_from_rgb8(
             ILLUM_W.min(page.height).max(32),
         )
     };
-    let proxy_rgb8 =
-        downsample_rgb8_nearest(page.raw_rgb8, page.width, page.height, proxy_w, proxy_h);
+    let proxy_rgb8 = downsample_rgb8_box(page.raw_rgb8, page.width, page.height, proxy_w, proxy_h);
     let illum = build_page_illumination(
         &proxy_rgb8,
         proxy_w,

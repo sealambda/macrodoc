@@ -141,28 +141,40 @@ extension CameraSessionController {
             statusBanner = "Could not decode imported image."
             return false
         }
+        let detectedQuad = Self.detectDocumentQuadDisplayUV(in: decoded.cgImage)
         let engine = engineBox
         let batch = batchSessionId
         let profile = activeProfile
-        let (rc, pageHandle, glareWarn, thumbnail): (Int32, UInt64, Bool, UIImage?) = pipelineQueue.sync {
-            var handle: UInt64 = 0
-            let ingestRc: Int32 = decoded.rgba8.withUnsafeBufferPointer { buf in
-                guard let base = buf.baseAddress else { return -2 }
-                return macrodoc_frame_plane_ingest_imported_rgba8(
-                    engine.ptr, batch, base, decoded.width, decoded.height, &handle
-                )
+        let (rc, pageHandle, glareWarn, isCropped, thumbnail): (Int32, UInt64, Bool, Bool, UIImage?) =
+            pipelineQueue.sync {
+                var handle: UInt64 = 0
+                let ingestRc: Int32 = decoded.rgba8.withUnsafeBufferPointer { buf in
+                    guard let base = buf.baseAddress else { return -2 }
+                    if let quad = detectedQuad, quad.count == 8 {
+                        return quad.withUnsafeBufferPointer { qBuf in
+                            macrodoc_frame_plane_ingest_imported_rgba8(
+                                engine.ptr, batch, base, decoded.width, decoded.height, qBuf.baseAddress,
+                                &handle
+                            )
+                        }
+                    }
+                    return macrodoc_frame_plane_ingest_imported_rgba8(
+                        engine.ptr, batch, base, decoded.width, decoded.height, nil, &handle
+                    )
+                }
+                guard ingestRc == 0, handle > 0 else {
+                    return (ingestRc, 0, false, false, nil)
+                }
+                var flags: UInt32 = 0
+                _ = macrodoc_frame_plane_get_page_flags(engine.ptr, handle, &flags)
+                if profile == .profileBForensic {
+                    _ = macrodoc_frame_plane_redewarp_page(engine.ptr, handle, nil, 0, 1)
+                }
+                let thumb = Self.loadZeroCopyPageThumbnail(engine: engine, pageHandle: handle)
+                let glare = (flags & UInt32(MDOC_PAGE_FLAG_GLARE_OCCLUDED)) != 0
+                let cropped = (flags & UInt32(MDOC_PAGE_FLAG_GEOMETRY_FALLBACK)) == 0
+                return (0, handle, glare, cropped, thumb)
             }
-            guard ingestRc == 0, handle > 0 else {
-                return (ingestRc, 0, false, nil)
-            }
-            var flags: UInt32 = 0
-            _ = macrodoc_frame_plane_get_page_flags(engine.ptr, handle, &flags)
-            if profile == .profileBForensic {
-                _ = macrodoc_frame_plane_redewarp_page(engine.ptr, handle, nil, 0, 1)
-            }
-            let thumb = Self.loadZeroCopyPageThumbnail(engine: engine, pageHandle: handle)
-            return (0, handle, (flags & 0x1) != 0, thumb)
-        }
         guard rc == 0, pageHandle > 0 else {
             statusBanner = "Image import rejected (code \(rc))."
             return false
@@ -175,7 +187,8 @@ extension CameraSessionController {
             reviewReason: glareWarn ? "Glare occlusion override (NEEDS_REVIEW)" : nil,
             detectedBarcodes: [],
             thumbnail: thumbnail,
-            isImportedImage: true
+            isImportedImage: true,
+            isCropped: isCropped
         )
         capturedPages.append(item)
         statusBanner = "Imported image into active batch (\(capturedPages.count) page(s))."
@@ -185,7 +198,7 @@ extension CameraSessionController {
     nonisolated internal static func decodeOrientationBakedRgba8(
         url: URL,
         maxPixelSize: Int
-    ) -> (rgba8: [UInt8], width: UInt32, height: UInt32)? {
+    ) -> (rgba8: [UInt8], width: UInt32, height: UInt32, cgImage: CGImage)? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -224,7 +237,7 @@ extension CameraSessionController {
             return true
         }
         guard drawn else { return nil }
-        return (rgba, UInt32(width), UInt32(height))
+        return (rgba, UInt32(width), UInt32(height), cgImage)
     }
 
     nonisolated internal static func inferLocaleHintDmy(locale: Locale = .current) -> Bool? {
@@ -273,33 +286,116 @@ extension CameraSessionController {
         return (w * 0.5 / max(tanf(halfRad), 0.1)) * max(optics.zoomFactor, 1.0)
     }
 
+    nonisolated internal static func cgOrientation(from rotationDeg: UInt32) -> CGImagePropertyOrientation {
+        switch rotationDeg {
+        case 90: return .right
+        case 180: return .down
+        case 270: return .left
+        default: return .up
+        }
+    }
+
+    nonisolated private static func mapVisionQuadToDisplayRoi(
+        _ obs: VNRectangleObservation,
+        use15xRoi: Bool
+    ) -> [Float]? {
+        let scale: Float = use15xRoi ? 1.5 : 1.0
+        let pts = [obs.topLeft, obs.topRight, obs.bottomLeft, obs.bottomRight]
+        var out: [Float] = []
+        out.reserveCapacity(8)
+        for pt in pts {
+            let uFull = Float(pt.x)
+            let vFull = Float(1.0 - pt.y)
+            let u = (uFull - 0.5) * scale + 0.5
+            let v = (vFull - 0.5) * scale + 0.5
+            if !u.isFinite || !v.isFinite || u < -0.04 || u > 1.04 || v < -0.04 || v > 1.04 {
+                return nil
+            }
+            out.append(min(max(u, 0.0), 1.0))
+            out.append(min(max(v, 0.0), 1.0))
+        }
+        return out
+    }
+
+    /// Runs Apple Vision `VNDetectDocumentSegmentationRequest` on the Apple Neural Engine and
+    /// returns display-upright `[TL, TR, BL, BR]` corners in active ROI `[0, 1]^2` coordinates.
+    nonisolated internal static func detectDocumentQuadDisplayUV(
+        in pixelBuffer: CVPixelBuffer,
+        rotationDeg: UInt32,
+        use15xRoi: Bool
+    ) -> (quad: [Float], confidence: Float)? {
+        let req = VNDetectDocumentSegmentationRequest()
+        let handler = VNImageRequestHandler(
+            cvPixelBuffer: pixelBuffer,
+            orientation: cgOrientation(from: rotationDeg),
+            options: [:]
+        )
+        do {
+            try handler.perform([req])
+        } catch {
+            return nil
+        }
+        guard let obs = req.results?.first,
+            let quad = mapVisionQuadToDisplayRoi(obs, use15xRoi: use15xRoi)
+        else {
+            return nil
+        }
+        return (quad, Float(obs.confidence))
+    }
+
+    nonisolated internal static func detectDocumentQuadDisplayUV(in cgImage: CGImage) -> [Float]? {
+        let req = VNDetectDocumentSegmentationRequest()
+        let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
+        do {
+            try handler.perform([req])
+        } catch {
+            return nil
+        }
+        guard let obs = req.results?.first else { return nil }
+        return mapVisionQuadToDisplayRoi(obs, use15xRoi: false)
+    }
+
     nonisolated internal static func buildExternalFrame(_ input: ExternalFrameInput) -> MacrodocExternalFrame
     {
-        // 1.5x center ROI crop.
-        let cropW = (input.width * 2) / 3
-        let cropH = (input.height * 2) / 3
-        let cropX = (input.width - cropW) / 2
-        let cropY = (input.height - cropH) / 2
         let surfacePtr: UnsafeRawPointer? = input.surface.map {
             UnsafeRawPointer(Unmanaged.passUnretained($0).toOpaque())
+        }
+        var flags: UInt32 = 0
+        if input.afSettled {
+            flags |= UInt32(MDOC_FRAME_FLAG_AF_SETTLED)
+        }
+        if input.use15xRoi {
+            flags |= UInt32(MDOC_FRAME_FLAG_USE_15X_ROI)
+        }
+        var quadTuple: (Float, Float, Float, Float, Float, Float, Float, Float) = (0, 0, 0, 0, 0, 0, 0, 0)
+        var docConf: Float = 0.0
+        if let q = input.externalQuadDisplayUV, q.count == 8 {
+            flags |= UInt32(MDOC_FRAME_FLAG_HAS_EXTERNAL_QUAD)
+            quadTuple = (q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7])
+            docConf = input.externalDocConfidence
         }
         return MacrodocExternalFrame(
             os_buffer_ptr: surfacePtr,
             width: input.width,
             height: input.height,
-            crop_x: cropX,
-            crop_y: cropY,
-            crop_w: cropW,
-            crop_h: cropH,
+            crop_x: 0,
+            crop_y: 0,
+            crop_w: 0,
+            crop_h: 0,
             format: input.format,
             timestamp_ns: input.timestampNs,
             focal_length_px: input.focalLengthPx,
-            exposure_time_s: max(input.exposureTimeS, 1e-4),
-            working_distance_mm: input.workingDistanceMm
+            rotation_deg: input.rotationDeg,
+            flags: flags,
+            external_quad_uv: quadTuple,
+            external_doc_confidence: docConf
         )
     }
 
-    nonisolated internal static func detectBarcodes(in pixelBuffer: CVPixelBuffer) -> [InertBarcodeResult] {
+    nonisolated internal static func detectBarcodes(
+        in pixelBuffer: CVPixelBuffer,
+        use15xRoi: Bool
+    ) -> [InertBarcodeResult] {
         let req = VNDetectBarcodesRequest()
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, options: [:])
         do {
@@ -309,10 +405,10 @@ extension CameraSessionController {
         }
         let fullW = Float(CVPixelBufferGetWidth(pixelBuffer))
         let fullH = Float(CVPixelBufferGetHeight(pixelBuffer))
-        let cropW = Float((UInt32(fullW) * 2) / 3)
-        let cropH = Float((UInt32(fullH) * 2) / 3)
-        let cropX = Float((UInt32(fullW) - UInt32(cropW)) / 2)
-        let cropY = Float((UInt32(fullH) - UInt32(cropH)) / 2)
+        let cropW = use15xRoi ? Float((UInt32(fullW) * 2) / 3) : fullW
+        let cropH = use15xRoi ? Float((UInt32(fullH) * 2) / 3) : fullH
+        let cropX = use15xRoi ? Float((UInt32(fullW) - UInt32(cropW)) / 2) : 0.0
+        let cropY = use15xRoi ? Float((UInt32(fullH) - UInt32(cropH)) / 2) : 0.0
 
         let observations = req.results ?? []
         var results: [InertBarcodeResult] = []
@@ -407,6 +503,11 @@ extension CameraSessionController {
             overrideMatrixFocalPx: sampleIntrinsic?.fx ?? 0.0,
             overrideMatrixRefWidthPx: sampleIntrinsic?.width ?? 0.0
         )
+        let visionQuad = Self.detectDocumentQuadDisplayUV(
+            in: pixelBuffer,
+            rotationDeg: opt.rotationDeg,
+            use15xRoi: opt.use15xRoi
+        )
         var frame = Self.buildExternalFrame(
             ExternalFrameInput(
                 surface: surface,
@@ -414,9 +515,12 @@ extension CameraSessionController {
                 height: height,
                 format: MDOC_PIXFMT_NV12_FULLRANGE,
                 timestampNs: tsNs,
-                exposureTimeS: opt.exposureTimeS,
                 focalLengthPx: focalPx,
-                workingDistanceMm: opt.workingDistanceMm
+                rotationDeg: opt.rotationDeg,
+                afSettled: opt.afSettled,
+                use15xRoi: opt.use15xRoi,
+                externalQuadDisplayUV: visionQuad?.quad,
+                externalDocConfidence: visionQuad?.confidence ?? 0.0
             ))
         var telemetry = MacrodocHudTelemetry()
         let rc = withExtendedLifetime(pixelBuffer) {
@@ -431,28 +535,26 @@ extension CameraSessionController {
     }
 
     nonisolated private static func makeHudSnapshot(from telemetry: MacrodocHudTelemetry) -> HudSnapshot {
-        var points: [CGPoint] = []
-        points.reserveCapacity(16 * 12)
-        withUnsafeBytes(of: telemetry.mesh_vertices_uv) { raw in
-            let floats = raw.bindMemory(to: Float.self)
-            for i in stride(from: 0, to: min(floats.count, 16 * 12 * 2), by: 2) {
-                points.append(CGPoint(x: CGFloat(floats[i]), y: CGFloat(floats[i + 1])))
+        var quadPoints: [CGPoint] = []
+        if telemetry.has_quad {
+            quadPoints.reserveCapacity(4)
+            withUnsafeBytes(of: telemetry.quad_display_uv) { raw in
+                let floats = raw.bindMemory(to: Float.self)
+                for i in stride(from: 0, to: min(floats.count, 8), by: 2) {
+                    quadPoints.append(CGPoint(x: CGFloat(floats[i]), y: CGFloat(floats[i + 1])))
+                }
             }
         }
         return HudSnapshot(
             docConfidence: telemetry.doc_confidence,
-            focusMtfCenter: telemetry.focus_mtf_center,
-            focusMtfCornerRatio: telemetry.focus_mtf_corner_ratio,
             glareClippedRatio: telemetry.glare_clipped_ratio,
-            shadowRangeRatio: telemetry.shadow_range_ratio,
-            postOisOmegaRadS: telemetry.post_ois_omega_rad_s,
-            angularAccelRadS2: telemetry.angular_accel_rad_s2,
-            tiltDeg: telemetry.tilt_deg,
+            rmsOmegaRadS: telemetry.rms_omega_rad_s,
+            dwellProgress: telemetry.dwell_progress,
+            guidance: ShutterGuidance(rawValue: telemetry.guidance) ?? .alignDocument,
             autoShutterGreen: telemetry.auto_shutter_green,
-            twoPageBookDetected: telemetry.two_page_book_detected,
-            thumbTouchesInkMoat: telemetry.thumb_touches_ink_moat,
-            marginThumbWarning: telemetry.margin_thumb_warning,
-            meshPointsUV: points
+            shouldFireShutter: telemetry.should_fire_shutter,
+            hasQuad: telemetry.has_quad,
+            quadDisplayUV: quadPoints
         )
     }
 
@@ -464,14 +566,14 @@ extension CameraSessionController {
             let ev100 = log2((aperture * aperture) / expS) - log2(iso / 100.0)
             let lux = max(1.0, 2.5 * pow(2.0, ev100))
             let hasVarAperture = dev.constituentDevices.count > 1 || aperture >= 2.7
+            let afSettled = !dev.isAdjustingFocus
             selectApertureForLux(lux, hasVariableAperture: hasVarAperture)
             opticalLock.withLock { st in
-                st.exposureTimeS = expS
-                st.iso = iso
                 st.lensAperture = aperture
                 st.zoomFactor = Float(dev.videoZoomFactor)
                 st.hasVariableAperture = hasVarAperture
                 st.estimatedLux = lux
+                st.afSettled = afSettled
             }
         }
 
@@ -480,17 +582,8 @@ extension CameraSessionController {
         if snap.autoShutterGreen && !wasGreen {
             playFocusLockTick()
         }
-        if autoShutterEnabled && snap.autoShutterGreen && snap.docConfidence >= 0.85 {
-            if let start = dwellStartTime {
-                if start.duration(to: .now) >= .milliseconds(450) {
-                    dwellStartTime = nil
-                    triggerShutterIfStable(forceManual: false)
-                }
-            } else {
-                dwellStartTime = .now
-            }
-        } else {
-            dwellStartTime = nil
+        if autoShutterEnabled && snap.shouldFireShutter {
+            triggerShutterIfStable(forceManual: false)
         }
     }
 }
@@ -518,10 +611,15 @@ extension CameraSessionController:
         guard error == nil, let pixelBuffer = photo.pixelBuffer else { return }
         let tsNs = UInt64(max(0, CMTimeGetSeconds(photo.timestamp)) * 1_000_000_000.0)
         let box = PixelBufferBox(buffer: pixelBuffer, timestampNs: tsNs)
-        let barcodes = Self.detectBarcodes(in: pixelBuffer)
+        let opt = opticalLock.withLock { $0 }
+        let barcodes = Self.detectBarcodes(in: pixelBuffer, use15xRoi: opt.use15xRoi)
+        let visionQuad = Self.detectDocumentQuadDisplayUV(
+            in: pixelBuffer,
+            rotationDeg: opt.rotationDeg,
+            use15xRoi: opt.use15xRoi
+        )
         let calFx = photo.cameraCalibrationData?.intrinsicMatrix.columns.0.x ?? 0.0
         let calRefW = Float(photo.cameraCalibrationData?.intrinsicMatrixReferenceDimensions.width ?? 0.0)
-        let opt = opticalLock.withLock { $0 }
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -531,7 +629,7 @@ extension CameraSessionController:
             self.pendingPipelineJobs += 1
             self.pipelineQueue.async { [weak self] in
                 let (rc, pageHandle) = CameraSessionController.ingestCapture(
-                    box: box, optics: opt, engine: engine, batch: batch,
+                    box: box, optics: opt, visionQuad: visionQuad, engine: engine, batch: batch,
                     overrideMatrixFocalPx: calFx, overrideMatrixRefWidthPx: calRefW
                 )
                 let ingested = rc == 0 && pageHandle > 0
@@ -556,8 +654,8 @@ extension CameraSessionController:
                 if ingested {
                     _ = macrodoc_frame_plane_get_page_flags(engine.ptr, pageHandle, &stillFlags)
                 }
-                let glareWarn = (stillFlags & 0x1) != 0
-                let marginThumbWarn = (stillFlags & 0x2) != 0
+                let glareWarn = (stillFlags & UInt32(MDOC_PAGE_FLAG_GLARE_OCCLUDED)) != 0
+                let isCropped = (stillFlags & UInt32(MDOC_PAGE_FLAG_GEOMETRY_FALLBACK)) == 0
                 if ingested, profile == .profileBForensic {
                     _ = macrodoc_frame_plane_redewarp_page(engine.ptr, pageHandle, nil, 0, 1)
                 }
@@ -570,10 +668,7 @@ extension CameraSessionController:
                     guard let self else { return }
                     self.pendingPipelineJobs -= 1
                     guard ingested else {
-                        self.statusBanner =
-                            rc == -8
-                            ? "Finger overlaps text — move thumb off ink to capture."
-                            : "Capture rejected (code \(rc))."
+                        self.statusBanner = "Capture rejected (code \(rc))."
                         return
                     }
                     guard batch == self.batchSessionId else {
@@ -581,20 +676,20 @@ extension CameraSessionController:
                         _ = macrodoc_frame_plane_clear_batch(engine.ptr, batch)
                         return
                     }
-                    let needsReview = glareWarn
                     if glareWarn {
                         self.statusBanner = "Captured with glare — tagged NEEDS_REVIEW."
-                    } else if marginThumbWarn {
-                        self.statusBanner = "Captured with margin thumb warning."
+                    } else if !isCropped {
+                        self.statusBanner = "Saved uncropped — tap Crop in Batch Review to trim edges."
                     }
                     let item = CapturedPageItem(
                         id: pageHandle,
                         pageIndex: self.capturedPages.count + 1,
                         profile: profile,
-                        needsReview: needsReview,
-                        reviewReason: needsReview ? "Glare occlusion override (NEEDS_REVIEW)" : nil,
+                        needsReview: glareWarn,
+                        reviewReason: glareWarn ? "Glare occlusion override (NEEDS_REVIEW)" : nil,
                         detectedBarcodes: barcodes,
-                        thumbnail: thumbnail
+                        thumbnail: thumbnail,
+                        isCropped: isCropped
                     )
                     self.capturedPages.append(item)
                     self.reportSystemPressure(availableBytes: UInt64(os_proc_available_memory()))
@@ -607,6 +702,7 @@ extension CameraSessionController:
     nonisolated private static func ingestCapture(
         box: PixelBufferBox,
         optics: OpticalSensorSnapshot,
+        visionQuad: (quad: [Float], confidence: Float)?,
         engine: EngineHandleBox,
         batch: UInt64,
         overrideMatrixFocalPx: Float = 0.0,
@@ -625,9 +721,12 @@ extension CameraSessionController:
                 height: box.height,
                 format: MDOC_PIXFMT_NV12_FULLRANGE,
                 timestampNs: box.timestampNs,
-                exposureTimeS: optics.exposureTimeS,
                 focalLengthPx: focalPx,
-                workingDistanceMm: optics.workingDistanceMm
+                rotationDeg: optics.rotationDeg,
+                afSettled: optics.afSettled,
+                use15xRoi: optics.use15xRoi,
+                externalQuadDisplayUV: visionQuad?.quad,
+                externalDocConfidence: visionQuad?.confidence ?? 0.0
             ))
         var pageHandle: UInt64 = 0
         let rc: Int32 = withExtendedLifetime(box) {

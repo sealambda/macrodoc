@@ -25,9 +25,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use macrodoc_engine::VaultOpError;
 use macrodoc_imaging::{DocUlid, sanitize_git_relpath};
 
+#[cfg(not(target_os = "ios"))]
+pub(crate) use control_packs::current_models_epoch;
+pub(crate) use control_packs::current_models_root;
 #[cfg(test)]
 pub(crate) use control_packs::{MODELS_ROOT_TEST_MUTEX, bump_models_epoch, models_root_lock};
-pub(crate) use control_packs::{current_models_epoch, current_models_root};
 #[cfg(test)]
 pub(crate) use control_vault::parse_uuid_16;
 

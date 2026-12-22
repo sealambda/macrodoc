@@ -27,6 +27,10 @@ public final class CameraSessionController: NSObject, ObservableObject {
     nonisolated private let videoOutput = AVCaptureVideoDataOutput()
     private let photoOutput = AVCapturePhotoOutput()
     var videoDevice: AVCaptureDevice?
+    private weak var previewLayerRef: AVCaptureVideoPreviewLayer?
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var previewRotationObs: NSKeyValueObservation?
+    private var captureRotationObs: NSKeyValueObservation?
     private let motionManager = CMMotionManager()
     private var hapticEngine: CHHapticEngine?
 
@@ -42,9 +46,10 @@ public final class CameraSessionController: NSObject, ObservableObject {
     @Published public var captureMode: CaptureModePreset = .auto
     @Published public var activeProfile: DocumentCaptureProfile = .profileAMrc
     @Published public var zoomFactor: CGFloat = 1.0
+    @Published public var previewRoiScale: CGFloat = 1.5
     @Published public var recommendedStopFNumber: Float = 2.8
     @Published public var estimatedLux: Float = 400.0
-    @Published public var workingDistanceMm: Float = 0.0
+    @Published public var hasOcrPackInstalled: Bool = true
     @Published public var hud: HudSnapshot = HudSnapshot()
     @Published public var capturedPages: [CapturedPageItem] = []
     @Published public var statusBanner: String?
@@ -53,7 +58,6 @@ public final class CameraSessionController: NSObject, ObservableObject {
 
     var batchSessionId: UInt64 = 1
     private var currentBatchUuid: String?
-    var dwellStartTime: ContinuousClock.Instant?
     private var isConfigured = false
     private var lastFrameSubmitUptime: TimeInterval = 0
     /// Capture ingests and batch saves queued or running on `pipelineQueue`; the shutter and Save
@@ -69,7 +73,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
         registerThermalObserver()
     }
 
-    // MARK: - Session Setup, LiDAR dToF & 1.5x ROI / f/2.8 Control
+    // MARK: - Session Setup, Sensor-Aware ROI & f/2.8 Control
 
     public func startCameraIfAuthorized() {
         guard !overlayPausedLock.withLock({ $0 }) else { return }
@@ -108,7 +112,6 @@ public final class CameraSessionController: NSObject, ObservableObject {
     /// (Vault, Viewer, Batch Review, Settings) covers the viewfinder.
     public func pauseCaptureForOverlay() {
         overlayPausedLock.withLock { $0 = true }
-        dwellStartTime = nil
         if motionManager.isDeviceMotionActive {
             motionManager.stopDeviceMotionUpdates()
         }
@@ -136,85 +139,16 @@ public final class CameraSessionController: NSObject, ObservableObject {
         sessionQueue.async { [weak self] in
             guard let self else { return }
             if needsConfigure {
-                session.beginConfiguration()
-                session.sessionPreset = .photo
-
-                let preferredDevice =
-                    AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
-
-                var selectedDevice: AVCaptureDevice?
-                var selectedMaxPhotoDim: CMVideoDimensions?
-                if let device = preferredDevice,
-                    let input = try? AVCaptureDeviceInput(device: device),
-                    session.canAddInput(input)
-                {
-                    session.addInput(input)
-                    selectedDevice = device
-                    try? device.lockForConfiguration()
-                    if device.isFocusModeSupported(.continuousAutoFocus) {
-                        device.focusMode = .continuousAutoFocus
-                    }
-                    // The 1.5x center ROI is cropped once in `buildExternalFrame`;
-                    // the device stays at its native zoom so the sensor is never digitally upscaled.
-                    let lensAperture = device.lensAperture
-                    let deviceZoom = Float(device.videoZoomFactor)
-                    let fovDeg =
-                        device.activeFormat.geometricDistortionCorrectedVideoFieldOfView > 0
-                        ? device.activeFormat.geometricDistortionCorrectedVideoFieldOfView
-                        : device.activeFormat.videoFieldOfView
-                    let maxDim = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
-                        ($0.width * $0.height) < ($1.width * $1.height)
-                    })
-                    device.unlockForConfiguration()
-
-                    selectedMaxPhotoDim = maxDim
-                    let hasVarAperture = device.constituentDevices.count > 1 || lensAperture >= 2.7
-                    self.opticalLock.withLock { st in
-                        st.lensAperture = lensAperture
-                        st.zoomFactor = deviceZoom
-                        if fovDeg > 5.0 && fovDeg < 170.0 {
-                            st.videoFieldOfViewDeg = fovDeg
-                        }
-                        st.hasVariableAperture = hasVarAperture
-                    }
-                }
-
-                // Zero-copy NV12 full-range viewfinder stream (never P010 two-pose).
-                videoOutput.videoSettings = [
-                    kCVPixelBufferPixelFormatTypeKey as String: Int(
-                        kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
-                ]
-                videoOutput.alwaysDiscardsLateVideoFrames = true
-                if session.canAddOutput(videoOutput) {
-                    session.addOutput(videoOutput)
-                    if let videoConn = videoOutput.connection(with: .video),
-                        videoConn.isCameraIntrinsicMatrixDeliverySupported
-                    {
-                        videoConn.isCameraIntrinsicMatrixDeliveryEnabled = true
-                    }
-                }
-
-                videoOutput.setSampleBufferDelegate(self, queue: videoOutputQueue)
-
-                photoOutput.maxPhotoQualityPrioritization = .balanced
-                if session.canAddOutput(photoOutput) {
-                    session.addOutput(photoOutput)
-                    if let maxDim = selectedMaxPhotoDim {
-                        photoOutput.maxPhotoDimensions = maxDim
-                    }
-                }
-
-                Self.configureHardwareCameraControls(
+                let capturedDevice = self.configureSessionGraph(
                     session: session,
-                    device: selectedDevice,
-                    delegate: self,
-                    controlsQueue: controlsQueue,
-                    controller: self
+                    videoOutput: videoOutput,
+                    photoOutput: photoOutput,
+                    videoOutputQueue: videoOutputQueue,
+                    controlsQueue: controlsQueue
                 )
-                session.commitConfiguration()
-                let capturedDevice = selectedDevice
                 Task { @MainActor [weak self] in
                     self?.videoDevice = capturedDevice
+                    self?.syncRotationCoordinator()
                 }
             }
 
@@ -235,6 +169,104 @@ public final class CameraSessionController: NSObject, ObservableObject {
                 self?.isSessionRunning = true
             }
         }
+    }
+
+    nonisolated private func configureSessionGraph(
+        session: AVCaptureSession,
+        videoOutput: AVCaptureVideoDataOutput,
+        photoOutput: AVCapturePhotoOutput,
+        videoOutputQueue: DispatchQueue,
+        controlsQueue: DispatchQueue
+    ) -> AVCaptureDevice? {
+        session.beginConfiguration()
+        session.sessionPreset = .photo
+
+        let preferredDevice =
+            AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+        var selectedDevice: AVCaptureDevice?
+        var selectedMaxPhotoDim: CMVideoDimensions?
+        if let device = preferredDevice,
+            let input = try? AVCaptureDeviceInput(device: device),
+            session.canAddInput(input)
+        {
+            session.addInput(input)
+            selectedDevice = device
+            selectedMaxPhotoDim = configureWideCameraDevice(device)
+        }
+
+        // Zero-copy NV12 full-range viewfinder stream (never P010 two-pose).
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: Int(
+                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
+        ]
+        videoOutput.alwaysDiscardsLateVideoFrames = true
+        if session.canAddOutput(videoOutput) {
+            session.addOutput(videoOutput)
+            if let videoConn = videoOutput.connection(with: .video),
+                videoConn.isCameraIntrinsicMatrixDeliverySupported
+            {
+                videoConn.isCameraIntrinsicMatrixDeliveryEnabled = true
+            }
+        }
+        videoOutput.setSampleBufferDelegate(self, queue: videoOutputQueue)
+
+        photoOutput.maxPhotoQualityPrioritization = .quality
+        if session.canAddOutput(photoOutput) {
+            session.addOutput(photoOutput)
+            if let maxDim = selectedMaxPhotoDim {
+                photoOutput.maxPhotoDimensions = maxDim
+            }
+        }
+
+        Self.configureHardwareCameraControls(
+            session: session,
+            device: selectedDevice,
+            delegate: self,
+            controlsQueue: controlsQueue,
+            controller: self
+        )
+        session.commitConfiguration()
+        return selectedDevice
+    }
+
+    nonisolated private func configureWideCameraDevice(_ device: AVCaptureDevice) -> CMVideoDimensions? {
+        try? device.lockForConfiguration()
+        if device.isFocusModeSupported(.continuousAutoFocus) {
+            device.focusMode = .continuousAutoFocus
+        }
+        let lensAperture = device.lensAperture
+        let deviceZoom = Float(device.videoZoomFactor)
+        let fovDeg =
+            device.activeFormat.geometricDistortionCorrectedVideoFieldOfView > 0
+            ? device.activeFormat.geometricDistortionCorrectedVideoFieldOfView
+            : device.activeFormat.videoFieldOfView
+        let maxDim = device.activeFormat.supportedMaxPhotoDimensions.max(by: {
+            ($0.width * $0.height) < ($1.width * $1.height)
+        })
+        device.unlockForConfiguration()
+
+        let roiScale: Float =
+            if let maxDim {
+                macrodoc_frame_plane_recommended_roi_scale(
+                    UInt32(max(maxDim.width, 0)), UInt32(max(maxDim.height, 0)))
+            } else {
+                1.0
+            }
+        let hasVarAperture = device.constituentDevices.count > 1 || lensAperture >= 2.7
+        opticalLock.withLock { st in
+            st.lensAperture = lensAperture
+            st.zoomFactor = deviceZoom
+            if fovDeg > 5.0 && fovDeg < 170.0 {
+                st.videoFieldOfViewDeg = fovDeg
+            }
+            st.hasVariableAperture = hasVarAperture
+            st.use15xRoi = roiScale > 1.25
+        }
+        let publishedScale = CGFloat(roiScale)
+        Task { @MainActor [weak self] in
+            self?.previewRoiScale = publishedScale
+        }
+        return maxDim
     }
 
     nonisolated private static func configureHardwareCameraControls(
@@ -300,16 +332,12 @@ public final class CameraSessionController: NSObject, ObservableObject {
         if !forceManual && !hud.autoShutterGreen {
             return
         }
-        if hud.thumbTouchesInkMoat {
-            statusBanner = "Finger overlaps text — move thumb off ink to capture."
-            return
-        }
         guard pendingPipelineJobs == 0 else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastFrameSubmitUptime > 0.25 else { return }
         lastFrameSubmitUptime = now
 
-        if hud.glareClippedRatio > 0.10 || hud.marginThumbWarning {
+        if hud.glareClippedRatio > 0.10 {
             playGlareDoublePulse()
         } else {
             playShutterDwellRampAndSnap()
@@ -318,7 +346,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
         let settings = AVCapturePhotoSettings(format: [
             kCVPixelBufferPixelFormatTypeKey as String: Int(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
         ])
-        settings.photoQualityPrioritization = .balanced
+        settings.photoQualityPrioritization = .quality
         if photoOutput.isCameraCalibrationDataDeliverySupported
             && settings.virtualDeviceConstituentPhotoDeliveryEnabledDevices.count >= 2
         {
@@ -484,6 +512,71 @@ public final class CameraSessionController: NSObject, ObservableObject {
         capturedPages.removeAll()
         batchSessionId &+= 1
     }
+}
+
+extension CameraSessionController {
+    public func refreshOcrAvailability(modelsRoot: String) {
+        let installed = (try? macrodocControlListModelPacks(modelsRoot: modelsRoot)) ?? []
+        hasOcrPackInstalled = installed.contains { $0.packId == "ppocrv5-base" && $0.installed }
+    }
+
+    /// Binds `AVCaptureDevice.RotationCoordinator` to the live preview layer so both preview
+    /// display rotation and `MacrodocExternalFrame.rotation_deg` stay horizon-level across
+    /// portrait, landscape, and iPad orientations.
+    public func attachPreviewLayer(_ previewLayer: AVCaptureVideoPreviewLayer) {
+        previewLayerRef = previewLayer
+        syncRotationCoordinator()
+    }
+
+    private func syncRotationCoordinator() {
+        guard let device = videoDevice, let previewLayer = previewLayerRef else { return }
+        previewRotationObs?.invalidate()
+        captureRotationObs?.invalidate()
+        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: previewLayer)
+        rotationCoordinator = coordinator
+
+        let applyPreview: @MainActor (CGFloat) -> Void = { [weak self] angle in
+            guard let conn = self?.previewLayerRef?.connection, conn.isVideoRotationAngleSupported(angle)
+            else {
+                return
+            }
+            conn.videoRotationAngle = angle
+        }
+        let applyCapture: @Sendable (CGFloat) -> Void = { [weak self] angle in
+            let deg = Self.quantizeRotationDeg(angle)
+            self?.opticalLock.withLock { $0.rotationDeg = deg }
+        }
+
+        applyPreview(coordinator.videoRotationAngleForHorizonLevelPreview)
+        applyCapture(coordinator.videoRotationAngleForHorizonLevelCapture)
+
+        previewRotationObs = coordinator.observe(
+            \.videoRotationAngleForHorizonLevelPreview,
+            options: [.new]
+        ) { _, change in
+            guard let angle = change.newValue else { return }
+            Task { @MainActor in
+                applyPreview(angle)
+            }
+        }
+        captureRotationObs = coordinator.observe(
+            \.videoRotationAngleForHorizonLevelCapture,
+            options: [.new]
+        ) { _, change in
+            guard let angle = change.newValue else { return }
+            applyCapture(angle)
+        }
+    }
+
+    nonisolated internal static func quantizeRotationDeg(_ angle: CGFloat) -> UInt32 {
+        let normalized = (Int(angle.rounded()) % 360 + 360) % 360
+        switch ((normalized + 45) / 90) % 4 {
+        case 1: return 90
+        case 2: return 180
+        case 3: return 270
+        default: return 0
+        }
+    }
 
     func reportSystemPressure(availableBytes: UInt64) {
         let tier: UInt32
@@ -496,8 +589,6 @@ public final class CameraSessionController: NSObject, ObservableObject {
         }
         macrodoc_frame_plane_notify_system_pressure(engineBox.ptr, availableBytes, tier)
     }
-
-    // MARK: - Private Lifecycle, Gyro & Haptics
 
     private func registerThermalObserver() {
         NotificationCenter.default.addObserver(
@@ -545,9 +636,90 @@ public final class CameraSessionController: NSObject, ObservableObject {
             }
         }
     }
-}
 
-extension CameraSessionController {
+    /// Loads the upright uncropped source proxy and current 4-corner display-space quad for the
+    /// interactive Batch Review crop editor, releasing the pinned native buffer immediately.
+    public func loadSourceProxyAndQuad(
+        pageHandle: UInt64
+    ) async -> (image: UIImage?, cornersDisplayUV: [CGPoint], isCropped: Bool) {
+        let engine = engineBox
+        return await withCheckedContinuation { continuation in
+            pipelineQueue.async {
+                var rgbaPtr: UnsafePointer<UInt8>?
+                var w: UInt32 = 0
+                var h: UInt32 = 0
+                var image: UIImage?
+                if macrodoc_frame_plane_map_page_source_proxy_rgba8(
+                    engine.ptr, pageHandle, &rgbaPtr, &w, &h
+                ) == 0, let base = rgbaPtr, w > 0, h > 0 {
+                    image = Self.makeRgbaUIImage(from: base, width: w, height: h)
+                    _ = macrodoc_frame_plane_release_page_source_proxy(engine.ptr, pageHandle)
+                }
+                var quad = [Float](repeating: 0, count: 8)
+                var isCropped = false
+                let qRc = quad.withUnsafeMutableBufferPointer { buf in
+                    macrodoc_frame_plane_get_page_quad_uv(engine.ptr, pageHandle, buf.baseAddress, &isCropped)
+                }
+                let corners: [CGPoint] =
+                    if qRc == 0 {
+                        [
+                            CGPoint(x: CGFloat(quad[0]), y: CGFloat(quad[1])),
+                            CGPoint(x: CGFloat(quad[2]), y: CGFloat(quad[3])),
+                            CGPoint(x: CGFloat(quad[4]), y: CGFloat(quad[5])),
+                            CGPoint(x: CGFloat(quad[6]), y: CGFloat(quad[7])),
+                        ]
+                    } else {
+                        [
+                            CGPoint(x: 0.05, y: 0.05),
+                            CGPoint(x: 0.95, y: 0.05),
+                            CGPoint(x: 0.05, y: 0.95),
+                            CGPoint(x: 0.95, y: 0.95),
+                        ]
+                    }
+                continuation.resume(returning: (image, corners, isCropped))
+            }
+        }
+    }
+
+    /// Re-solves planar homography from 4 user-dragged display-space corners `[TL, TR, BL, BR]`.
+    public func applyCornerOverride(pageHandle: UInt64, cornersDisplayUV: [CGPoint]) async -> Bool {
+        guard cornersDisplayUV.count == 4,
+            let idx = capturedPages.firstIndex(where: { $0.id == pageHandle })
+        else {
+            return false
+        }
+        let profile = capturedPages[idx].profile
+        let flat: [Float] = cornersDisplayUV.flatMap { pt in
+            [Float(min(max(pt.x, 0.0), 1.0)), Float(min(max(pt.y, 0.0), 1.0))]
+        }
+        let engine = engineBox
+        let expectedBatch = batchSessionId
+        pendingPipelineJobs += 1
+        let (rc, updatedThumb): (Int32, UIImage?) = await withCheckedContinuation { continuation in
+            pipelineQueue.async {
+                let code: Int32 = flat.withUnsafeBufferPointer { buf in
+                    guard let base = buf.baseAddress else { return -2 }
+                    return macrodoc_frame_plane_redewarp_page(
+                        engine.ptr, pageHandle, base, 4, profile.rawValue)
+                }
+                let thumb =
+                    code == 0
+                    ? Self.loadZeroCopyPageThumbnail(engine: engine, pageHandle: pageHandle)
+                    : nil
+                continuation.resume(returning: (code, thumb))
+            }
+        }
+        pendingPipelineJobs -= 1
+        guard rc == 0, expectedBatch == batchSessionId,
+            let currentIdx = capturedPages.firstIndex(where: { $0.id == pageHandle })
+        else {
+            return false
+        }
+        capturedPages[currentIdx].thumbnail = updatedThumb
+        capturedPages[currentIdx].isCropped = true
+        return true
+    }
+
     private func prepareHaptics() {
         guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
         hapticEngine = try? CHHapticEngine()
