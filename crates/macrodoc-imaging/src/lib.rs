@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Pure-Rust domain types, deterministic IEEE-754 imaging kernels (`G = H + delta`, `Lanczos-3`,
-//! morphological illumination envelope), lossless `Segment Type 39` JBIG2, and streaming `PDF/A-2b` writer.
+//! morphological illumination envelope), lossless `Segment Type 39` JBIG2, and streaming `PDF/A-3u` writer.
 
 #![forbid(unsafe_code)]
 
@@ -26,8 +26,9 @@ pub use jbig2_seg39::{
     decode_flate_1bit_fallback, encode_lossless_mask_verified_packed,
 };
 pub use mrc_writer::{
-    PdfBuildError, PdfPageInput, PdfTextSpan, StreamingPageAccumulator, StreamingPdfA3uBuilder,
-    StreamingPdfPageMeta, build_pdfa_3u_document, format_utc_iso8601, resolve_pdf_timestamp_secs,
+    PdfAttachment, PdfAttachmentRelationship, PdfBuildError, PdfPageInput, PdfTextSpan,
+    StreamingPageAccumulator, StreamingPdfA3uBuilder, StreamingPdfPageMeta, build_pdfa_3u_document,
+    build_pdfa_3u_document_with_attachments, format_utc_iso8601, resolve_pdf_timestamp_secs,
     unix_seconds_to_utc_ymdhms,
 };
 pub use tile_pipeline::{

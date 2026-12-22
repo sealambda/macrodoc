@@ -205,7 +205,7 @@ TYP
     cargo test --offline --locked --release -p macrodoc-engine --test live_models_e2e -- --include-ignored --nocapture --test-threads=1
 
   test -s "$PDF_OUT"
-  verapdf --flavour 2b "$PDF_OUT" > "$FIXTURES_DIR/verapdf_live.xml"
+  verapdf --flavour 3u "$PDF_OUT" > "$FIXTURES_DIR/verapdf_live.xml"
   macrodoc_nix_py qa verapdf "$FIXTURES_DIR/verapdf_live.xml"
   echo "m-models verify PASSED"
 }

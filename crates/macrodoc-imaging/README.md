@@ -1,6 +1,6 @@
 # `macrodoc-imaging`
 
-Pure-Rust domain types, deterministic backward projective+residual geometry, CPU tile processing, lossless `JBIG2` `Segment Type 39` encoding, and streaming `PDF/A-2b` (`ISO 19005-2`) `MRC` output.
+Pure-Rust domain types, deterministic backward projective+residual geometry, CPU tile processing, lossless `JBIG2` `Segment Type 39` encoding, and streaming `PDF/A-3u` (`ISO 19005-3`) `MRC` output.
 
 ## Workspace Tier and Safety
 
@@ -17,7 +17,7 @@ Pure-Rust domain types, deterministic backward projective+residual geometry, CPU
 | `tile_pipeline` | `NV12` window extraction, `Lanczos-3` `resampling`, linear-light envelope, 3-layer `MRC` | Deterministic IEEE-754 CPU kernel; punctuation and thin-stroke rescue |
 | `tile_pool` | Bounded reusable tile working-buffer scheduler (`TILE_POOL_BYTES`) | Constant working RAM without full-frame `48–50 MP` `RGBA` allocations |
 | `jbig2_seg39` | `ITU-T T.88` Clause 7.3 `Immediate Lossless Generic Region` encoder and stream auditor | `Type 48`/`39`/`49` framing only; zero symbol dictionaries or lossy modes |
-| `mrc_writer` | Streaming `PDF/A-2b` builder (`sRGB-v4.icc`, glyph-free `pdf.ttf`, `3 Tr` text) | Lossless 1-bit `/FlateDecode` fallback; `100/150 DPI` masked down-sampling |
+| `mrc_writer` | Streaming `PDF/A-3u` builder (`sRGB-v4.icc`, glyph-free `pdf.ttf`, `3 Tr` text) | Lossless 1-bit `/FlateDecode` fallback; `100/150 DPI` masked down-sampling |
 
 ## Key Contracts and Non-Goals
 

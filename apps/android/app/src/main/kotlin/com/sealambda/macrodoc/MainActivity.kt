@@ -449,7 +449,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startSafPdfExport(hit: FfiSearchHit) {
         if (!uiState.vaultUnlocked) {
-            setStatus("Unlock vault before exporting PDF/A-2b.", isError = true)
+            setStatus("Unlock vault before exporting a PDF.", isError = true)
             return
         }
         pendingExportHit = hit

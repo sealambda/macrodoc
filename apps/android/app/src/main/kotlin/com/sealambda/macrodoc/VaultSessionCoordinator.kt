@@ -162,7 +162,7 @@ internal class VaultSessionCoordinator(
                                 outboxPendingCount = pending,
                                 vaultStatus = vStatus,
                                 statusMessage =
-                                    "Committed ${summary.docId} (${summary.plaintextBytes} B PDF/A-2b, stagingWiped=${summary.stagingWiped}).",
+                                    "Committed ${summary.docId} (${summary.plaintextBytes} B PDF/A-3u, stagingWiped=${summary.stagingWiped}).",
                                 isErrorStatus = false,
                             )
                         }

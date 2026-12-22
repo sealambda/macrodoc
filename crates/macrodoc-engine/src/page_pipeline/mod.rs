@@ -5,7 +5,7 @@
 //!
 //! Coordinates encrypted `VolatileSpool` strip assembly, deterministic table-driven
 //! `macrodoc-imaging` CPU tile execution, 256-row streaming `rxing` barcode consensus,
-//! dynamic `ort` OCR / layout, and band-streaming `Segment Type 39` `PDF/A-2b` assembly.
+//! dynamic `ort` OCR / layout, and band-streaming `Segment Type 39` `PDF/A-3u` assembly.
 
 mod band_render;
 mod ocr_stage;
@@ -57,7 +57,7 @@ pub enum PipelineError {
     Spool(#[from] SpoolError),
     #[error("ARAP solver failed: {0}")]
     Arap(#[from] ArapError),
-    #[error("PDF/A-2b packaging failed: {0}")]
+    #[error("PDF/A-3u packaging failed: {0}")]
     Pdf(#[from] PdfBuildError),
     #[error("OCR pipeline failed: {0}")]
     Ocr(#[from] OcrPipelineError),
