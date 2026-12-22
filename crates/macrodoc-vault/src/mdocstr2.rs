@@ -686,6 +686,58 @@ mod tests {
         ));
     }
 
+    // Two other implementations, one in CryptoKit and one in Python, give the same values (#75). A
+    // mismatch means that this build changed the format and cannot read older files.
+    #[test]
+    fn format_matches_fixed_vectors() {
+        const VECTORS: [(usize, usize, &str); 5] = [
+            (
+                0,
+                48,
+                "4ab4f4b2a3902396ea5c0dc4120414256716c105e10161d0687b222274d6b753",
+            ),
+            (
+                1,
+                49,
+                "c483964df632b3128b6a7f7552f83409823f38f3296fdc7ba634fbbd2498b47d",
+            ),
+            (
+                65_536,
+                65_584,
+                "b7209edc267dd91506e10366afe9802b1ccbc654c7b237d1f1e125008d3afdce",
+            ),
+            (
+                65_537,
+                65_601,
+                "7a058c7d2531d213327d2985b910a46481ca585bc22f5bc3bf63696a4d56bb03",
+            ),
+            (
+                196_613,
+                196_709,
+                "9491be324c2e4d802d87899e72dde124d5e65ecf2aa1069d2ed2125d9e861924",
+            ),
+        ];
+        let master: [u8; 32] = std::array::from_fn(|i| i as u8);
+        let header = MdocStreamHeader {
+            alg: StreamAlgorithm::Aes256Gcm,
+            chunk_shift: MDOCSTR2_CHUNK_SHIFT,
+            file_salt: std::array::from_fn(|i| 32 + i as u8),
+        };
+
+        for (plain_len, file_len, file_sha256) in VECTORS {
+            let plaintext: Vec<u8> = (0..plain_len).map(|i| (i % 251) as u8).collect();
+            let cipher = MdocStreamCipher::new(&master, header, test_digest(&plaintext)).unwrap();
+            let file = cipher.encrypt_all(&plaintext).unwrap();
+            assert_eq!(file.len(), file_len);
+            assert_eq!(
+                test_digest(&file).to_hex(),
+                file_sha256,
+                "{plain_len} bytes"
+            );
+            assert_eq!(cipher.decrypt_all(&file).unwrap(), plaintext);
+        }
+    }
+
     #[test]
     fn o1_seek_and_tamper_rejection() {
         let master = [0x42u8; 32];
@@ -852,6 +904,31 @@ mod tests {
             let mut tampered = ct.clone();
             tampered[flip_pos] ^= 0x80;
             prop_assert!(cipher.decrypt_all(&tampered).is_err());
+        }
+
+        #[test]
+        fn prop_header_parse_accepts_only_what_it_writes(
+            mut bytes in proptest::collection::vec(any::<u8>(), 0..=MDOCSTR2_HEADER_LEN * 2),
+            // Most cases get a valid prefix, or the parser would reject nearly all of them.
+            valid_prefix_len in prop_oneof![3 => Just(16usize), 1 => 0..16usize],
+        ) {
+            let valid = MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm).unwrap().to_bytes();
+            let n = valid_prefix_len.min(bytes.len());
+            bytes[..n].copy_from_slice(&valid[..n]);
+            if let Ok(header) = MdocStreamHeader::parse(&bytes) {
+                prop_assert_eq!(&header.to_bytes()[..], &bytes[..MDOCSTR2_HEADER_LEN]);
+            }
+        }
+
+        #[test]
+        fn prop_stream_reader_rejects_random_body(
+            body in proptest::collection::vec(any::<u8>(), 0..=(MDOCSTR2_CHUNK_PLAIN_LEN + 512)),
+        ) {
+            let header = MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm).unwrap();
+            let cipher =
+                MdocStreamCipher::new(&[0x33u8; 32], header, test_digest(&body)).unwrap();
+            let mut reader = MdocStreamReader::open(&cipher, body.as_slice(), true).unwrap();
+            prop_assert!(reader.read_to_end(&mut Vec::new()).is_err());
         }
     }
 }
