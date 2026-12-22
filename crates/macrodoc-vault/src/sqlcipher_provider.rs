@@ -643,6 +643,7 @@ mod tests {
         // SAFETY: `&mut ctx_ptr` is a valid writable slot for `provider_ctx_init`.
         assert_eq!(unsafe { (p.ctx_init.unwrap())(&mut ctx_ptr) }, SQLITE_OK);
         assert!(!ctx_ptr.is_null());
+        let mut outputs = Vec::new();
         for active_key in [&key, &key, &key2] {
             let mut ct_ctx = [0u8; 64];
             let mut dec_ctx = [0u8; 64];
@@ -692,10 +693,158 @@ mod tests {
             };
             assert_eq!(hmac_rc, SQLITE_OK);
             assert_ne!(h_tag, [0u8; 64]);
+            outputs.push((ct_ctx, h_tag));
         }
+        // The context caches its keys, so a new key must replace both the cipher and the HMAC key.
+        assert_eq!(outputs[0], outputs[1]);
+        assert_ne!(outputs[1].0, outputs[2].0);
+        assert_ne!(outputs[1].1, outputs[2].1);
         // SAFETY: `&mut ctx_ptr` holds the context initialized above and is freed once.
         assert_eq!(unsafe { (p.ctx_free.unwrap())(&mut ctx_ptr) }, SQLITE_OK);
         assert!(ctx_ptr.is_null());
+    }
+
+    fn hex<const N: usize>(digits: &str) -> [u8; N] {
+        assert_eq!(digits.len(), N * 2);
+        std::array::from_fn(|i| u8::from_str_radix(&digits[i * 2..i * 2 + 2], 16).unwrap())
+    }
+
+    // Without a context and with one, because the provider has a separate code path for each.
+    fn for_each_ctx(p: &SqlCipherProvider, check: impl Fn(*mut c_void)) {
+        check(ptr::null_mut());
+        let mut ctx: *mut c_void = ptr::null_mut();
+        // SAFETY: `&mut ctx` is a valid writable slot for `provider_ctx_init`.
+        assert_eq!(unsafe { (p.ctx_init.unwrap())(&mut ctx) }, SQLITE_OK);
+        check(ctx);
+        // SAFETY: `&mut ctx` holds the context initialized above and is freed once.
+        assert_eq!(unsafe { (p.ctx_free.unwrap())(&mut ctx) }, SQLITE_OK);
+    }
+
+    #[test]
+    fn cipher_matches_nist_sp_800_38a_cbc_aes256() {
+        // NIST SP 800-38A, F.2.5 (encrypt) and F.2.6 (decrypt).
+        let key: [u8; 32] = hex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4");
+        let iv: [u8; 16] = hex("000102030405060708090a0b0c0d0e0f");
+        let plaintext: [u8; 64] = hex(concat!(
+            "6bc1bee22e409f96e93d7e117393172a",
+            "ae2d8a571e03ac9c9eb76fac45af8e51",
+            "30c81c46a35ce411e5fbc1191a0a52ef",
+            "f69f2445df4f9b17ad2b417be66c3710",
+        ));
+        let ciphertext: [u8; 64] = hex(concat!(
+            "f58c4c04d6e5f1ba779eabfb5f7bfbd6",
+            "9cfc4e967edb808d679f777bc6702c7d",
+            "39f23369a9d9bacfa530e26304231461",
+            "b2eb05e2c39be9fcda6c19078c6a9d1b",
+        ));
+        let p = init_test_provider();
+        for_each_ctx(&p, |ctx| {
+            for (mode, input, expected) in [
+                (CIPHER_ENCRYPT, &plaintext, &ciphertext),
+                (CIPHER_DECRYPT, &ciphertext, &plaintext),
+            ] {
+                let mut out = [0u8; 64];
+                // SAFETY: `ctx` is null or initialized; the buffers are disjoint, 32/16/64 bytes.
+                let rc = unsafe {
+                    (p.cipher.unwrap())(
+                        ctx,
+                        mode,
+                        key.as_ptr(),
+                        32,
+                        iv.as_ptr(),
+                        input.as_ptr(),
+                        64,
+                        out.as_mut_ptr(),
+                    )
+                };
+                assert_eq!(rc, SQLITE_OK);
+                assert_eq!(&out, expected);
+            }
+        });
+    }
+
+    #[test]
+    fn hmac_matches_rfc_4231_sha512() {
+        // RFC 4231, test case 2. SQLCipher passes the input in two parts, so the test does too.
+        let key = b"Jefe";
+        let (in1, in2) = (b"what do ya want ", b"for nothing?");
+        let expected: [u8; 64] = hex(concat!(
+            "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea250554",
+            "9758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737",
+        ));
+        let p = init_test_provider();
+        for_each_ctx(&p, |ctx| {
+            let mut tag = [0u8; 64];
+            // SAFETY: `ctx` is null or initialized; the lengths match; `tag` holds SHA-512 output.
+            let rc = unsafe {
+                (p.hmac.unwrap())(
+                    ctx,
+                    2,
+                    key.as_ptr(),
+                    key.len() as c_int,
+                    in1.as_ptr(),
+                    in1.len() as c_int,
+                    in2.as_ptr(),
+                    in2.len() as c_int,
+                    tag.as_mut_ptr(),
+                )
+            };
+            assert_eq!(rc, SQLITE_OK);
+            assert_eq!(tag, expected);
+        });
+    }
+
+    #[test]
+    fn kdf_matches_pbkdf2_vectors() {
+        // Algorithm 1: RFC 7914, section 11. Algorithm 2 is the SQLCipher default and has no RFC
+        // vector, so Python's `hashlib.pbkdf2_hmac` supplied the values. SQLCipher derives its HMAC
+        // key with two iterations.
+        let vectors: [(c_int, &[u8], c_int, Vec<u8>); 3] = [
+            (
+                1,
+                b"passwd",
+                1,
+                hex::<64>(concat!(
+                    "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc",
+                    "49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783",
+                ))
+                .to_vec(),
+            ),
+            (
+                2,
+                b"password",
+                1,
+                hex::<32>("867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5d513554e1c8cf252")
+                    .to_vec(),
+            ),
+            (
+                2,
+                b"password",
+                2,
+                hex::<32>("e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53c")
+                    .to_vec(),
+            ),
+        ];
+        let p = init_test_provider();
+        for (algorithm, password, iterations, expected) in vectors {
+            let mut derived = vec![0u8; expected.len()];
+            // SAFETY: Valid disjoint password, salt, and output buffers with matching lengths.
+            let rc = unsafe {
+                (p.kdf.unwrap())(
+                    ptr::null_mut(),
+                    algorithm,
+                    password.as_ptr(),
+                    password.len() as c_int,
+                    b"salt".as_ptr(),
+                    4,
+                    iterations,
+                    derived.len() as c_int,
+                    derived.as_mut_ptr(),
+                )
+            };
+            assert_eq!(rc, SQLITE_OK);
+            assert_eq!(derived, expected);
+        }
     }
 
     #[test]
