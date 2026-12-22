@@ -333,6 +333,36 @@ fn is_windows_reserved_stem(stem: &str) -> bool {
     )
 }
 
+/// Epistemic extraction tier shared across `macrodoc-ml`, `macrodoc-vault`, and `macrodoc-engine`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ExtractionStatus {
+    Verified,
+    CandidatePrefill,
+    NeedsReview,
+}
+
+impl ExtractionStatus {
+    /// Canonical uppercase SQL / JSON wire representation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Verified => "VERIFIED",
+            Self::CandidatePrefill => "CANDIDATE_PREFILL",
+            Self::NeedsReview => "NEEDS_REVIEW",
+        }
+    }
+
+    /// Parses canonical database status text back into [`ExtractionStatus`].
+    pub fn from_db_str(raw: &str) -> Option<Self> {
+        match raw {
+            "VERIFIED" => Some(Self::Verified),
+            "CANDIDATE_PREFILL" => Some(Self::CandidatePrefill),
+            "NEEDS_REVIEW" => Some(Self::NeedsReview),
+            _ => None,
+        }
+    }
+}
+
 /// Output archiving profile (`ProfileA` archival MRC vs. `ProfileB` forensic continuous-tone).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u32)]

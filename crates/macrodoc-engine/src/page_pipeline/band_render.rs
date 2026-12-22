@@ -10,7 +10,7 @@ use macrodoc_imaging::tile_pipeline::{
     extract_nv12_window_rgb8, process_document_tile_source, process_document_tile_with_origin,
     run_parallel_jobs,
 };
-use macrodoc_imaging::{BackwardDisplacementGrid, PdfTextSpan, StreamingPdfA2bBuilder, TileRect};
+use macrodoc_imaging::{BackwardDisplacementGrid, PdfTextSpan, StreamingPdfA3uBuilder, TileRect};
 use macrodoc_ml::{DecodedBarcode, decode_barcodes_with_consensus};
 use macrodoc_vault::{SpoolError, VolatileSpool};
 
@@ -404,12 +404,12 @@ fn copy_chunk_output_into_strip(
 
 /// Single-pass direct band streaming (`AGENTS.md §7`): computes 256-row bands as parallel
 /// 256x256 chunks on persistent workers and feeds reusable band buffers straight into the
-/// barcode proxy + `StreamingPdfA2bBuilder` with zero output tile flash spooling.
+/// barcode proxy + `StreamingPdfA3uBuilder` with zero output tile flash spooling.
 pub(super) fn process_page_direct_band_stream(
     rt: &mut PipelineRuntime<'_>,
     job: &PreparedPageJob,
     tile_count: usize,
-    pdf_builder: &mut StreamingPdfA2bBuilder,
+    pdf_builder: &mut StreamingPdfA3uBuilder,
 ) -> Result<PageStageResult, PipelineError> {
     let w_usize = job.doc_w as usize;
     let mut page_acc =

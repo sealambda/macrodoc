@@ -14,7 +14,6 @@ use gix_hash::{Kind as HashKind, ObjectId};
 use gix_object::CommitRef;
 use gix_packetline::PacketLineRef;
 use gix_packetline::blocking_io::{StreamingPeekableIter, encode};
-use macrodoc_imaging::Sha256Digest;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -586,16 +585,6 @@ pub fn build_commit_packfile_v2(
     writer.write_small_object(GitPackObjType::Commit, &built.commit_bytes)?;
     let (_, _) = writer.finish()?;
     Ok(out)
-}
-
-#[derive(Debug, Clone)]
-pub struct GitPushDocument<'a> {
-    pub doc_date_iso: &'a str,
-    pub slug: &'a str,
-    pub pdf_sha256: Sha256Digest,
-    pub pdf_bytes: &'a [u8],
-    pub sidecar_json: Option<&'a [u8]>,
-    pub sidecar_markdown: Option<&'a [u8]>,
 }
 
 /// Coalesces `docs` up to `max_pack_bytes` (`8–16 MiB`), halving `max_pack_bytes` on HTTP `413`
