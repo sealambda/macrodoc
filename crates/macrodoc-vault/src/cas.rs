@@ -356,22 +356,65 @@ impl CasStore {
     /// Garbage-collects unreferenced `STAGED`/`TOMBSTONE` rows (`ref_count == 0`) and orphan `.blob`
     /// files left on disk after a crash between Step 4 and Step 5 (`§5.1`).
     pub fn gc_sweep(&self, conn: &mut Connection) -> Result<SweepStats, StorageError> {
+        self.gc_sweep_with_cutoff(conn, None)
+    }
+
+    /// Garbage-collects `STAGED`/`TOMBSTONE` rows (`ref_count == 0`), optional stale `COMMITTED`
+    /// rows with `ref_count == 0 AND updated_at_ms <= committed_zero_ref_cutoff_ms`, and orphan
+    /// `.blob` files on disk not referenced by any surviving `COMMITTED` row.
+    pub fn gc_sweep_with_cutoff(
+        &self,
+        conn: &mut Connection,
+        committed_zero_ref_cutoff_ms: Option<i64>,
+    ) -> Result<SweepStats, StorageError> {
         let mut stats = SweepStats::default();
 
-        // 1. Delete unreferenced STAGED / TOMBSTONE rows (`ref_count == 0`) and any backing file.
+        // 1. Delete unreferenced STAGED / TOMBSTONE rows (and stale COMMITTED zero-ref rows).
         let mut stale_shas = Vec::new();
         {
-            let mut stmt = conn.prepare(
-                "SELECT sha256 FROM cas_blobs WHERE state IN ('STAGED', 'TOMBSTONE') AND ref_count = 0",
-            )?;
-            let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-            for r in rows {
-                stale_shas.push(r?);
+            if let Some(cutoff_ms) = committed_zero_ref_cutoff_ms {
+                let mut stmt = conn.prepare(
+                    "SELECT sha256 FROM cas_blobs
+                     WHERE ref_count = 0
+                       AND (state IN ('STAGED', 'TOMBSTONE')
+                            OR (state = 'COMMITTED' AND updated_at_ms <= ?1))",
+                )?;
+                let rows = stmt.query_map(params![cutoff_ms], |r| r.get::<_, String>(0))?;
+                for r in rows {
+                    stale_shas.push(r?);
+                }
+            } else {
+                let mut stmt = conn.prepare(
+                    "SELECT sha256 FROM cas_blobs
+                     WHERE state IN ('STAGED', 'TOMBSTONE') AND ref_count = 0",
+                )?;
+                let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+                for r in rows {
+                    stale_shas.push(r?);
+                }
             }
         }
         if !stale_shas.is_empty() {
             let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
             for sha in &stale_shas {
+                let deleted = if let Some(cutoff_ms) = committed_zero_ref_cutoff_ms {
+                    tx.execute(
+                        "DELETE FROM cas_blobs
+                         WHERE sha256 = ?1 AND ref_count = 0
+                           AND (state IN ('STAGED', 'TOMBSTONE')
+                                OR (state = 'COMMITTED' AND updated_at_ms <= ?2))",
+                        params![sha, cutoff_ms],
+                    )?
+                } else {
+                    tx.execute(
+                        "DELETE FROM cas_blobs
+                         WHERE sha256 = ?1 AND ref_count = 0 AND state IN ('STAGED', 'TOMBSTONE')",
+                        params![sha],
+                    )?
+                };
+                if deleted == 0 {
+                    continue;
+                }
                 let blob_path = self.blob_path_for_hex(sha);
                 if blob_path.exists() {
                     let len = blob_path.metadata().map(|m| m.len()).unwrap_or(0);
@@ -379,10 +422,6 @@ impl CasStore {
                     stats.orphan_blobs_removed += 1;
                     stats.reclaimed_bytes += len;
                 }
-                tx.execute(
-                    "DELETE FROM cas_blobs WHERE sha256 = ?1 AND ref_count = 0 AND state IN ('STAGED', 'TOMBSTONE')",
-                    params![sha],
-                )?;
                 stats.staged_rows_deleted += 1;
             }
             tx.commit()?;
