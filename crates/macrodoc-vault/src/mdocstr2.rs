@@ -200,14 +200,6 @@ impl MdocStreamCipher {
 
     /// Encrypts an entire buffer in 64 KiB STREAM chunks (`MDOCSTR2` header prepended).
     pub fn encrypt_all(&self, plaintext: &[u8]) -> Result<Vec<u8>, StreamError> {
-        let actual_sha = Sha256Digest(Sha256::digest(plaintext).into());
-        if !actual_sha.ct_eq(&self.expected_plaintext_sha256) {
-            return Err(StreamError::PlaintextHashMismatch {
-                expected: self.expected_plaintext_sha256,
-                actual: actual_sha,
-            });
-        }
-
         let chunk_count = plaintext.len().div_ceil(MDOCSTR2_CHUNK_PLAIN_LEN).max(1);
         let out = Vec::with_capacity(
             MDOCSTR2_HEADER_LEN + plaintext.len() + chunk_count * MDOCSTR2_TAG_LEN,
@@ -368,6 +360,7 @@ pub struct MdocStreamWriter<'a, W: Write> {
     cipher: &'a MdocStreamCipher,
     dst: Option<W>,
     buf: Vec<u8>,
+    sha: Sha256,
     chunk_idx: u32,
     plaintext_bytes: u64,
     cipher_bytes: u64,
@@ -382,6 +375,7 @@ impl<'a, W: Write> MdocStreamWriter<'a, W> {
             cipher,
             dst: Some(dst),
             buf: Vec::with_capacity(MDOCSTR2_CHUNK_PLAIN_LEN * 2),
+            sha: Sha256::new(),
             chunk_idx: 0,
             plaintext_bytes: 0,
             cipher_bytes: MDOCSTR2_HEADER_LEN as u64,
@@ -389,9 +383,16 @@ impl<'a, W: Write> MdocStreamWriter<'a, W> {
         })
     }
 
+    /// Seals the final chunk. Fails before writing it when the plaintext does not match the SHA-256
+    /// in the key derivation, because no reader could open that stream.
     pub fn finish(mut self) -> Result<(W, u64, u64), StreamError> {
         if self.finished {
             return Err(StreamError::DuplicateChunkIndex(self.chunk_idx));
+        }
+        let actual = Sha256Digest(self.sha.finalize_reset().into());
+        let expected = self.cipher.expected_sha256();
+        if !actual.ct_eq(&expected) {
+            return Err(StreamError::PlaintextHashMismatch { expected, actual });
         }
         let mut dst = self.dst.take().ok_or(StreamError::UnexpectedEof)?;
         while self.buf.len() > MDOCSTR2_CHUNK_PLAIN_LEN {
@@ -429,6 +430,7 @@ impl<W: Write> Write for MdocStreamWriter<'_, W> {
             )));
         }
         self.buf.extend_from_slice(data);
+        self.sha.update(data);
         self.plaintext_bytes += data.len() as u64;
         let dst = self
             .dst
@@ -747,6 +749,24 @@ mod tests {
         deleted.extend_from_slice(&ct[..MDOCSTR2_HEADER_LEN + stride]);
         deleted.extend_from_slice(&ct[MDOCSTR2_HEADER_LEN + stride * 2..]);
         assert!(cipher3.decrypt_all(&deleted).is_err());
+    }
+
+    #[test]
+    fn writer_rejects_plaintext_that_differs_from_its_hash() {
+        let promised = vec![0x5Au8; MDOCSTR2_CHUNK_PLAIN_LEN + 1];
+        let mut received = promised.clone();
+        received[0] ^= 0x01;
+
+        let header = MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm).unwrap();
+        let cipher = MdocStreamCipher::new(&[0x42u8; 32], header, test_digest(&promised)).unwrap();
+        let mut writer = MdocStreamWriter::start(&cipher, Vec::new()).unwrap();
+        writer.write_all(&received).unwrap();
+
+        assert!(matches!(
+            writer.finish(),
+            Err(StreamError::PlaintextHashMismatch { expected, actual })
+                if expected == test_digest(&promised) && actual == test_digest(&received)
+        ));
     }
 
     #[test]
