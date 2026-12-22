@@ -70,19 +70,14 @@ pub struct RestoredBackupMeta {
 
 pub fn parse_uuid_16(raw_hex: &str) -> Result<[u8; 16], VaultOpError> {
     let cleaned: String = raw_hex.chars().filter(|c| *c != '-').collect();
-    if cleaned.len() != 32 {
+    if cleaned.len() != 32 || !cleaned.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(VaultOpError::InvalidIdentifier(
             "vault_uuid_hex must be 32 hex characters".to_owned(),
         ));
     }
-    let mut out = [0u8; 16];
-    for (idx, chunk) in cleaned.as_bytes().as_chunks::<2>().0.iter().enumerate() {
-        let s = std::str::from_utf8(chunk)
-            .map_err(|_| VaultOpError::InvalidIdentifier("non-UTF-8 UUID hex".to_owned()))?;
-        out[idx] = u8::from_str_radix(s, 16)
-            .map_err(|_| VaultOpError::InvalidIdentifier("invalid UUID hex".to_owned()))?;
-    }
-    Ok(out)
+    u128::from_str_radix(&cleaned, 16)
+        .map(u128::to_be_bytes)
+        .map_err(|_| VaultOpError::InvalidIdentifier("invalid UUID hex".to_owned()))
 }
 
 pub(super) fn now_unix_ms() -> i64 {

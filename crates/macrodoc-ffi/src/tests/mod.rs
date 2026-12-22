@@ -13,6 +13,7 @@ use std::ffi::{CString, c_char, c_void};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
 use std::sync::Arc;
 
 use crate::frame_plane::{
@@ -50,7 +51,7 @@ impl Drop for TempTestDir {
     }
 }
 
-struct TestFrameEngine(*mut MacrodocEngineHandle);
+struct TestFrameEngine(NonNull<MacrodocEngineHandle>);
 
 #[expect(
     unsafe_code,
@@ -61,18 +62,22 @@ impl TestFrameEngine {
         let spool_c = CString::new(spool_dir.to_string_lossy().as_ref()).unwrap();
         // SAFETY: `spool_c` is a valid NUL-terminated UTF-8 path string.
         let eng = unsafe { macrodoc_engine_create(spool_c.as_ptr()) };
-        assert!(!eng.is_null());
-        Self(eng)
+        Self(NonNull::new(eng).expect("engine creation failed"))
     }
 
     fn raw_handle(&self) -> u64 {
-        self.0 as usize as u64
+        self.0.as_ptr() as usize as u64
     }
 
     fn push_imu(&self, ts_ns: u64, gyro: &[f32; 3], grav: &[f32; 3]) {
         // SAFETY: `self.0` is a live engine handle and both arrays hold 3 `f32` values.
         unsafe {
-            macrodoc_frame_plane_push_imu_sample(self.0, ts_ns, gyro.as_ptr(), grav.as_ptr());
+            macrodoc_frame_plane_push_imu_sample(
+                self.0.as_ptr(),
+                ts_ns,
+                gyro.as_ptr(),
+                grav.as_ptr(),
+            );
         }
     }
 
@@ -80,7 +85,8 @@ impl TestFrameEngine {
         // SAFETY: `MacrodocHudTelemetry` is a C POD struct whose all-zero state is valid.
         let mut hud = unsafe { std::mem::zeroed::<MacrodocHudTelemetry>() };
         // SAFETY: `self.0`, `frame`, and `hud` are valid non-null pointers for this call.
-        let rc = unsafe { macrodoc_frame_plane_analyze_viewfinder(self.0, frame, &mut hud) };
+        let rc =
+            unsafe { macrodoc_frame_plane_analyze_viewfinder(self.0.as_ptr(), frame, &mut hud) };
         (rc, hud)
     }
 
@@ -88,7 +94,7 @@ impl TestFrameEngine {
         let mut page_id = 0u64;
         // SAFETY: `self.0`, `frame`, and `page_id` are valid pointers for this call.
         let rc = unsafe {
-            macrodoc_frame_plane_submit_still_capture(self.0, batch, frame, &mut page_id)
+            macrodoc_frame_plane_submit_still_capture(self.0.as_ptr(), batch, frame, &mut page_id)
         };
         (rc, page_id)
     }
@@ -99,7 +105,7 @@ impl TestFrameEngine {
             None => (std::ptr::null(), 0usize),
         };
         // SAFETY: `self.0` is live and `ptr` is either null (`count == 0`) or 4 xy pairs.
-        unsafe { macrodoc_frame_plane_redewarp_page(self.0, page_id, ptr, count, profile) }
+        unsafe { macrodoc_frame_plane_redewarp_page(self.0.as_ptr(), page_id, ptr, count, profile) }
     }
 
     fn map_thumbnail(&self, page_id: u64) -> (i32, *const u8, u32, u32) {
@@ -109,7 +115,7 @@ impl TestFrameEngine {
         // SAFETY: `self.0` and all out-pointers are valid for the duration of this call.
         let rc = unsafe {
             macrodoc_frame_plane_map_page_thumbnail_rgba8(
-                self.0,
+                self.0.as_ptr(),
                 page_id,
                 &mut rgba_ptr,
                 &mut tw,
@@ -121,18 +127,20 @@ impl TestFrameEngine {
 
     fn release_thumbnail(&self, page_id: u64) -> i32 {
         // SAFETY: `self.0` is a live engine handle.
-        unsafe { macrodoc_frame_plane_release_page_thumbnail(self.0, page_id) }
+        unsafe { macrodoc_frame_plane_release_page_thumbnail(self.0.as_ptr(), page_id) }
     }
 
     fn clear_batch(&self, batch: u64) -> i32 {
         // SAFETY: `self.0` is a live engine handle.
-        unsafe { macrodoc_frame_plane_clear_batch(self.0, batch) }
+        unsafe { macrodoc_frame_plane_clear_batch(self.0.as_ptr(), batch) }
     }
 
     fn export_pdf_to_fd(&self, title: &str, fd: i32) -> i32 {
         let title_c = CString::new(title).unwrap();
         // SAFETY: `self.0` is live, `title_c` is NUL-terminated, and `fd` is open writable.
-        unsafe { macrodoc_frame_plane_stream_decrypted_pdf_to_fd(self.0, title_c.as_ptr(), fd) }
+        unsafe {
+            macrodoc_frame_plane_stream_decrypted_pdf_to_fd(self.0.as_ptr(), title_c.as_ptr(), fd)
+        }
     }
 
     fn export_pdf_bytes(&self, out_path: &Path, title: &str) -> Vec<u8> {
@@ -152,7 +160,9 @@ impl TestFrameEngine {
 
     fn notify_pressure(&self, rss_bytes: u64, thermal_state: u32) {
         // SAFETY: `self.0` is a live engine handle.
-        unsafe { macrodoc_frame_plane_notify_system_pressure(self.0, rss_bytes, thermal_state) }
+        unsafe {
+            macrodoc_frame_plane_notify_system_pressure(self.0.as_ptr(), rss_bytes, thermal_state)
+        }
     }
 
     fn page_warp_stats(
@@ -160,17 +170,17 @@ impl TestFrameEngine {
         page_id: u64,
     ) -> Option<(f32, bool, macrodoc_imaging::CaptureProfile)> {
         // SAFETY: `self.0` is uniquely owned by this test wrapper and valid until `Drop`.
-        unsafe { &*self.0 }.page_warp_stats(page_id)
+        unsafe { self.0.as_ref() }.page_warp_stats(page_id)
     }
 
     fn page_is_glare_occluded(&self, page_id: u64) -> Option<bool> {
         // SAFETY: `self.0` is uniquely owned by this test wrapper and valid until `Drop`.
-        unsafe { &*self.0 }.page_is_glare_occluded(page_id)
+        unsafe { self.0.as_ref() }.page_is_glare_occluded(page_id)
     }
 
     fn set_pdf_timestamp_override(&self, ts: Option<i64>) {
         // SAFETY: `self.0` is uniquely owned by this test wrapper and valid until `Drop`.
-        unsafe { &*self.0 }.set_pdf_timestamp_override(ts);
+        unsafe { self.0.as_ref() }.set_pdf_timestamp_override(ts);
     }
 }
 
@@ -181,7 +191,7 @@ impl TestFrameEngine {
 impl Drop for TestFrameEngine {
     fn drop(&mut self) {
         // SAFETY: `self.0` was created by `macrodoc_engine_create` and is destroyed once here.
-        unsafe { macrodoc_engine_destroy(self.0) };
+        unsafe { macrodoc_engine_destroy(self.0.as_ptr()) };
     }
 }
 
