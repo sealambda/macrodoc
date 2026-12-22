@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! `MDOCSTR2` 64 KiB chunked STREAM AEAD (`XChaCha20-Poly1305` / `AES-256-GCM`).
+//! `MDOCSTR2` 64 KiB chunked STREAM AEAD (`AES-256-GCM`).
 //!
 //! 32-byte header:
 //! `magic (8B = b"MDOCSTR2") || alg_id (1B) || chunk_shift (1B = 16) || reserved (6B) || file_salt (16B)`
@@ -8,17 +8,14 @@
 //! Key & nonce derivation:
 //! `(K_file [32B], nonce_prefix [7B]) = HKDF-SHA256(ikm = master_key, salt = file_salt, info = b"macrodoc.v2.stream" || expected_plaintext_sha256_32B)`.
 //!
-//! Chunk `i` uses 12-byte base nonce `nonce_prefix_7B || i.to_be_bytes() (4B) || is_final_u8`,
+//! Chunk `i` uses 12-byte nonce `nonce_prefix_7B || i.to_be_bytes() (4B) || is_final_u8`,
 //! authenticating `header_bytes (32B) || i.to_be_bytes() (4B) || is_final_u8` (37B) as AAD.
-//! For `XChaCha20-Poly1305`, the 24-byte nonce is `nonce_prefix_7B || i.to_be_bytes() || is_final_u8 || file_salt[0..12]`.
 
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::unix::fs::FileExt;
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce as AwsNonce, UnboundKey};
-use chacha20poly1305::XChaCha20Poly1305;
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use hkdf::Hkdf;
 use rand::TryRng;
 use rand::rngs::SysRng;
@@ -37,7 +34,6 @@ pub const MDOCSTR2_TAG_LEN: usize = 16;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum StreamAlgorithm {
-    XChaCha20Poly1305 = 1,
     Aes256Gcm = 2,
 }
 
@@ -46,7 +42,6 @@ impl TryFrom<u8> for StreamAlgorithm {
 
     fn try_from(v: u8) -> Result<Self, Self::Error> {
         match v {
-            1 => Ok(Self::XChaCha20Poly1305),
             2 => Ok(Self::Aes256Gcm),
             other => Err(StreamError::UnsupportedAlgorithm(other)),
         }
@@ -134,16 +129,11 @@ impl MdocStreamHeader {
     }
 }
 
-enum CachedAead {
-    XChaCha(Box<XChaCha20Poly1305>),
-    AesGcm(LessSafeKey),
-}
-
 /// Keyed chunked AEAD cipher bound to a 32-byte master key, 16-byte salt, and plaintext SHA-256.
 pub struct MdocStreamCipher {
     header: MdocStreamHeader,
     header_bytes: [u8; MDOCSTR2_HEADER_LEN],
-    aead: CachedAead,
+    aead: LessSafeKey,
     nonce_prefix: Zeroizing<[u8; 7]>,
     expected_plaintext_sha256: Sha256Digest,
 }
@@ -169,16 +159,12 @@ impl MdocStreamCipher {
         let mut nonce_prefix = Zeroizing::new([0u8; 7]);
         nonce_prefix.copy_from_slice(&okm[32..39]);
 
-        let aead = match header.alg {
-            StreamAlgorithm::XChaCha20Poly1305 => {
-                CachedAead::XChaCha(Box::new(XChaCha20Poly1305::new((&*k_file).into())))
-            }
-            StreamAlgorithm::Aes256Gcm => {
-                let unbound = UnboundKey::new(&AES_256_GCM, k_file.as_ref())
-                    .map_err(|_| StreamError::CipherError)?;
-                CachedAead::AesGcm(LessSafeKey::new(unbound))
-            }
+        let algorithm = match header.alg {
+            StreamAlgorithm::Aes256Gcm => &AES_256_GCM,
         };
+        let aead = LessSafeKey::new(
+            UnboundKey::new(algorithm, k_file.as_ref()).map_err(|_| StreamError::CipherError)?,
+        );
         drop(k_file);
 
         let header_bytes = header.to_bytes();
@@ -295,31 +281,16 @@ impl MdocStreamCipher {
         nonce12[11] = u8::from(is_final);
         let aad = self.chunk_aad(chunk_index, is_final);
 
-        match &self.aead {
-            CachedAead::XChaCha(cipher) => {
-                let payload = Payload {
-                    msg: plaintext_chunk,
-                    aad: &aad,
-                };
-                let mut nonce24 = [0u8; 24];
-                nonce24[..12].copy_from_slice(&nonce12);
-                nonce24[12..24].copy_from_slice(&self.header.file_salt[..12]);
-                cipher
-                    .encrypt((&nonce24).into(), payload)
-                    .map_err(|_| StreamError::AuthFailed(chunk_index))
-            }
-            CachedAead::AesGcm(key) => {
-                let mut buf = Vec::with_capacity(plaintext_chunk.len() + MDOCSTR2_TAG_LEN);
-                buf.extend_from_slice(plaintext_chunk);
-                key.seal_in_place_append_tag(
-                    AwsNonce::assume_unique_for_key(nonce12),
-                    Aad::from(&aad),
-                    &mut buf,
-                )
-                .map_err(|_| StreamError::AuthFailed(chunk_index))?;
-                Ok(buf)
-            }
-        }
+        let mut buf = Vec::with_capacity(plaintext_chunk.len() + MDOCSTR2_TAG_LEN);
+        buf.extend_from_slice(plaintext_chunk);
+        self.aead
+            .seal_in_place_append_tag(
+                AwsNonce::assume_unique_for_key(nonce12),
+                Aad::from(&aad),
+                &mut buf,
+            )
+            .map_err(|_| StreamError::AuthFailed(chunk_index))?;
+        Ok(buf)
     }
 
     /// Decrypts a single ciphertext chunk (`plaintext || 16B tag`) at `chunk_index` in O(1) time.
@@ -338,33 +309,18 @@ impl MdocStreamCipher {
         nonce12[11] = u8::from(is_final);
         let aad = self.chunk_aad(chunk_index, is_final);
 
-        match &self.aead {
-            CachedAead::XChaCha(cipher) => {
-                let payload = Payload {
-                    msg: ciphertext_chunk,
-                    aad: &aad,
-                };
-                let mut nonce24 = [0u8; 24];
-                nonce24[..12].copy_from_slice(&nonce12);
-                nonce24[12..24].copy_from_slice(&self.header.file_salt[..12]);
-                cipher
-                    .decrypt((&nonce24).into(), payload)
-                    .map_err(|_| StreamError::AuthFailed(chunk_index))
-            }
-            CachedAead::AesGcm(key) => {
-                let mut buf = ciphertext_chunk.to_vec();
-                let pt_len = key
-                    .open_in_place(
-                        AwsNonce::assume_unique_for_key(nonce12),
-                        Aad::from(&aad),
-                        &mut buf,
-                    )
-                    .map_err(|_| StreamError::AuthFailed(chunk_index))?
-                    .len();
-                buf.truncate(pt_len);
-                Ok(buf)
-            }
-        }
+        let mut buf = ciphertext_chunk.to_vec();
+        let pt_len = self
+            .aead
+            .open_in_place(
+                AwsNonce::assume_unique_for_key(nonce12),
+                Aad::from(&aad),
+                &mut buf,
+            )
+            .map_err(|_| StreamError::AuthFailed(chunk_index))?
+            .len();
+        buf.truncate(pt_len);
+        Ok(buf)
     }
 
     /// Computes exact byte offset `(file_offset, chunk_ct_len, is_final)` for O(1) random-access read.
@@ -716,52 +672,59 @@ mod tests {
     }
 
     #[test]
-    fn aes_and_xchacha_o1_seek_and_tamper_rejection() {
+    fn header_rejects_unsupported_algorithm_id() {
+        let mut bytes = MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm)
+            .unwrap()
+            .to_bytes();
+        assert_eq!(bytes[8], 2);
+        bytes[8] = 1;
+        assert!(matches!(
+            MdocStreamHeader::parse(&bytes),
+            Err(StreamError::UnsupportedAlgorithm(1))
+        ));
+    }
+
+    #[test]
+    fn o1_seek_and_tamper_rejection() {
         let master = [0x42u8; 32];
         let pt = vec![0x5Au8; MDOCSTR2_CHUNK_PLAIN_LEN * 2 + 321];
         let sha = test_digest(&pt);
 
-        for alg in [
-            StreamAlgorithm::XChaCha20Poly1305,
-            StreamAlgorithm::Aes256Gcm,
-        ] {
-            let hdr = MdocStreamHeader::generate(alg).unwrap();
-            let cipher = MdocStreamCipher::new(&master, hdr, sha).unwrap();
-            let ct = cipher.encrypt_all(&pt).unwrap();
+        let hdr = MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm).unwrap();
+        let cipher = MdocStreamCipher::new(&master, hdr, sha).unwrap();
+        let ct = cipher.encrypt_all(&pt).unwrap();
 
-            assert_eq!(cipher.decrypt_all(&ct).unwrap(), pt);
+        assert_eq!(cipher.decrypt_all(&ct).unwrap(), pt);
 
-            let (off1, len1, fin1) = MdocStreamCipher::chunk_byte_range(pt.len(), 1).unwrap();
-            assert!(!fin1);
-            let c1 = cipher
-                .open_chunk(1, fin1, &ct[off1 as usize..off1 as usize + len1])
-                .unwrap();
-            assert_eq!(
-                c1,
-                &pt[MDOCSTR2_CHUNK_PLAIN_LEN..MDOCSTR2_CHUNK_PLAIN_LEN * 2]
-            );
+        let (off1, len1, fin1) = MdocStreamCipher::chunk_byte_range(pt.len(), 1).unwrap();
+        assert!(!fin1);
+        let c1 = cipher
+            .open_chunk(1, fin1, &ct[off1 as usize..off1 as usize + len1])
+            .unwrap();
+        assert_eq!(
+            c1,
+            &pt[MDOCSTR2_CHUNK_PLAIN_LEN..MDOCSTR2_CHUNK_PLAIN_LEN * 2]
+        );
 
-            let (off2, len2, fin2) = MdocStreamCipher::chunk_byte_range(pt.len(), 2).unwrap();
-            assert!(fin2);
-            let c2 = cipher
-                .open_chunk(2, fin2, &ct[off2 as usize..off2 as usize + len2])
-                .unwrap();
-            assert_eq!(c2, &pt[MDOCSTR2_CHUNK_PLAIN_LEN * 2..]);
+        let (off2, len2, fin2) = MdocStreamCipher::chunk_byte_range(pt.len(), 2).unwrap();
+        assert!(fin2);
+        let c2 = cipher
+            .open_chunk(2, fin2, &ct[off2 as usize..off2 as usize + len2])
+            .unwrap();
+        assert_eq!(c2, &pt[MDOCSTR2_CHUNK_PLAIN_LEN * 2..]);
 
-            let mut tampered = ct.clone();
-            tampered[MDOCSTR2_HEADER_LEN + 100] ^= 0x01;
-            assert!(matches!(
-                cipher.decrypt_all(&tampered),
-                Err(StreamError::AuthFailed(0))
-            ));
+        let mut tampered = ct.clone();
+        tampered[MDOCSTR2_HEADER_LEN + 100] ^= 0x01;
+        assert!(matches!(
+            cipher.decrypt_all(&tampered),
+            Err(StreamError::AuthFailed(0))
+        ));
 
-            let truncated =
-                &ct[..MDOCSTR2_HEADER_LEN + MDOCSTR2_CHUNK_PLAIN_LEN + MDOCSTR2_TAG_LEN];
-            assert!(matches!(
-                cipher.decrypt_all(truncated),
-                Err(StreamError::AuthFailed(0))
-            ));
-        }
+        let truncated = &ct[..MDOCSTR2_HEADER_LEN + MDOCSTR2_CHUNK_PLAIN_LEN + MDOCSTR2_TAG_LEN];
+        assert!(matches!(
+            cipher.decrypt_all(truncated),
+            Err(StreamError::AuthFailed(0))
+        ));
 
         let pt3: Vec<u8> = (0..(MDOCSTR2_CHUNK_PLAIN_LEN * 3))
             .map(|i| (i % 251) as u8)
@@ -769,7 +732,7 @@ mod tests {
         let sha3 = test_digest(&pt3);
         let cipher3 = MdocStreamCipher::new(
             &master,
-            MdocStreamHeader::generate(StreamAlgorithm::XChaCha20Poly1305).unwrap(),
+            MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm).unwrap(),
             sha3,
         )
         .unwrap();
@@ -856,13 +819,12 @@ mod tests {
         #[test]
         fn prop_mdocstr2_roundtrip_and_tamper_rejected(
             data in proptest::collection::vec(any::<u8>(), 0..=(MDOCSTR2_CHUNK_PLAIN_LEN * 2 + 512)),
-            use_aes in any::<bool>(),
             flip_idx_seed in any::<usize>(),
         ) {
             let master = [0x33u8; 32];
             let sha = test_digest(&data);
-            let alg = if use_aes { StreamAlgorithm::Aes256Gcm } else { StreamAlgorithm::XChaCha20Poly1305 };
-            let cipher = MdocStreamCipher::new(&master, MdocStreamHeader::generate(alg).unwrap(), sha).unwrap();
+            let header = MdocStreamHeader::generate(StreamAlgorithm::Aes256Gcm).unwrap();
+            let cipher = MdocStreamCipher::new(&master, header, sha).unwrap();
             let ct = cipher.encrypt_all(&data).unwrap();
             prop_assert_eq!(cipher.decrypt_all(&ct).unwrap(), data);
 
