@@ -477,11 +477,10 @@ pub(super) fn process_page_with_ocr(
         }
     }
 
-    if let Some(ref bc) = found_barcode {
-        page_text_spans.push(PdfTextSpan {
-            text: bc.raw_payload.clone(),
-            bbox_norm: [0.05, 0.90, 0.45, 0.95],
-        });
+    if let Some(ref bc) = found_barcode
+        && let Some(span) = super::barcode_text_span_if_searchable(bc, job.barcode_hint_bbox_norm)
+    {
+        page_text_spans.push(span);
     }
 
     let meta = StreamingPdfPageMeta {
