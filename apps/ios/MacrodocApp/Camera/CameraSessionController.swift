@@ -33,6 +33,8 @@ public final class CameraSessionController: NSObject, ObservableObject {
     let opticalLock = OSAllocatedUnfairLock(initialState: OpticalSensorSnapshot())
     /// Throttles viewfinder CV/telemetry inference to `<= 20 Hz` (`50 ms`) to save battery/thermals.
     let viewfinderLastNsLock = OSAllocatedUnfairLock(initialState: UInt64(0))
+    /// Tracks whether a modal overlay (Vault, Viewer, Batch Review, Settings) has paused capture + IMU.
+    let overlayPausedLock = OSAllocatedUnfairLock(initialState: false)
 
     // Published scanner UI state (shutter, profile, review flags)
     @Published public var isSessionRunning: Bool = false
@@ -58,15 +60,6 @@ public final class CameraSessionController: NSObject, ObservableObject {
     /// wait for zero so a save never exports a batch that is still gaining pages.
     var pendingPipelineJobs = 0
 
-    private static let isoDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .iso8601)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(secondsFromGMT: 0)
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
     public init(spoolRootURL: URL) {
         self.engineBox = EngineHandleBox(spoolRoot: spoolRootURL.path)
         super.init()
@@ -79,6 +72,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
     // MARK: - Session Setup, LiDAR dToF & 1.5x ROI / f/2.8 Control
 
     public func startCameraIfAuthorized() {
+        guard !overlayPausedLock.withLock({ $0 }) else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             configureAndStartSession()
@@ -86,6 +80,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
             Task { @MainActor [weak self] in
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
                 guard let self else { return }
+                guard !self.overlayPausedLock.withLock({ $0 }) else { return }
                 if granted {
                     self.configureAndStartSession()
                 } else {
@@ -107,6 +102,26 @@ public final class CameraSessionController: NSObject, ObservableObject {
                 self?.isSessionRunning = false
             }
         }
+    }
+
+    /// Stops both `AVCaptureSession` and 200 Hz `CMMotionManager` updates whenever a modal overlay
+    /// (Vault, Viewer, Batch Review, Settings) covers the viewfinder.
+    public func pauseCaptureForOverlay() {
+        overlayPausedLock.withLock { $0 = true }
+        dwellStartTime = nil
+        if motionManager.isDeviceMotionActive {
+            motionManager.stopDeviceMotionUpdates()
+        }
+        stopCamera()
+    }
+
+    /// Resumes `CMMotionManager` and `AVCaptureSession` once all overlays dismiss.
+    public func resumeCaptureAfterOverlay() {
+        overlayPausedLock.withLock { $0 = false }
+        if !motionManager.isDeviceMotionActive {
+            configureGyroRing()
+        }
+        startCameraIfAuthorized()
     }
 
     private func configureAndStartSession() {
@@ -201,6 +216,16 @@ public final class CameraSessionController: NSObject, ObservableObject {
                 Task { @MainActor [weak self] in
                     self?.videoDevice = capturedDevice
                 }
+            }
+
+            guard !self.overlayPausedLock.withLock({ $0 }) else {
+                if session.isRunning {
+                    session.stopRunning()
+                }
+                Task { @MainActor [weak self] in
+                    self?.isSessionRunning = false
+                }
+                return
             }
 
             if !session.isRunning {
@@ -356,15 +381,15 @@ public final class CameraSessionController: NSObject, ObservableObject {
         }
     }
 
-    /// One-tap `"Save"`, run on `pipelineQueue`:
-    /// Atomically exports and commits directly to `SQLCipher`/`CAS`/`outbox_spool` via `macrodocControlSaveBatch`
-    /// with `batch_uuid` idempotency and zero plaintext staging PDFs on flash.
+    /// One-tap local-first `"Save"`, run on `pipelineQueue`:
+    /// Atomically exports PDF/A-3u and commits directly to `SQLCipher`/`CAS` (plus `outbox_spool`
+    /// only when an explicit `syncTarget` is configured) via `macrodocControlSaveBatch`.
     @discardableResult
     public func saveCurrentBatchAsPdfA(
         keystore: IosKeystoreBridge,
         title: String? = nil,
-        targetId: String = "default-paperless",
-        targetKind: FfiSyncTargetKind = .paperlessNgx
+        docDateIso: String = "",
+        syncTarget: FfiSyncTargetRef? = nil
     ) async -> FfiCommitSummary? {
         guard !capturedPages.isEmpty, pendingPipelineJobs == 0 else { return nil }
         if !keystore.isUnlocked {
@@ -377,7 +402,9 @@ public final class CameraSessionController: NSObject, ObservableObject {
 
         let batchUuid: String
         do {
-            try keystore.ensureOutboxOpen()
+            if syncTarget != nil {
+                try keystore.ensureOutboxOpen()
+            }
             if let existingUuid = currentBatchUuid {
                 batchUuid = existingUuid
             } else {
@@ -393,13 +420,15 @@ public final class CameraSessionController: NSObject, ObservableObject {
             return nil
         }
 
-        let docDate = Self.isoDateFormatter.string(from: Date())
-        let batchTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveTitle = batchTitle.flatMap { $0.isEmpty ? nil : $0 } ?? "Scan \(docDate)"
+        let effectiveTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let batchOrigin: FfiDocumentOrigin =
+            capturedPages.allSatisfy(\.isImportedImage) ? .importImage : .scan
+        let localeCurrency = Locale.current.currency?.identifier
+        let localeHintDmy = Self.inferLocaleHintDmy()
         let engine = engineBox
         let engineHandle = UInt64(UInt(bitPattern: engine.ptr))
         let vaultRoot = keystore.roots.vaultRoot.path
-        let outboxRoot = keystore.roots.outboxRoot.path
+        let outboxRoot: String? = syncTarget != nil ? keystore.roots.outboxRoot.path : nil
 
         pendingPipelineJobs += 1
         let outcome: BatchSaveOutcome = await withCheckedContinuation { continuation in
@@ -412,9 +441,11 @@ public final class CameraSessionController: NSObject, ObservableObject {
                         spec: FfiSaveBatchSpec(
                             batchUuid: batchUuid,
                             title: effectiveTitle,
-                            docDateIso: docDate,
-                            targetId: targetId,
-                            targetKind: targetKind
+                            docDateIso: docDateIso,
+                            syncTarget: syncTarget,
+                            localeCurrency: localeCurrency,
+                            localeHintDmy: localeHintDmy,
+                            origin: batchOrigin
                         )
                     )
                     continuation.resume(returning: .committed(summary))
@@ -431,7 +462,11 @@ public final class CameraSessionController: NSObject, ObservableObject {
             lastSavedPdfURL = nil
             lastCommittedSummary = summary
             currentBatchUuid = nil
-            statusBanner = "Committed \(summary.deterministicFilename) to vault & outbox."
+            if let filename = summary.deterministicFilename, summary.jobId != nil {
+                statusBanner = "Saved \(filename) to vault & outbox."
+            } else {
+                statusBanner = "Saved to encrypted vault."
+            }
             clearBatch()
             return summary
         case .failed(let message):

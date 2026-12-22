@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Two-plane mobile FFI boundary:
-//! - Data plane ([`frame_plane`] and [`android_jni`]): 15 zero-copy hardware buffer / POSIX FD
-//!   `extern "C"` functions (`include/macrodoc_frame_ffi.h`) plus direct Rust Android `JNI` exports.
-//! - Control plane (`uniffi`): strictly `< 10 Hz`, `< 4 KiB` configuration, ULID, metadata,
-//!   hybrid search hits, model-pack status, and sync outbox commands. Zero pixels, tensors,
-//!   displacement grids, or PDF bytes ever cross `RustBuffer`.
+//! - Data plane ([`frame_plane`] and [`android_jni`]): zero-copy hardware buffer, vault RAM/FD
+//!   streaming, Hold-to-Compare, and POSIX FD `extern "C"` ABI (`include/macrodoc_frame_ffi.h`)
+//!   plus direct Rust Android `JNI` exports.
+//! - Control plane (`uniffi`): `< 10 Hz`, paginated `<= 64 KiB` metadata, gallery queries,
+//!   document inspector/curation, model-pack status, and sync outbox commands. Zero pixels,
+//!   tensors, displacement grids, or PDF bytes ever cross `RustBuffer`.
 
 pub mod android_jni;
+pub mod android_vault_jni;
 pub mod frame_plane;
 
+mod control_curation;
 mod control_outbox;
 mod control_packs;
 mod control_vault;
@@ -99,6 +102,35 @@ pub enum FfiCaptureProfile {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiDocumentOrigin {
+    Scan,
+    ImportPdf,
+    ImportImage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiExtractionStatus {
+    Verified,
+    CandidatePrefill,
+    NeedsReview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFieldReviewState {
+    Machine,
+    UserConfirmed,
+    UserEdited,
+    UserDismissed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiFieldReviewAction {
+    Confirm,
+    Edit { value: String },
+    Dismiss,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiSyncTargetKind {
     PaperlessNgx,
     GitInbox,
@@ -146,15 +178,126 @@ pub struct FfiVaultStatus {
     pub recovery_configured: bool,
 }
 
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct FfiDocumentQueryFilter {
+    pub query: String,
+    pub needs_review_only: bool,
+    pub has_barcode_only: bool,
+    pub tag: Option<String>,
+    pub origin: Option<FfiDocumentOrigin>,
+    pub date_from: Option<String>,
+    pub date_to: Option<String>,
+    pub min_amount_minor: Option<i64>,
+    pub max_amount_minor: Option<i64>,
+    pub currency: Option<String>,
+    pub reference_date_iso: Option<String>,
+    pub cursor_doc_date: Option<String>,
+    pub cursor_doc_rowid: Option<i64>,
+    pub limit: u32,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiSearchHit {
+pub struct FfiDocumentListItem {
+    pub doc_rowid: i64,
     pub doc_id: String,
     pub title: String,
     pub doc_date: String,
+    pub page_count: u32,
+    pub origin: FfiDocumentOrigin,
+    pub has_embedded_af: bool,
+    pub has_digital_sig: bool,
+    pub local_pdf_resident: bool,
+    pub has_page1_preview: bool,
+    pub needs_review: bool,
+    pub ocr_pending: bool,
+    pub tags: Vec<String>,
+    pub primary_total_display: Option<String>,
     pub snippet: String,
     pub rrf_score: f64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiDocumentQueryPage {
+    pub items: Vec<FfiDocumentListItem>,
+    pub next_cursor_doc_date: Option<String>,
+    pub next_cursor_doc_rowid: Option<i64>,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiExtractedFieldView {
+    pub field_id: i64,
+    pub field_kind: String,
+    pub status: FfiExtractionStatus,
+    pub review_state: FfiFieldReviewState,
+    pub verbatim_ocr_span: String,
+    pub user_override_value: Option<String>,
+    pub currency_code: Option<String>,
+    pub amount_minor_units: Option<i64>,
+    pub decimal_scale: Option<i64>,
+    pub norm_date: Option<String>,
+    pub norm_code: Option<String>,
+    pub page_num: u32,
+    pub validator_passed: String,
+    pub reviewed_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiBarcodeView {
+    pub barcode_id: i64,
+    pub page_num: u32,
+    pub symbology: String,
+    pub raw_payload: String,
+    pub has_raw_bytes: bool,
+    pub has_mandatory_checksum: bool,
+    pub parity_verified: bool,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiDocumentDetail {
+    pub doc_id: String,
+    pub title: String,
+    pub slug: String,
+    pub doc_date: String,
+    pub correspondent_name: Option<String>,
+    pub doc_type_name: Option<String>,
+    pub page_count: u32,
+    pub origin: FfiDocumentOrigin,
+    pub has_embedded_af: bool,
+    pub has_digital_sig: bool,
     pub local_pdf_resident: bool,
+    pub pdf_bytes_len: u64,
+    pub sync_filename_stem: Option<String>,
+    pub created_at_ms: i64,
+    pub updated_at_ms: i64,
+    pub tags: Vec<String>,
     pub needs_review: bool,
+    pub ocr_pending: bool,
+    pub fields: Vec<FfiExtractedFieldView>,
+    pub barcodes: Vec<FfiBarcodeView>,
+    pub page_preview_available: Vec<bool>,
+}
+
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct FfiMetadataUpdateRequest {
+    pub title: Option<String>,
+    pub doc_date: Option<String>,
+    pub correspondent_name: Option<String>,
+    pub doc_type_name: Option<String>,
+    pub tags: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiDeleteDocumentOutcome {
+    pub deleted: bool,
+    pub tombstoned_blobs: u32,
+    pub reclaimed_bytes: u64,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSyncTargetRef {
+    pub target_id: String,
+    pub target_kind: FfiSyncTargetKind,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -228,16 +371,18 @@ pub struct FfiSaveBatchSpec {
     pub batch_uuid: String,
     pub title: String,
     pub doc_date_iso: String,
-    pub target_id: String,
-    pub target_kind: FfiSyncTargetKind,
+    pub sync_target: Option<FfiSyncTargetRef>,
+    pub locale_currency: Option<String>,
+    pub locale_hint_dmy: Option<bool>,
+    pub origin: Option<FfiDocumentOrigin>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiCommitSummary {
     pub doc_id: String,
     pub pdf_sha256: String,
-    pub job_id: String,
-    pub deterministic_filename: String,
+    pub job_id: Option<String>,
+    pub deterministic_filename: Option<String>,
     pub plaintext_bytes: u64,
     pub staging_wiped: bool,
 }
@@ -322,12 +467,75 @@ pub fn macrodoc_control_lock_vault(vault_root: String) -> Result<(), FfiControlE
 }
 
 #[uniffi::export]
-pub fn macrodoc_control_search_vault(
+pub fn macrodoc_control_query_documents(
     vault_root: String,
-    query: String,
-    limit: u32,
-) -> Result<Vec<FfiSearchHit>, FfiControlError> {
-    control_vault::search_vault(vault_root, query, limit)
+    filter: FfiDocumentQueryFilter,
+) -> Result<FfiDocumentQueryPage, FfiControlError> {
+    control_curation::query_documents(vault_root, filter)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_list_vault_tags(
+    vault_root: String,
+) -> Result<Vec<String>, FfiControlError> {
+    control_curation::list_vault_tags(vault_root)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_get_document_detail(
+    vault_root: String,
+    doc_id: String,
+) -> Result<Option<FfiDocumentDetail>, FfiControlError> {
+    control_curation::get_document_detail(vault_root, doc_id)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_update_document_metadata(
+    vault_root: String,
+    doc_id: String,
+    update: FfiMetadataUpdateRequest,
+) -> Result<FfiDocumentDetail, FfiControlError> {
+    control_curation::update_document_metadata(vault_root, doc_id, update)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_review_extracted_field(
+    vault_root: String,
+    doc_id: String,
+    field_id: i64,
+    action: FfiFieldReviewAction,
+) -> Result<FfiDocumentDetail, FfiControlError> {
+    control_curation::review_extracted_field(vault_root, doc_id, field_id, action)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_delete_document(
+    vault_root: String,
+    doc_id: String,
+) -> Result<FfiDeleteDocumentOutcome, FfiControlError> {
+    control_curation::delete_document(vault_root, doc_id)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_enqueue_document_sync(
+    vault_root: String,
+    outbox_root: String,
+    doc_id: String,
+    target: FfiSyncTargetRef,
+) -> Result<FfiSyncJobSummary, FfiControlError> {
+    control_curation::enqueue_document_sync(vault_root, outbox_root, doc_id, target)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_suggest_share_filename(title: String, doc_date: String) -> String {
+    control_curation::suggest_share_filename(title, doc_date)
+}
+
+#[uniffi::export]
+pub fn macrodoc_control_cancel_legacy_placeholder_outbox_jobs(
+    outbox_root: String,
+) -> Result<u32, FfiControlError> {
+    control_curation::cancel_legacy_placeholder_outbox_jobs(outbox_root)
 }
 
 #[uniffi::export]
@@ -437,7 +645,7 @@ pub fn macrodoc_control_remove_model_pack(
 pub fn macrodoc_control_save_batch(
     engine_handle: u64,
     vault_root: String,
-    outbox_root: String,
+    outbox_root: Option<String>,
     spec: FfiSaveBatchSpec,
 ) -> Result<FfiCommitSummary, FfiControlError> {
     control_vault::save_batch(engine_handle, vault_root, outbox_root, spec)
@@ -491,15 +699,6 @@ pub fn macrodoc_control_drain_hpke_ingress_dir(
     ingress_dir: String,
 ) -> Result<u32, FfiControlError> {
     control_vault::drain_hpke_ingress_dir(vault_root, outbox_root, ingress_dir)
-}
-
-#[uniffi::export]
-pub fn macrodoc_control_export_vault_pdf(
-    vault_root: String,
-    doc_id: String,
-    out_path: String,
-) -> Result<u64, FfiControlError> {
-    control_vault::export_vault_pdf(vault_root, doc_id, out_path)
 }
 
 #[uniffi::export]

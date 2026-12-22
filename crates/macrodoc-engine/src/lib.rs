@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Core application orchestration across ten modules:
-//! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline.
+//! Core application orchestration across twelve modules:
+//! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline & Hold-to-Compare.
 //! - [`document_record`]: canonical `macrodoc.record.v1` JSON payload embedded as `/AF` `macrodoc.json`.
+//! - [`pdf_scrub`]: lossless `PDF/A-3u -> PDF/A-2u` clean-share metadata scrubber for Macrodoc scans.
+//! - [`image_import`]: EXIF-stripped image import (`fileImporter` / `OpenDocument` / ShareExt `MDOCIMG1`).
 //! - [`memory_governor`]: OS-pressure memory and thermal backpressure state machine.
 //! - [`model_packs`]: signed out-of-Git model-pack verification, LAN mirror fetch, and atomic install.
 //! - [`outbox`]: persistent after-first-unlock (`AFU`) upload queue with forward-secure payload shredding.
@@ -14,11 +16,13 @@
 #![forbid(unsafe_code)]
 
 pub mod document_record;
+pub mod image_import;
 pub mod memory_governor;
 pub mod model_packs;
 pub mod outbox;
 pub mod page_pipeline;
 pub mod pdf_import;
+pub mod pdf_scrub;
 pub mod sync_git;
 pub mod sync_paperless;
 pub mod transport_tls;
@@ -28,6 +32,10 @@ pub use document_record::{
     BarcodeRecordV1, CaptureProvenanceV1, DOCUMENT_RECORD_SCHEMA_V1, DocumentRecordBuildInput,
     DocumentRecordV1, MACRODOC_RECORD_DESCRIPTION, MACRODOC_RECORD_FILENAME, MACRODOC_RECORD_MIME,
     PageRecordV1, ReviewHazardV1, VerifiedExtractionV1, round4,
+};
+pub use image_import::{
+    IMPORT_IMAGE_MAGIC, MAX_IMPORT_IMAGE_EDGE_PX, MAX_IMPORT_IMAGE_PIXELS,
+    ingest_rgb8_image_to_vault, parse_import_image_blob,
 };
 pub use memory_governor::{
     GovernorError, MemoryGovernor, PHASE3_DIRTY_RSS_CEILING_BYTES, PipelinePhase,
@@ -55,7 +63,8 @@ pub use page_pipeline::{
     PipelineRuntime, PreparedPageJob, RESIDENT_BATCH_SOURCE_CAP_BYTES, SPOOL_STRIP_ROWS,
     SpooledSourceStrip, build_page_illumination, downsample_rgb8_nearest,
     execute_prepared_pipeline, grid_in_proxy_space, prepare_page_from_rgb8,
-    run_rgb8_pages_pipeline, run_rgb8_pages_pipeline_with_options, spool_rgb8_strips,
+    render_aligned_compare_pair_rgba8, run_rgb8_pages_pipeline,
+    run_rgb8_pages_pipeline_with_options, spool_rgb8_strips,
 };
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use pdf_import::inspect_and_import_pdf;
@@ -64,14 +73,16 @@ pub use pdf_import::{
     MAX_IMPORT_PDF_BYTES, MAX_IMPORT_STREAM_BYTES, PdfImportAudit, PdfImportError,
     extract_associated_file_bytes, inspect_and_audit_pdf, inspect_and_render_first_page_preview,
 };
+pub use pdf_scrub::{PdfScrubError, PdfScrubMode, scrub_macrodoc_pdf_to_2u};
 pub use transport_tls::{
     HomeServerTlsProfile, SsrfPolicy, SsrfSafeDnsResolver, TransportTlsError,
     build_hardened_reqwest_client, compute_cert_spki_pin_sha256, extract_x509_spki_der,
     validate_outbound_https_url, validate_outbound_https_url_with_policy, validate_resolved_ip,
 };
 pub use vault_ops::{
-    CommitSummary, FlushSummary, RestoredBackupMeta, SaveBatchArgs, SweepSummary, VaultOpError,
-    create_paperless_tag_approved, drain_hpke_ingress, drain_hpke_ingress_dir,
-    export_recovery_backup, export_vault_pdf, flush_outbox, parse_uuid_16, restore_recovery_backup,
-    save_batch, sweep_orphans,
+    CommitSummary, FlushSummary, RestoredBackupMeta, SaveBatchArgs, SaveSyncTarget, SweepSummary,
+    VaultOpError, cancel_legacy_placeholder_outbox_jobs, create_paperless_tag_approved,
+    drain_hpke_ingress, drain_hpke_ingress_dir, enqueue_document_sync, export_recovery_backup,
+    flush_outbox, parse_uuid_16, read_vault_page_preview_webp, read_vault_pdf_bytes,
+    restore_recovery_backup, save_batch, sweep_orphans,
 };

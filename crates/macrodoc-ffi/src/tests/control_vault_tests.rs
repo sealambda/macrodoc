@@ -1,15 +1,40 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use std::ffi::CString;
+use std::os::fd::AsRawFd;
+
+use crate::frame_plane::macrodoc_vault_stream_pdf_to_fd;
 use crate::{
-    FfiControlError, FfiSaveBatchSpec, FfiSyncTargetKind, MODELS_ROOT_TEST_MUTEX,
-    macrodoc_control_create_paperless_tag_approved, macrodoc_control_drain_hpke_ingress,
-    macrodoc_control_drain_hpke_ingress_dir, macrodoc_control_export_recovery_backup,
-    macrodoc_control_export_vault_pdf, macrodoc_control_flush_outbox,
+    FfiControlError, FfiDocumentQueryFilter, FfiSaveBatchSpec, FfiSyncTargetKind, FfiSyncTargetRef,
+    MODELS_ROOT_TEST_MUTEX, macrodoc_control_create_paperless_tag_approved,
+    macrodoc_control_drain_hpke_ingress, macrodoc_control_drain_hpke_ingress_dir,
+    macrodoc_control_export_recovery_backup, macrodoc_control_flush_outbox,
     macrodoc_control_ingress_public_key, macrodoc_control_lock_vault,
-    macrodoc_control_preview_git_inbox_relpath, macrodoc_control_restore_recovery_backup,
-    macrodoc_control_save_batch, macrodoc_control_search_vault, macrodoc_control_sweep_orphans,
-    macrodoc_control_sync_capabilities,
+    macrodoc_control_preview_git_inbox_relpath, macrodoc_control_query_documents,
+    macrodoc_control_restore_recovery_backup, macrodoc_control_save_batch,
+    macrodoc_control_sweep_orphans, macrodoc_control_sync_capabilities,
 };
+
+#[expect(
+    unsafe_code,
+    reason = "Test helper invokes exported C ABI macrodoc_vault_stream_pdf_to_fd"
+)]
+fn stream_vault_pdf_to_path(
+    vault_root: &str,
+    doc_id: &str,
+    out_path: &std::path::Path,
+    scrub: u32,
+) -> usize {
+    let f = std::fs::File::create(out_path).unwrap();
+    let root_c = CString::new(vault_root).unwrap();
+    let id_c = CString::new(doc_id).unwrap();
+    // SAFETY: `root_c` and `id_c` are NUL-terminated UTF-8 and `f` is a writable open FD.
+    let rc = unsafe {
+        macrodoc_vault_stream_pdf_to_fd(root_c.as_ptr(), id_c.as_ptr(), f.as_raw_fd(), scrub)
+    };
+    assert_eq!(rc, 0, "macrodoc_vault_stream_pdf_to_fd failed with {rc}");
+    std::fs::metadata(out_path).unwrap().len() as usize
+}
 
 use super::{TempTestDir, TestVaultEnv, capture_single_barcode_page, init_test_vault_and_outbox};
 
@@ -151,9 +176,16 @@ fn exercise_recovery_backup_roundtrip(
     assert!(restored.cas_blob_count >= 3);
     assert_eq!(restored.k_vault_bytes, k_vault_raw.to_vec());
 
-    let post_hits =
-        macrodoc_control_search_vault(env.vault_root_str.clone(), "Acme".to_owned(), 10).unwrap();
-    assert_eq!(post_hits.len(), 1);
+    let post_hits = macrodoc_control_query_documents(
+        env.vault_root_str.clone(),
+        FfiDocumentQueryFilter {
+            query: "Acme".to_owned(),
+            limit: 10,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(post_hits.items.len(), 1);
 }
 
 #[test]
@@ -180,13 +212,18 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
         macrodoc_control_save_batch(
             eng.raw_handle(),
             env.vault_root_str.clone(),
-            env.outbox_root_str.clone(),
+            Some(env.outbox_root_str.clone()),
             FfiSaveBatchSpec {
                 batch_uuid: "../evil".to_owned(),
                 title: "Evil".to_owned(),
                 doc_date_iso: "2026-12-11".to_owned(),
-                target_id: "paperless-home".to_owned(),
-                target_kind: FfiSyncTargetKind::PaperlessNgx,
+                sync_target: Some(FfiSyncTargetRef {
+                    target_id: "paperless-home".to_owned(),
+                    target_kind: FfiSyncTargetKind::PaperlessNgx,
+                }),
+                locale_currency: Some("USD".to_owned()),
+                locale_hint_dmy: None,
+                origin: None,
             },
         ),
         Err(FfiControlError::InvalidIdentifier(_))
@@ -196,13 +233,18 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
         batch_uuid: "batch-uuid-01TEST".to_owned(),
         title: "Acme Hardware Receipt".to_owned(),
         doc_date_iso: "2026-12-11".to_owned(),
-        target_id: "paperless-home".to_owned(),
-        target_kind: FfiSyncTargetKind::PaperlessNgx,
+        sync_target: Some(FfiSyncTargetRef {
+            target_id: "paperless-home".to_owned(),
+            target_kind: FfiSyncTargetKind::PaperlessNgx,
+        }),
+        locale_currency: Some("USD".to_owned()),
+        locale_hint_dmy: None,
+        origin: None,
     };
     let committed = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str.clone(),
-        env.outbox_root_str.clone(),
+        Some(env.outbox_root_str.clone()),
         spec.clone(),
     )
     .unwrap();
@@ -210,7 +252,7 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
     let retried = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str.clone(),
-        env.outbox_root_str.clone(),
+        Some(env.outbox_root_str.clone()),
         spec,
     )
     .unwrap();
@@ -219,23 +261,30 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
     assert_eq!(retried.pdf_sha256, committed.pdf_sha256);
     drop(eng);
 
-    let hits =
-        macrodoc_control_search_vault(env.vault_root_str.clone(), "Acme".to_owned(), 10).unwrap();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].doc_id, committed.doc_id);
+    let hits = macrodoc_control_query_documents(
+        env.vault_root_str.clone(),
+        FfiDocumentQueryFilter {
+            query: "Acme".to_owned(),
+            limit: 10,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(hits.items.len(), 1);
+    assert_eq!(hits.items[0].doc_id, committed.doc_id);
 
     exercise_paperless_mock_flush(
         &env.vault_root_str,
         &env.outbox_root_str,
-        &committed.deterministic_filename,
+        committed.deterministic_filename.as_deref().unwrap(),
     );
 
-    let sample_pdf = macrodoc_control_export_vault_pdf(
-        env.vault_root_str.clone(),
-        committed.doc_id.clone(),
-        tmp.join("export_check.pdf").to_string_lossy().into_owned(),
-    )
-    .unwrap();
+    let sample_pdf = stream_vault_pdf_to_path(
+        &env.vault_root_str,
+        &committed.doc_id,
+        &tmp.join("export_check.pdf"),
+        0,
+    );
     assert!(sample_pdf > 0);
     let import_hpke = env.outbox_root.join("staged_ingress/import_01TEST.hpke");
     std::fs::create_dir_all(import_hpke.parent().unwrap()).unwrap();
@@ -332,13 +381,18 @@ fn drain_hpke_ingress_dir_export_vault_pdf_and_sweep_orphans() {
     let committed = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str.clone(),
-        env.outbox_root_str.clone(),
+        Some(env.outbox_root_str.clone()),
         FfiSaveBatchSpec {
             batch_uuid: "batch-prev-uuid".to_owned(),
             title: "Preview Check".to_owned(),
             doc_date_iso: "2026-12-12".to_owned(),
-            target_id: "preview-target".to_owned(),
-            target_kind: FfiSyncTargetKind::PaperlessNgx,
+            sync_target: Some(FfiSyncTargetRef {
+                target_id: "preview-target".to_owned(),
+                target_kind: FfiSyncTargetKind::PaperlessNgx,
+            }),
+            locale_currency: None,
+            locale_hint_dmy: None,
+            origin: None,
         },
     )
     .unwrap();
@@ -346,13 +400,9 @@ fn drain_hpke_ingress_dir_export_vault_pdf_and_sweep_orphans() {
 
     let sample_pdf = read_verified_preview_and_pdf(&env, &committed.doc_id);
     let exported_path = tmp.join("exported_from_vault.pdf");
-    let n_bytes = macrodoc_control_export_vault_pdf(
-        env.vault_root_str.clone(),
-        committed.doc_id.clone(),
-        exported_path.to_string_lossy().into_owned(),
-    )
-    .unwrap();
-    assert_eq!(n_bytes as usize, sample_pdf.len());
+    let n_bytes =
+        stream_vault_pdf_to_path(&env.vault_root_str, &committed.doc_id, &exported_path, 0);
+    assert_eq!(n_bytes, sample_pdf.len());
     assert_eq!(std::fs::read(&exported_path).unwrap(), sample_pdf);
 
     std::fs::write(env.vault_root.join("staging/orphan_chk.part"), b"partial").unwrap();
@@ -412,16 +462,22 @@ fn save_batch_populates_ocr_pending_or_text_without_global_cache() {
     let committed = macrodoc_control_save_batch(
         eng.raw_handle(),
         env.vault_root_str,
-        env.outbox_root_str,
+        None,
         FfiSaveBatchSpec {
             batch_uuid: "batch-ocr-uuid".to_owned(),
             title: "Untitled Scan".to_owned(),
             doc_date_iso: "2026-12-12".to_owned(),
-            target_id: "paperless-home".to_owned(),
-            target_kind: FfiSyncTargetKind::PaperlessNgx,
+            sync_target: None,
+            locale_currency: Some("EUR".to_owned()),
+            locale_hint_dmy: Some(true),
+            origin: None,
         },
     )
     .unwrap();
+    assert!(
+        committed.job_id.is_none(),
+        "local-first save must not enqueue an outbox job"
+    );
     drop(eng);
 
     let conn = open_vault_db(&env.vault_root.join("db/macrodoc.sqlite"), &env.k_db).unwrap();

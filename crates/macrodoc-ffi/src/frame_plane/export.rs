@@ -19,6 +19,8 @@ use super::{MacrodocEngineHandle, StoredPage, engine_registry, resolve_ort_runti
 pub(super) fn export_engine_batch(
     eng: &MacrodocEngineHandle,
     title: &str,
+    locale_currency: Option<[u8; 3]>,
+    locale_hint_dmy: Option<bool>,
 ) -> Result<PipelineOutput, PipelineError> {
     let active_batch = *lock_unpoisoned(&eng.active_batch_session_id);
     let page_ids = {
@@ -95,10 +97,21 @@ pub(super) fn export_engine_batch(
         timestamp_utc_secs,
         ..BatchPipelineConfig::default()
     };
-    let ml_opts = MlPipelineOptions {
+    let mut ml_opts = MlPipelineOptions {
         ort: resolve_ort_runtime_config(),
         ..MlPipelineOptions::from_env()
     };
+    if let Some(ccy) = locale_currency {
+        ml_opts.currency = ccy;
+        ml_opts.decimal_scale = if matches!(&ccy, b"JPY" | b"KRW") {
+            0
+        } else {
+            2
+        };
+    }
+    if let Some(dmy) = locale_hint_dmy {
+        ml_opts.locale_hint_dmy = Some(dmy);
+    }
 
     let mut governor = lock_unpoisoned(&eng.governor);
     let mut tile_scheduler = lock_unpoisoned(&eng.tile_scheduler);
@@ -113,6 +126,8 @@ pub(super) fn export_engine_batch(
 pub(crate) fn export_active_batch_pipeline_output(
     engine_handle: u64,
     title: &str,
+    locale_currency: Option<[u8; 3]>,
+    locale_hint_dmy: Option<bool>,
 ) -> Result<(PipelineOutput, Vec<Vec<u8>>), macrodoc_engine::VaultOpError> {
     let eng = lock_unpoisoned(engine_registry())
         .get(&engine_handle)
@@ -173,14 +188,17 @@ pub(crate) fn export_active_batch_pipeline_output(
         }
         out
     };
-    let out = export_engine_batch(&eng, title).map_err(|e| match e {
-        PipelineError::EmptyPages => macrodoc_engine::VaultOpError::InvalidConfig(
-            "no captured pages in active batch".to_owned(),
-        ),
-        other => {
-            macrodoc_engine::VaultOpError::Unavailable(format!("batch export failed: {other}"))
-        }
-    })?;
+    let out =
+        export_engine_batch(&eng, title, locale_currency, locale_hint_dmy).map_err(
+            |e| match e {
+                PipelineError::EmptyPages => macrodoc_engine::VaultOpError::InvalidConfig(
+                    "no captured pages in active batch".to_owned(),
+                ),
+                other => macrodoc_engine::VaultOpError::Unavailable(format!(
+                    "batch export failed: {other}"
+                )),
+            },
+        )?;
     Ok((out, previews_webp))
 }
 

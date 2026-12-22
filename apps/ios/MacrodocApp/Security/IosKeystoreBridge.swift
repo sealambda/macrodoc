@@ -103,6 +103,14 @@ public struct VaultStorageRoots: Sendable {
     public var vaultUUIDURL: URL {
         macrodocRoot.appendingPathComponent("vault_uuid.txt", isDirectory: false)
     }
+
+    public var viewTmpRoot: URL {
+        vaultRoot.appendingPathComponent("view_tmp", isDirectory: true)
+    }
+
+    public var cleanShareRoot: URL {
+        vaultRoot.appendingPathComponent("clean_share", isDirectory: true)
+    }
 }
 
 /// Runtime inspection of sideload, `LiveContainer`, and `BGTaskScheduler` entitlements.
@@ -185,6 +193,8 @@ public final class IosKeystoreBridge: ObservableObject {
     private var kVaultBytes: Data?
     private var kOutboxBytes: Data?
     private var appSwitchGraceTask: Task<Void, Never>?
+    private var didCancelLegacyOutboxJobs: Bool = false
+    private var willLockHandlers: [UUID: @MainActor () -> Void] = [:]
 
     private static let kVaultAccount = "k_vault_wrapped_v1"
     private static let kOutboxAccount = "kek_outbox_v1"
@@ -251,6 +261,10 @@ public final class IosKeystoreBridge: ObservableObject {
     public func lockVaultImmediately() {
         appSwitchGraceTask?.cancel()
         appSwitchGraceTask = nil
+        for handler in willLockHandlers.values {
+            handler()
+        }
+        sweepEphemeralViewAndShareFiles()
         wipeSensitiveBuffer(&kVaultBytes)
         isUnlocked = false
         try? macrodocControlLockVault(vaultRoot: roots.vaultRoot.path)
@@ -311,6 +325,7 @@ public final class IosKeystoreBridge: ObservableObject {
                 outboxRoot: roots.outboxRoot.path,
                 kekOutboxDbKeyBytes: Data(kekOutbox)
             )
+            cancelLegacyPlaceholderOutboxJobsOnce()
 
             kVaultBytes = unwrapped
             needsRecoveryPrompt = false
@@ -372,6 +387,7 @@ public final class IosKeystoreBridge: ObservableObject {
             outboxRoot: roots.outboxRoot.path,
             kekOutboxDbKeyBytes: Data(kek)
         )
+        cancelLegacyPlaceholderOutboxJobsOnce()
     }
 
     /// Caches `PK_ingress` on disk (excluded from backup) for pre-unlock ShareExtension sealing.
@@ -677,5 +693,40 @@ public final class IosKeystoreBridge: ObservableObject {
             idx = next
         }
         return out
+    }
+}
+
+extension IosKeystoreBridge {
+    /// Registers a synchronous `@MainActor` teardown hook run *before* `macrodocControlLockVault`
+    /// zeroizes mapped viewer buffers.
+    public func addWillLockHandler(_ handler: @escaping @MainActor () -> Void) -> UUID {
+        let token = UUID()
+        willLockHandlers[token] = handler
+        return token
+    }
+
+    public func removeWillLockHandler(_ token: UUID) {
+        willLockHandlers.removeValue(forKey: token)
+    }
+
+    /// Removes any ephemeral decrypted viewer (`view_tmp/`) and pre-share (`clean_share/`) directories.
+    public func sweepEphemeralViewAndShareFiles() {
+        let fm = FileManager.default
+        let targets = [
+            roots.viewTmpRoot,
+            roots.cleanShareRoot,
+            roots.macrodocRoot.appendingPathComponent("view_tmp", isDirectory: true),
+            roots.macrodocRoot.appendingPathComponent("clean_share", isDirectory: true),
+        ]
+        for dir in targets where fm.fileExists(atPath: dir.path) {
+            try? fm.removeItem(at: dir)
+        }
+    }
+
+    /// Non-fatally cancels legacy placeholder outbox jobs created by pre-local-first shells.
+    public func cancelLegacyPlaceholderOutboxJobsOnce() {
+        guard !didCancelLegacyOutboxJobs else { return }
+        didCancelLegacyOutboxJobs = true
+        _ = try? macrodocControlCancelLegacyPlaceholderOutboxJobs(outboxRoot: roots.outboxRoot.path)
     }
 }

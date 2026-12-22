@@ -169,7 +169,7 @@ impl StreamingPdfA3uBuilder {
         }
         self.pdf.stream(cid_to_gid_id, &gid_map);
 
-        let mut cmap = UnicodeCmap::new(Name(b"MacrodocToUnicode"), sys_info);
+        let mut cmap = UnicodeCmap::new(Name(b"DocumentToUnicode"), sys_info);
         for (&ch, &cid) in &self.char_to_cid {
             cmap.pair(cid, ch);
         }

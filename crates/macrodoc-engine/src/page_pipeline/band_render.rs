@@ -10,7 +10,10 @@ use macrodoc_imaging::tile_pipeline::{
     extract_nv12_window_rgb8, process_document_tile_source, process_document_tile_with_origin,
     run_parallel_jobs,
 };
-use macrodoc_imaging::{BackwardDisplacementGrid, StreamingPdfA3uBuilder, TileRect};
+use macrodoc_imaging::{
+    BackwardDisplacementGrid, CaptureProfile, EnhancementParams, IlluminationGrid,
+    StreamingPdfA3uBuilder, TileRect,
+};
 use macrodoc_ml::{DecodedBarcode, decode_barcodes_with_consensus};
 use macrodoc_vault::{SpoolError, VolatileSpool};
 
@@ -480,4 +483,124 @@ pub(super) fn process_page_direct_band_stream(
         text_spans: page_text_spans,
         processed_tiles: tile_count,
     })
+}
+
+/// Renders a pixel-aligned Before/After RGBA8 preview pair (`<= max_dim` px on long edge) on demand
+/// directly from ANY [`PageSource`] variant (`ResidentNv12`, `SpooledNv12Strips`, `ResidentRgb8`,
+/// `SpooledRgb8Strips`) through the page's exact [`BackwardDisplacementGrid`] (`Override A2`).
+///
+/// - **Before (raw):** uses a unit `IlluminationGrid` + `ProfileBForensic` through the identical
+///   6×6 Lanczos-3 gather so every pixel aligns 1:1 with zero photometric normalization.
+/// - **After (processed):** uses the page's real `illum` + `profile` on the identical source/grid.
+pub fn render_aligned_compare_pair_rgba8(
+    spool: &VolatileSpool,
+    source: &PageSource,
+    src_dims: [u32; 2],
+    grid: &BackwardDisplacementGrid,
+    illum: &IlluminationGrid,
+    profile: CaptureProfile,
+    max_dim: u32,
+) -> Result<(Vec<u8>, Vec<u8>, u32, u32), PipelineError> {
+    let [src_w, src_h] = src_dims;
+    let doc_w = grid.output_doc_width.max(1);
+    let doc_h = grid.output_doc_height.max(1);
+    let long_edge = doc_w.max(doc_h);
+    let cap = max_dim.clamp(64, 1536);
+    let (out_w, out_h) = if long_edge <= cap {
+        (doc_w, doc_h)
+    } else {
+        let scale = (cap as f32) / (long_edge as f32);
+        (
+            ((doc_w as f32) * scale).round().max(16.0) as u32,
+            ((doc_h as f32) * scale).round().max(16.0) as u32,
+        )
+    };
+    let scaled_grid = Arc::new(BackwardDisplacementGrid {
+        width: grid.width,
+        height: grid.height,
+        output_doc_width: out_w,
+        output_doc_height: out_h,
+        coords_xy: grid.coords_xy.clone(),
+        crease_mask: grid.crease_mask.clone(),
+        min_det_j: grid.min_det_j,
+    });
+    let unit_illum = Arc::new(IlluminationGrid {
+        width: 2,
+        height: 2,
+        rgb_linear: vec![1.0f32; 2 * 2 * 3],
+    });
+    let raw_params = EnhancementParams {
+        profile: CaptureProfile::ProfileBForensic,
+        white_balance_rgb: [1.0, 1.0, 1.0],
+        ..EnhancementParams::default()
+    };
+    let proc_params = EnhancementParams {
+        profile,
+        ..EnhancementParams::default()
+    };
+
+    let render_pass = |pass_illum: &Arc<IlluminationGrid>,
+                       pass_params: EnhancementParams|
+     -> Result<Vec<u8>, PipelineError> {
+        let mut rgba = vec![255u8; (out_w as usize) * (out_h as usize) * 4];
+        let mut y_cur = 0u32;
+        while y_cur < out_h {
+            let band_h = (out_h - y_cur).min(STREAM_BAND_ROWS);
+            let band_rect = TileRect {
+                x: 0,
+                y: y_cur,
+                width: out_w,
+                height: band_h,
+                halo_px: 12,
+            };
+            let chunks = build_band_chunk_rects(out_w, y_cur, band_h);
+            let dummy_job = PreparedPageJob {
+                src_w,
+                src_h,
+                doc_w: out_w,
+                doc_h: out_h,
+                source: source.clone(),
+                grid: Arc::clone(&scaled_grid),
+                illum: Arc::clone(pass_illum),
+                profile: pass_params.profile,
+                dpi: pass_params.dpi,
+                enhancement: pass_params,
+                min_det_j: 1.0,
+                boundary_simple: true,
+                extra_text_spans: Vec::new(),
+                source_barcode: None,
+                barcode_hint_bbox_norm: None,
+                tag_id: 0,
+                glare_occluded: false,
+            };
+            let outputs = process_chunks_parallel(spool, &dummy_job, band_rect, chunks)?;
+            for out in &outputs {
+                blit_chunk_rgb8_to_rgba8(out, out_w as usize, &mut rgba);
+            }
+            y_cur += band_h;
+        }
+        Ok(rgba)
+    };
+
+    let before_rgba = render_pass(&unit_illum, raw_params)?;
+    let after_rgba = render_pass(&Arc::new(illum.clone()), proc_params)?;
+    Ok((before_rgba, after_rgba, out_w, out_h))
+}
+
+fn blit_chunk_rgb8_to_rgba8(out: &ProcessedTileOutput, out_w: usize, rgba: &mut [u8]) {
+    let cw = out.rect.width as usize;
+    let ch = out.rect.height as usize;
+    let ox = out.rect.x as usize;
+    let oy = out.rect.y as usize;
+    for row in 0..ch {
+        let src_row = &out.strip_rgb8[row * cw * 3..(row + 1) * cw * 3];
+        let dst_off = ((oy + row) * out_w + ox) * 4;
+        for (col, px) in src_row.as_chunks::<3>().0.iter().enumerate() {
+            let d = dst_off + col * 4;
+            rgba[d] = px[0];
+            rgba[d + 1] = px[1];
+            rgba[d + 2] = px[2];
+            rgba[d + 3] = 255;
+        }
+    }
 }

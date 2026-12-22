@@ -62,6 +62,7 @@ final class AppCoordinator: ObservableObject {
         try? macrodocControlSetModelsRoot(modelsRoot: roots.modelsRoot.path)
         Self.hydrateBundledPacksIfPresent(modelsRoot: roots.modelsRoot)
         let ks = IosKeystoreBridge(roots: roots, environment: env)
+        ks.sweepEphemeralViewAndShareFiles()
         let cam = CameraSessionController(
             spoolRootURL: roots.vaultRoot.appendingPathComponent("staging", isDirectory: true))
         let sync = SyncScheduler(roots: roots, environment: env, keystore: ks)
@@ -80,6 +81,12 @@ final class AppCoordinator: ObservableObject {
     }
 
     func handleIncomingDocumentURL(_ url: URL) {
+        if isImageImportURL(url) {
+            if camera.ingestImportedImageURL(url), url.path.contains("/Documents/Inbox/") {
+                try? FileManager.default.removeItem(at: url)
+            }
+            return
+        }
         // Seal immediately to HPKE ingress before any unlock prompt.
         guard sealSecurityScopedImport(url: url, roots: keystore.roots) != nil else {
             // Keep the OS copy: it is the only one left when sealing fails.

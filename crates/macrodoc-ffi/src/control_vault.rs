@@ -1,27 +1,24 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Vault session keyring lifecycle, hybrid search, crash-safe batch commit, HPKE ingress drain,
-//! orphan sweep, PDF export, and recovery backup export/restore control-plane implementations.
+//! Vault session keyring lifecycle, local-first crash-safe batch commit, HPKE ingress drain,
+//! orphan sweep, and recovery backup export/restore control-plane implementations.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use macrodoc_engine::{
-    CommitSummary, OCR_PENDING_TAG, OCR_REVIEW_NEEDED_TAG, RestoredBackupMeta, SweepSummary,
-    TargetKind, vault_ops,
-};
-use macrodoc_vault::rusqlite::{OptionalExtension, params};
+use macrodoc_engine::vault_ops::SaveSyncTarget;
+use macrodoc_engine::{CommitSummary, RestoredBackupMeta, SweepSummary, TargetKind, vault_ops};
 use macrodoc_vault::{
-    CasStore, VaultSessionKeyring, hybrid_search_rrf, open_vault_db, random_bytes_32,
+    CasStore, DocumentOrigin, VaultSessionKeyring, open_vault_db, random_bytes_32,
     volatile_zeroize_and_verify,
 };
 
+use crate::control_curation::map_origin_to_domain;
 use crate::control_outbox::outbox_keys;
 use crate::{
-    FfiCommitSummary, FfiControlError, FfiRestoredBackupMeta, FfiSaveBatchSpec, FfiSearchHit,
-    FfiSweepSummary, FfiSyncTargetKind, FfiVaultStatus, frame_plane, lock_unpoisoned,
-    normalize_root_path,
+    FfiCommitSummary, FfiControlError, FfiRestoredBackupMeta, FfiSaveBatchSpec, FfiSweepSummary,
+    FfiSyncTargetKind, FfiVaultStatus, frame_plane, lock_unpoisoned, normalize_root_path,
 };
 
 static VAULT_SESSIONS: OnceLock<Mutex<HashMap<PathBuf, VaultSessionKeyring>>> = OnceLock::new();
@@ -30,11 +27,41 @@ fn vault_sessions() -> &'static Mutex<HashMap<PathBuf, VaultSessionKeyring>> {
     VAULT_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(crate) fn copy_unlocked_db_key(root: &Path) -> Option<[u8; 32]> {
+    let sessions = lock_unpoisoned(vault_sessions());
+    let keyring = sessions.get(root)?;
+    if !keyring.is_unlocked() {
+        return None;
+    }
+    keyring.k_db().ok().copied()
+}
+
+pub(crate) fn copy_unlocked_db_cas_keys(root: &Path) -> Option<([u8; 32], [u8; 32])> {
+    let sessions = lock_unpoisoned(vault_sessions());
+    let keyring = sessions.get(root)?;
+    if !keyring.is_unlocked() {
+        return None;
+    }
+    let k_db = *keyring.k_db().ok()?;
+    let k_cas = *keyring.k_cas().ok()?;
+    Some((k_db, k_cas))
+}
+
 fn map_ffi_target_kind(kind: FfiSyncTargetKind) -> TargetKind {
     match kind {
         FfiSyncTargetKind::PaperlessNgx => TargetKind::PaperlessNgx,
         FfiSyncTargetKind::GitInbox => TargetKind::GitInbox,
     }
+}
+
+fn parse_locale_currency(raw: Option<&str>) -> Option<[u8; 3]> {
+    let s = raw?.trim();
+    if s.len() != 3 || !s.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let up = s.to_ascii_uppercase();
+    let b = up.as_bytes();
+    Some([b[0], b[1], b[2]])
 }
 
 impl From<CommitSummary> for FfiCommitSummary {
@@ -184,141 +211,100 @@ pub(crate) fn vault_status(vault_root: String) -> Result<FfiVaultStatus, FfiCont
 
 pub(crate) fn lock_vault(vault_root: String) -> Result<(), FfiControlError> {
     let root = normalize_root_path(&vault_root)?;
-    let mut sessions = lock_unpoisoned(vault_sessions());
-    if let Some(mut keyring) = sessions.remove(&root) {
+    // Synchronously zeroize all pinned RAM viewer/preview buffers before wiping session keys.
+    frame_plane::wipe_mapped_vault_buffers(&root);
+    let removed = lock_unpoisoned(vault_sessions()).remove(&root);
+    if let Some(mut keyring) = removed {
+        if let Ok(k_db) = keyring.k_db() {
+            let db_path = root.join("db/macrodoc.sqlite");
+            if db_path.is_file()
+                && let Ok(conn) = open_vault_db(&db_path, k_db)
+            {
+                conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").ok();
+            }
+        }
         let _ = keyring.on_screen_lock();
     }
     Ok(())
 }
 
-pub(crate) fn search_vault(
-    vault_root: String,
-    query: String,
-    limit: u32,
-) -> Result<Vec<FfiSearchHit>, FfiControlError> {
-    let root = normalize_root_path(&vault_root)?;
-    let k_db = {
-        let sessions = lock_unpoisoned(vault_sessions());
-        let Some(keyring) = sessions.get(&root) else {
-            return Err(FfiControlError::VaultLocked);
-        };
-        if !keyring.is_unlocked() {
-            return Err(FfiControlError::VaultLocked);
-        }
-        *keyring.k_db().map_err(|_| FfiControlError::VaultLocked)?
-    };
-
-    let db_path = root.join("db/macrodoc.sqlite");
-    let conn = open_vault_db(&db_path, &k_db)
-        .map_err(|e| FfiControlError::Unavailable(format!("failed to open vault db: {e}")))?;
-    let raw_hits = hybrid_search_rrf(&conn, &query, limit.max(1) as usize)
-        .map_err(|e| FfiControlError::Unavailable(format!("vault search failed: {e}")))?;
-
-    let mut out = Vec::with_capacity(raw_hits.len());
-    for hit in raw_hits {
-        let snippet: String = conn
-            .query_row(
-                "SELECT substr(ocr_plain_text, 1, 160)
-                 FROM document_pages
-                 WHERE doc_id = ?1
-                 ORDER BY page_num ASC
-                 LIMIT 1",
-                params![hit.doc_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| FfiControlError::Unavailable(format!("snippet query failed: {e}")))?
-            .unwrap_or_default();
-        let has_review_tag: i64 = conn
-            .query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM document_tags
-                    WHERE doc_id = ?1 AND tag IN (?2, ?3)
-                )",
-                params![hit.doc_id, OCR_REVIEW_NEEDED_TAG, OCR_PENDING_TAG],
-                |r| r.get(0),
-            )
-            .map_err(|e| FfiControlError::Unavailable(format!("tag query failed: {e}")))?;
-        let has_review_field: i64 = conn
-            .query_row(
-                "SELECT EXISTS(
-                    SELECT 1 FROM extracted_fields
-                    WHERE doc_id = ?1 AND status = 'NEEDS_REVIEW' AND review_state = 'machine'
-                )",
-                params![hit.doc_id],
-                |r| r.get(0),
-            )
-            .map_err(|e| FfiControlError::Unavailable(format!("field review query failed: {e}")))?;
-        let needs_review = has_review_field != 0 || has_review_tag != 0;
-
-        out.push(FfiSearchHit {
-            doc_id: hit.doc_id,
-            title: hit.title,
-            doc_date: hit.doc_date,
-            snippet,
-            rrf_score: hit.rrf_score,
-            local_pdf_resident: hit.local_pdf_resident,
-            needs_review,
-        });
-    }
-    Ok(out)
-}
-
 pub(crate) fn save_batch(
     engine_handle: u64,
     vault_root: String,
-    outbox_root: String,
+    outbox_root: Option<String>,
     spec: FfiSaveBatchSpec,
 ) -> Result<FfiCommitSummary, FfiControlError> {
     let v_root = normalize_root_path(&vault_root)?;
-    let o_root = normalize_root_path(&outbox_root)?;
-
-    let (mut k_db, mut k_cas) = {
-        let sessions = lock_unpoisoned(vault_sessions());
-        let Some(keyring) = sessions.get(&v_root) else {
-            return Err(FfiControlError::VaultLocked);
-        };
-        if !keyring.is_unlocked() {
-            return Err(FfiControlError::VaultLocked);
-        }
-        let db = *keyring.k_db().map_err(|_| FfiControlError::VaultLocked)?;
-        let cas = *keyring.k_cas().map_err(|_| FfiControlError::VaultLocked)?;
-        (db, cas)
+    let o_root = match outbox_root.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => Some(normalize_root_path(raw)?),
+        _ => None,
     };
 
-    let mut kek_outbox = {
+    let (mut k_db, mut k_cas) =
+        copy_unlocked_db_cas_keys(&v_root).ok_or(FfiControlError::VaultLocked)?;
+
+    let sync_target = spec.sync_target.map(|t| SaveSyncTarget {
+        target_id: t.target_id,
+        target_kind: map_ffi_target_kind(t.target_kind),
+    });
+    let mut kek_outbox_opt: Option<[u8; 32]> = if sync_target.is_some() {
+        let Some(ref o_path) = o_root else {
+            let _ = volatile_zeroize_and_verify(&mut k_db);
+            let _ = volatile_zeroize_and_verify(&mut k_cas);
+            return Err(FfiControlError::InvalidConfig(
+                "outbox_root is required when sync_target is set".to_owned(),
+            ));
+        };
         let keys = lock_unpoisoned(outbox_keys());
-        let Some(mlocked) = keys.get(&o_root) else {
+        let Some(mlocked) = keys.get(o_path) else {
             let _ = volatile_zeroize_and_verify(&mut k_db);
             let _ = volatile_zeroize_and_verify(&mut k_cas);
             return Err(FfiControlError::Unavailable(
                 "outbox key not registered; call macrodoc_control_open_outbox first".to_owned(),
             ));
         };
-        *mlocked.as_bytes()
+        Some(*mlocked.as_bytes())
+    } else {
+        None
     };
+
+    let locale_currency = parse_locale_currency(spec.locale_currency.as_deref());
+    let locale_hint_dmy = spec.locale_hint_dmy;
+    let origin = spec
+        .origin
+        .map(map_origin_to_domain)
+        .unwrap_or(DocumentOrigin::Scan);
 
     let res = vault_ops::save_batch(
         vault_ops::SaveBatchArgs {
             vault_root: &v_root,
-            outbox_root: &o_root,
+            outbox_root: o_root.as_deref(),
             k_db: &k_db,
             k_cas: &k_cas,
-            kek_outbox: &kek_outbox,
+            kek_outbox: kek_outbox_opt.as_ref(),
             batch_uuid: &spec.batch_uuid,
             title: &spec.title,
             doc_date_iso: &spec.doc_date_iso,
-            target_id: &spec.target_id,
-            target_kind: map_ffi_target_kind(spec.target_kind),
+            sync_target,
+            origin,
         },
-        |title| frame_plane::export_active_batch_pipeline_output(engine_handle, title),
+        |title| {
+            frame_plane::export_active_batch_pipeline_output(
+                engine_handle,
+                title,
+                locale_currency,
+                locale_hint_dmy,
+            )
+        },
         || frame_plane::clear_engine_active_batch(engine_handle),
     )
     .map(Into::into)
     .map_err(Into::into);
     let _ = volatile_zeroize_and_verify(&mut k_db);
     let _ = volatile_zeroize_and_verify(&mut k_cas);
-    let _ = volatile_zeroize_and_verify(&mut kek_outbox);
+    if let Some(ref mut k) = kek_outbox_opt {
+        let _ = volatile_zeroize_and_verify(k);
+    }
     res
 }
 
@@ -329,13 +315,7 @@ pub(crate) fn sweep_orphans(
 ) -> Result<FfiSweepSummary, FfiControlError> {
     let v_root = normalize_root_path(&vault_root)?;
     let o_root = normalize_root_path(&outbox_root)?;
-    let mut k_db_opt: Option<[u8; 32]> = {
-        let sessions = lock_unpoisoned(vault_sessions());
-        sessions
-            .get(&v_root)
-            .filter(|ring| ring.is_unlocked())
-            .and_then(|ring| ring.k_db().ok().copied())
-    };
+    let mut k_db_opt = copy_unlocked_db_key(&v_root);
     let res = vault_ops::sweep_orphans(&v_root, &o_root, k_db_opt.as_ref(), min_age_secs)
         .map(Into::into)
         .map_err(Into::into);
@@ -415,38 +395,6 @@ pub(crate) fn drain_hpke_ingress_dir(
     let _ = volatile_zeroize_and_verify(&mut k_db);
     let _ = volatile_zeroize_and_verify(&mut k_cas);
     let _ = volatile_zeroize_and_verify(&mut sk_ingress);
-    res
-}
-
-pub(crate) fn export_vault_pdf(
-    vault_root: String,
-    doc_id: String,
-    out_path: String,
-) -> Result<u64, FfiControlError> {
-    let v_root = normalize_root_path(&vault_root)?;
-    let trimmed_out = out_path.trim();
-    if trimmed_out.is_empty() {
-        return Err(FfiControlError::InvalidConfig(
-            "out_path must be non-empty".to_owned(),
-        ));
-    }
-    let out_p = PathBuf::from(trimmed_out);
-    let (mut k_db, mut k_cas) = {
-        let sessions = lock_unpoisoned(vault_sessions());
-        let Some(keyring) = sessions.get(&v_root) else {
-            return Err(FfiControlError::VaultLocked);
-        };
-        if !keyring.is_unlocked() {
-            return Err(FfiControlError::VaultLocked);
-        }
-        let db = *keyring.k_db().map_err(|_| FfiControlError::VaultLocked)?;
-        let cas = *keyring.k_cas().map_err(|_| FfiControlError::VaultLocked)?;
-        (db, cas)
-    };
-    let res =
-        vault_ops::export_vault_pdf(&v_root, &k_db, &k_cas, &doc_id, &out_p).map_err(Into::into);
-    let _ = volatile_zeroize_and_verify(&mut k_db);
-    let _ = volatile_zeroize_and_verify(&mut k_cas);
     res
 }
 

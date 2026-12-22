@@ -14,6 +14,11 @@ public struct ScannerView: View {
     @State private var showVaultSheet = false
     @State private var showSyncSheet = false
     @State private var showDocumentImporter = false
+    @State private var openBatchReviewAfterVault = false
+
+    private var hasActiveOverlay: Bool {
+        showBatchReview || showVaultSheet || showSyncSheet
+    }
 
     public init(
         camera: CameraSessionController,
@@ -103,34 +108,52 @@ public struct ScannerView: View {
             }
         }
         .onAppear {
-            camera.startCameraIfAuthorized()
+            if !hasActiveOverlay {
+                camera.resumeCaptureAfterOverlay()
+            }
+        }
+        .onDisappear {
+            camera.pauseCaptureForOverlay()
+        }
+        .onChange(of: hasActiveOverlay) { _, active in
+            if active {
+                camera.pauseCaptureForOverlay()
+            } else {
+                camera.resumeCaptureAfterOverlay()
+            }
         }
         .sheet(isPresented: $showBatchReview) {
             BatchReviewSheet(camera: camera, keystore: keystore, syncScheduler: syncScheduler)
         }
-        .sheet(isPresented: $showVaultSheet) {
-            VaultSearchView(keystore: keystore, camera: camera)
+        .sheet(
+            isPresented: $showVaultSheet,
+            onDismiss: {
+                if openBatchReviewAfterVault {
+                    openBatchReviewAfterVault = false
+                    showBatchReview = true
+                }
+            }
+        ) {
+            VaultGalleryView(
+                keystore: keystore,
+                camera: camera,
+                syncScheduler: syncScheduler,
+                onOpenBatchReview: {
+                    openBatchReviewAfterVault = true
+                    showVaultSheet = false
+                }
+            )
         }
         .sheet(isPresented: $showSyncSheet) {
             SyncSettingsView(keystore: keystore, camera: camera, syncScheduler: syncScheduler)
         }
         .fileImporter(
             isPresented: $showDocumentImporter,
-            allowedContentTypes: [.pdf],
+            allowedContentTypes: [.pdf, .image],
             allowsMultipleSelection: true
         ) { result in
             if case .success(let urls) = result {
-                var sealed = 0
-                for url in urls {
-                    if sealSecurityScopedImport(url: url, roots: keystore.roots) != nil {
-                        sealed += 1
-                    }
-                }
-                let drained = keystore.drainHpkeIngressIfUnlocked()
-                camera.statusBanner =
-                    drained > 0
-                    ? "Sealed \(sealed) file(s) and ingested \(drained) into vault."
-                    : "Sealed \(sealed) file(s) to HPKE ingress."
+                handleImportedURLs(urls)
             }
         }
     }
@@ -147,7 +170,8 @@ public struct ScannerView: View {
                             .frame(width: 7, height: 7)
                         Text(
                             syncScheduler.pendingOutboxCount > 0
-                                ? "Outbox \(syncScheduler.pendingOutboxCount)" : "Synced"
+                                ? "Outbox \(syncScheduler.pendingOutboxCount)"
+                                : (syncScheduler.hasConfiguredSyncTarget ? "Synced" : "Local Vault")
                         )
                         .font(.caption.weight(.semibold))
                     }
@@ -211,7 +235,7 @@ public struct ScannerView: View {
                             .font(.title3)
                             .frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel("Import PDF")
+                    .accessibilityLabel("Import PDF or Image")
                     .glassEffect(.regular, in: Circle())
 
                     // Shutter Button (post-OIS gated indicator)
@@ -248,15 +272,14 @@ public struct ScannerView: View {
                     }
                     .glassEffect(.regular, in: Capsule())
 
-                    // One-Tap "Save"
+                    // One-Tap Local-First "Save"
                     Button {
-                        let target = syncScheduler.preferredOutboxTarget()
+                        let target = syncScheduler.configuredSyncTarget()
                         Task {
-                            if await camera.saveCurrentBatchAsPdfA(
+                            if let summary = await camera.saveCurrentBatchAsPdfA(
                                 keystore: keystore,
-                                targetId: target.targetId,
-                                targetKind: target.targetKind
-                            ) != nil {
+                                syncTarget: target
+                            ), summary.jobId != nil {
                                 syncScheduler.kickImmediateBackgroundFlush()
                             }
                         }
@@ -301,6 +324,30 @@ public struct ScannerView: View {
                 .foregroundStyle(camera.captureMode == preset ? .yellow : .white.opacity(0.85))
                 .glassEffect(.regular, in: Capsule())
             }
+        }
+    }
+
+    private func handleImportedURLs(_ urls: [URL]) {
+        var sealedPdfs = 0
+        var importedImages = 0
+        for url in urls {
+            if isImageImportURL(url) {
+                if camera.ingestImportedImageURL(url) {
+                    importedImages += 1
+                }
+            } else if sealSecurityScopedImport(url: url, roots: keystore.roots) != nil {
+                sealedPdfs += 1
+            }
+        }
+        if sealedPdfs > 0 {
+            let drained = keystore.drainHpkeIngressIfUnlocked()
+            camera.statusBanner =
+                drained > 0
+                ? "Sealed \(sealedPdfs) PDF(s) and ingested \(drained) into vault."
+                : "Sealed \(sealedPdfs) PDF(s) to HPKE ingress."
+        }
+        if importedImages > 0 {
+            showBatchReview = true
         }
     }
 }
@@ -359,6 +406,23 @@ private struct MeshWireframeOverlay: View {
         }
         .allowsHitTesting(false)
     }
+}
+
+/// Returns `true` when `url` resolves to an image UTType (and not a PDF).
+public func isImageImportURL(_ url: URL) -> Bool {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer {
+        if scoped { url.stopAccessingSecurityScopedResource() }
+    }
+    if let contentType = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType {
+        if contentType.conforms(to: .pdf) { return false }
+        if contentType.conforms(to: .image) { return true }
+    }
+    if let extType = UTType(filenameExtension: url.pathExtension) {
+        if extType.conforms(to: .pdf) { return false }
+        return extType.conforms(to: .image)
+    }
+    return false
 }
 
 /// Seals a security-scoped file descriptor directly to `staged_ingress/*.hpke` *before* vault unlock.
