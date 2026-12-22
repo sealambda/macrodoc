@@ -6,10 +6,25 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
-import threading
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import SplitResult, urlsplit
+
+LFS_OID = re.compile(r"[0-9a-f]{64}")
+
+
+def lfs_object_path(lfs_dir: str, oid: str) -> str | None:
+    """Maps a SHA-256 OID to its file in `lfs_dir`, or None if the OID is malformed or a symlink escapes."""
+    if not LFS_OID.fullmatch(oid):
+        return None
+    root = os.path.realpath(lfs_dir)
+    path = os.path.realpath(os.path.join(root, oid))
+    if not path.startswith(root + os.sep):
+        return None
+    return path
 
 
 class GitLfsHTTPServer(ThreadingHTTPServer):
@@ -101,7 +116,8 @@ class GitHttpLfsHandler(BaseHTTPRequestHandler):
         for obj in req.get("objects", []):
             oid = str(obj.get("oid", ""))
             size = int(obj.get("size", 0))
-            if len(oid) != 64 or any(c not in "0123456789abcdef" for c in oid):
+            obj_path = lfs_object_path(lfs_dir, oid)
+            if obj_path is None:
                 resp_objects.append(
                     {
                         "oid": oid,
@@ -110,7 +126,6 @@ class GitHttpLfsHandler(BaseHTTPRequestHandler):
                     }
                 )
                 continue
-            obj_path = os.path.join(lfs_dir, oid)
             exists = os.path.isfile(obj_path) and os.path.getsize(obj_path) == size
             href = f"http://{host_hdr}/lfs-objects/{oid}"
             if operation == "upload":
@@ -155,19 +170,19 @@ class GitHttpLfsHandler(BaseHTTPRequestHandler):
         self._send_json(200, {"transfer": "basic", "objects": resp_objects})
 
     def _handle_lfs_put(self, oid: str) -> None:
-        if len(oid) != 64 or any(c not in "0123456789abcdef" for c in oid):
+        lfs_dir = self._lfs_server.lfs_dir
+        obj_path = lfs_object_path(lfs_dir, oid)
+        if obj_path is None:
             self.send_response(400)
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        lfs_dir = self._lfs_server.lfs_dir
         os.makedirs(lfs_dir, exist_ok=True)
         length = int(self.headers.get("Content-Length", "0"))
-        tmp_path = os.path.join(lfs_dir, f".tmp-{oid}-{os.getpid()}-{threading.get_ident()}")
         hasher = hashlib.sha256()
         remaining = length
-        try:
-            with open(tmp_path, "wb") as f:
+        with tempfile.NamedTemporaryFile(dir=lfs_dir, prefix=".tmp-", delete=False) as f:
+            try:
                 while remaining > 0:
                     chunk = self.rfile.read(min(65536, remaining))
                     if not chunk:
@@ -175,30 +190,19 @@ class GitHttpLfsHandler(BaseHTTPRequestHandler):
                     hasher.update(chunk)
                     f.write(chunk)
                     remaining -= len(chunk)
-            if remaining != 0 or hasher.hexdigest() != oid:
-                if os.path.exists(tmp_path):
-                    os.unlink(tmp_path)
-                self.send_response(422)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return
-            os.replace(tmp_path, os.path.join(lfs_dir, oid))
-            self.send_response(200)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-        except Exception:
-            if os.path.exists(tmp_path):
-                os.unlink(tmp_path)
-            raise
+                f.flush()
+                verified = remaining == 0 and hasher.hexdigest() == oid
+                if verified:
+                    os.replace(f.name, obj_path)
+            finally:
+                Path(f.name).unlink(missing_ok=True)
+        self.send_response(200 if verified else 422)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _handle_lfs_get(self, oid: str) -> None:
-        if len(oid) != 64 or any(c not in "0123456789abcdef" for c in oid):
-            self.send_response(404)
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
-        obj_path = os.path.join(self._lfs_server.lfs_dir, oid)
-        if not os.path.isfile(obj_path):
+        obj_path = lfs_object_path(self._lfs_server.lfs_dir, oid)
+        if obj_path is None or not os.path.isfile(obj_path):
             self.send_response(404)
             self.send_header("Content-Length", "0")
             self.end_headers()
