@@ -18,7 +18,7 @@ This reference specifies the on-disk encrypted formats, key hierarchy, `SQLCiphe
 
 | Magic / Format | Primitives | Chunking & Authentication | Usage |
 | :--- | :--- | :--- | :--- |
-| **`MDOCSTR2`** (`mdocstr2.rs`) | `XChaCha20-Poly1305` (24-byte nonce, `chacha20poly1305` crate) / `AES-256-GCM` (`aws-lc-rs`) with pre-expanded keys | `64 KiB` `STREAM AEAD` chunks; final chunk authenticates full-stream SHA-256; zero decrypted file-backed `mmap` | `CAS` blobs, `outbox_spool/jobs/<id>/payload.sealed`, volatile overflow spools |
+| **`MDOCSTR2`** (`mdocstr2.rs`) | `AES-256-GCM` (`aws-lc-rs`) with pre-expanded keys | `64 KiB` `STREAM AEAD` chunks; final chunk authenticates full-stream SHA-256; zero decrypted file-backed `mmap` | `CAS` blobs, `outbox_spool/jobs/<id>/payload.sealed`, volatile overflow spools |
 | **`MDOCHPK1`** (`hpke_ingress.rs` & `CryptoKit.HPKE`) | `RFC 9180` `DHKEM(X25519, HKDF-SHA256)`, `HKDF-SHA256`, `ChaCha20-Poly1305` | Constant-RAM `64 KiB` chunk framing with truncated-chunk rejection | Share-extension imports and locked-screen sync ACK receipts (`staged_ingress/*.hpke`) |
 | **`MDOCBAK1`** (`recovery_backup.rs`) | Offline 256-bit `KEK_recovery` + `tar` + `zstd` + `MDOCSTR2` | Constant-RAM streaming export and restore | Full vault + key recovery after `errSecItemNotFound (-25300)` or device migration |
 

@@ -11,7 +11,7 @@ Authenticated streaming encryption (`MDOCSTR2`), `RFC 9180` `HPKE` ingress (`MDO
 
 | Module | Responsibility | Key Invariant |
 | :--- | :--- | :--- |
-| `mdocstr2` | `64 KiB` `STREAM AEAD` (`XChaCha20-Poly1305` from `chacha20poly1305` / `AES-256-GCM` from `aws-lc-rs`) writer, sequential reader, and random reader | Pre-expanded cipher keys, final-chunk SHA-256 tag binding, zero decrypted file-backed `mmap` |
+| `mdocstr2` | `64 KiB` `STREAM AEAD` (`AES-256-GCM` from `aws-lc-rs`) writer, sequential reader, and random reader | Pre-expanded cipher keys, final-chunk SHA-256 tag binding, zero decrypted file-backed `mmap` |
 | `hpke_ingress` | Constant-RAM `X25519` + `ChaCha20-Poly1305` `MDOCHPK1` file sealing from POSIX `fd` | Sealed with public `PK_ingress` while the vault stays locked |
 | `keystore_bridge` | `K_vault -> HKDF(K_db, K_cas, SK_ingress)` derivation, `KEK_outbox` wrapping, lock timers | `0 s` screen-lock zero-wipe, `15 s` unlocked app-switch grace, volatile byte verification |
 | `recovery_backup` | Constant-RAM streaming `MDOCBAK1` (`tar` + `zstd` + `MDOCSTR2`) export and restore | Recovers vault keys and CAS blobs after Keychain loss (`errSecItemNotFound`) |
