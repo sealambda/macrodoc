@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Streaming `typst/pdf-writer` `PDF/A-2b` (`ISO 19005-2`) writer using:
+//! Streaming `typst/pdf-writer` `PDF/A-3u` (`ISO 19005-3`) writer using:
 //! - Pure-Rust [`crate::jbig2_seg39`] (`Segment Type 39` only + `XOR == 0`, lossless 1-bit `/FlateDecode` fallback)
 //! - Pure-Rust `gamut-jpeg` (`4:2:0` & `4:4:4`, zero `IJG` taint)
 //! - `saucecontrol/Compact-ICC-Profiles` `sRGB-v4.icc` (`CC0-1.0`, ICC v4.2, zero overlapping tags)
-//! - `Tesseract` glyph-free `pdf.ttf` (`Apache-2.0`) `Type 0` `/Identity-H` `3 Tr` invisible text layer.
+//! - `Tesseract` glyph-free `pdf.ttf` (`Apache-2.0`) `Type 0` `/Identity-H` `3 Tr` invisible text layer
+//! - Optional `ISO 19005-3 §6.8` Associated Files (`/AF` + `/Names /EmbeddedFiles`).
 
+mod attachments;
 mod layers;
 mod pdf_stream;
 #[cfg(test)]
@@ -21,6 +23,8 @@ use thiserror::Error;
 use crate::CaptureProfile;
 use crate::jbig2_seg39::{Jbig2Error, MaskEncodedStream, encode_lossless_mask_verified_packed};
 
+use attachments::validate_attachment;
+pub use attachments::{PdfAttachment, PdfAttachmentRelationship};
 use layers::{
     BandSlice, EncodedMrcLayers, MaskedPlaneAccum, MrcLayerInputs,
     downsample_band_masked_into_plane, encode_jpeg_rgb, encode_mrc_layers_parallel,
@@ -45,9 +49,11 @@ pub enum PdfBuildError {
     Jbig2(#[from] Jbig2Error),
     #[error("pure-Rust gamut-jpeg encode failure: {0}")]
     Jpeg(String),
+    #[error("invalid PDF/A-3u attachment: {0}")]
+    InvalidAttachment(String),
 }
 
-/// Searchable invisible OCR span rendered with `3 Tr` in `PDF/A-2b`.
+/// Searchable invisible OCR span rendered with `3 Tr` in `PDF/A-3u`.
 #[derive(Debug, Clone)]
 pub struct PdfTextSpan {
     pub text: String,
@@ -89,7 +95,7 @@ pub struct StreamingPdfPageMeta {
     pub fault_flip_jbig2_byte: Option<usize>,
 }
 
-/// Band-streaming `PDF/A-2b` (`ISO 19005-2`) builder avoiding full-frame `bg_full`/`fg_full` clones.
+/// Band-streaming `PDF/A-3u` (`ISO 19005-3`) builder avoiding full-frame `bg_full`/`fg_full` clones.
 pub struct StreamingPdfA3uBuilder {
     pub(super) title: String,
     pub(super) pdf: Pdf,
@@ -104,6 +110,7 @@ pub struct StreamingPdfA3uBuilder {
     next_cid: u16,
     pub(super) page_refs: Vec<Ref>,
     pub(super) timestamp_utc_secs: i64,
+    pub(super) attachments: Vec<PdfAttachment>,
     all_jbig2_xor_zero: bool,
     pub(super) id_hasher: Sha256,
 }
@@ -140,6 +147,7 @@ impl StreamingPdfA3uBuilder {
             next_cid: 1,
             page_refs: Vec::new(),
             timestamp_utc_secs: resolve_pdf_timestamp_secs(),
+            attachments: Vec::new(),
             all_jbig2_xor_zero: true,
             id_hasher,
         }
@@ -155,8 +163,25 @@ impl StreamingPdfA3uBuilder {
         self.timestamp_utc_secs
     }
 
+    /// Attaches an `ISO 19005-3 §6.8` Associated File (`/AF` + `/Names /EmbeddedFiles`).
+    pub fn add_attachment(&mut self, attachment: PdfAttachment) -> Result<(), PdfBuildError> {
+        validate_attachment(&attachment)?;
+        if self
+            .attachments
+            .iter()
+            .any(|a| a.filename == attachment.filename)
+        {
+            return Err(PdfBuildError::InvalidAttachment(format!(
+                "duplicate attachment filename: {}",
+                attachment.filename
+            )));
+        }
+        self.attachments.push(attachment);
+        Ok(())
+    }
+
     /// Returns `true` only if every Profile A page added so far encoded cleanly via `Segment Type 39`
-    /// JBIG2 (`decoded ^ input == 0` verified in memory without Group 4 fallback).
+    /// JBIG2 (`decoded ^ input == 0` verified in memory without Flate fallback).
     pub fn all_jbig2_xor_zero(&self) -> bool {
         self.all_jbig2_xor_zero
     }
@@ -418,7 +443,7 @@ impl StreamingPdfA3uBuilder {
         Ok(())
     }
 
-    /// Finalizes the streamed page into PDF/A-2b objects using the completed tile stats and text spans.
+    /// Finalizes the streamed page into PDF/A-3u objects using the completed tile stats and text spans.
     pub fn finish_page_stream(
         &mut self,
         mut acc: StreamingPageAccumulator,
@@ -666,17 +691,29 @@ impl StreamingPdfA3uBuilder {
     }
 }
 
-/// Builds a compliant `PDF/A-2b` (`ISO 19005-2`) document containing Profile A MRC or Profile B Forensic pages
+/// Builds a compliant `PDF/A-3u` (`ISO 19005-3`) document containing Profile A MRC or Profile B Forensic pages
 /// by streaming each page in `256`-row bands through [`StreamingPdfA3uBuilder`].
 pub fn build_pdfa_3u_document(
     title: &str,
     pages: &[PdfPageInput],
+) -> Result<Vec<u8>, PdfBuildError> {
+    build_pdfa_3u_document_with_attachments(title, pages, &[])
+}
+
+/// Builds a compliant `PDF/A-3u` (`ISO 19005-3`) document with optional `/AF` Associated Files.
+pub fn build_pdfa_3u_document_with_attachments(
+    title: &str,
+    pages: &[PdfPageInput],
+    attachments: &[PdfAttachment],
 ) -> Result<Vec<u8>, PdfBuildError> {
     if pages.is_empty() {
         return Err(PdfBuildError::EmptyPages);
     }
 
     let mut builder = StreamingPdfA3uBuilder::new(title);
+    for att in attachments {
+        builder.add_attachment(att.clone())?;
+    }
     for page_in in pages {
         if page_in.width == 0 || page_in.height == 0 {
             return Err(PdfBuildError::InvalidDimensions(

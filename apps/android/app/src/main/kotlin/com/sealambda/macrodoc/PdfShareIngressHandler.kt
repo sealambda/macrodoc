@@ -87,7 +87,7 @@ internal class PdfShareIngressHandler(
             withContext(Dispatchers.Main) {
                 res.onSuccess { bytes ->
                         setStatus(
-                            "Exported ${hit.docId} ($bytes B PDF/A-2b) via SAF.",
+                            "Exported ${hit.docId} ($bytes B PDF) via SAF.",
                             isError = false,
                         )
                     }

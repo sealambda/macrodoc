@@ -1,6 +1,6 @@
 # Tutorial: First Local Build and Synthetic Scan
 
-This walkthrough takes a fresh clone of `Macrodoc` through the hermetic Nix development shell. You will verify host isolation, run all static and test gates, and build a `PDF/A-2b` document against synthetic `C1–C8` pages offline.
+This walkthrough takes a fresh clone of `Macrodoc` through the hermetic Nix development shell. You will verify host isolation, run all static and test gates, and build a `PDF/A-3u` document against synthetic `C1–C8` pages offline.
 
 ## Prerequisites
 
@@ -48,9 +48,9 @@ Run `m-check` to verify formatting, secrets, `REUSE` licensing, `ast-grep` rules
 m-check
 ```
 
-## 4. Run the Shipped Multi-Tile `PDF/A-2b` Pipeline
+## 4. Run the Shipped Multi-Tile `PDF/A-3u` Pipeline
 
-Run `m-pdfa` to execute the exact `macrodoc_engine::page_pipeline` binary (`macrodoc-pipeline-bench`) across synthetic `C1–C8` pages at `400 DPI` (`2048×2560`), verify lossless `Segment Type 39` `JBIG2` (`XOR == 0`), validate all 13 generated PDFs with `verapdf --flavour 2b`, and render them with `Poppler` `pdftoppm`:
+Run `m-pdfa` to execute the exact `macrodoc_engine::page_pipeline` binary (`macrodoc-pipeline-bench`) across synthetic `C1–C8` pages at `400 DPI` (`2048×2560`), verify lossless `Segment Type 39` `JBIG2` (`XOR == 0`), validate every generated PDF with `verapdf --flavour 3u`, and render them with `Poppler` `pdftoppm`:
 
 ```bash
 m-pdfa

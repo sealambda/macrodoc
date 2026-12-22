@@ -100,7 +100,7 @@ public struct BatchReviewSheet: View {
                     EditButton()
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Save PDF/A-2b") {
+                    Button("Save PDF/A-3u") {
                         let target = syncScheduler.preferredOutboxTarget()
                         Task {
                             if await camera.saveCurrentBatchAsPdfA(

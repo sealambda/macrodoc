@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! `PDF/A-2b` (`ISO 19005-2`) catalog, `XMP`, `sRGB` `ICC` output intent, invisible `3 Tr`
-//! OCR text layer, and 1-bit `ImageMask` XObject serialization.
+//! `PDF/A-3u` (`ISO 19005-3`) catalog, predefined-only `XMP`, `sRGB` `ICC` output intent,
+//! sanitized invisible `3 Tr` OCR text layer, conditional `GlyphLessFont` emission, and
+//! 1-bit `ImageMask` XObject serialization.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,6 +14,7 @@ use sha2::Digest;
 
 use crate::jbig2_seg39::MaskEncodedStream;
 
+use super::attachments::emit_associated_files;
 use super::{
     PDF_TTF_BYTES, PdfBuildError, PdfTextSpan, SRGB_ICC_BYTES, StreamingPageAccumulator,
     StreamingPdfA3uBuilder,
@@ -193,6 +195,21 @@ impl StreamingPdfA3uBuilder {
             .utc_offset_hour(0)
             .utc_offset_minute(0);
 
+        let attachments = std::mem::take(&mut self.attachments);
+        let mut next_id = self.next_id;
+        let attached_refs = emit_associated_files(
+            &mut self.pdf,
+            &mut || {
+                let r = Ref::new(next_id);
+                next_id += 1;
+                r
+            },
+            &mut self.id_hasher,
+            pdf_date,
+            &attachments,
+        )?;
+        self.next_id = next_id;
+
         {
             let mut catalog = self.pdf.catalog(self.catalog_id);
             catalog.pages(self.pages_id).metadata(self.xmp_id);
@@ -205,6 +222,23 @@ impl StreamingPdfA3uBuilder {
                 .registry_name(TextStr("http://www.color.org"))
                 .info(TextStr("sRGB"))
                 .dest_output_profile(self.icc_id);
+            if !attached_refs.is_empty() {
+                let mut names = catalog.names();
+                let mut ef_tree = names.embedded_files();
+                let mut entries = ef_tree.names();
+                for (filename, spec_ref) in &attached_refs {
+                    entries.insert(Str(filename.as_bytes()), *spec_ref);
+                }
+                entries.finish();
+                ef_tree.finish();
+                names.finish();
+
+                let mut af = catalog.insert(Name(b"AF")).array();
+                for (_, spec_ref) in &attached_refs {
+                    af.item(*spec_ref);
+                }
+                af.finish();
+            }
             catalog.finish();
         }
 
@@ -216,7 +250,7 @@ impl StreamingPdfA3uBuilder {
             .creation_date(pdf_date)
             .modified_date(pdf_date);
 
-        let xmp_str = build_xmp_pdfa2b(&clean_title, &xmp_ts);
+        let xmp_str = build_xmp_pdfa3u(&clean_title, &xmp_ts);
         self.pdf
             .stream(self.xmp_id, xmp_str.as_bytes())
             .pair(Name(b"Type"), Name(b"Metadata"))
@@ -289,7 +323,7 @@ pub fn resolve_pdf_timestamp_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn build_xmp_pdfa2b(clean_title: &str, xmp_iso_utc: &str) -> String {
+pub(super) fn build_xmp_pdfa3u(clean_title: &str, xmp_iso_utc: &str) -> String {
     let esc_title = escape_xml_text(clean_title);
     format!(
         "<?xpacket begin=\"\u{FEFF}\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n\
@@ -300,8 +334,8 @@ fn build_xmp_pdfa2b(clean_title: &str, xmp_iso_utc: &str) -> String {
         xmlns:dc=\"http://purl.org/dc/elements/1.1/\"\n\
         xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\"\n\
         xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">\n\
-      <pdfaid:part>2</pdfaid:part>\n\
-      <pdfaid:conformance>B</pdfaid:conformance>\n\
+      <pdfaid:part>3</pdfaid:part>\n\
+      <pdfaid:conformance>U</pdfaid:conformance>\n\
       <dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">{esc_title}</rdf:li></rdf:Alt></dc:title>\n\
       <pdf:Producer>Macrodoc</pdf:Producer>\n\
       <xmp:CreatorTool>Macrodoc</xmp:CreatorTool>\n\

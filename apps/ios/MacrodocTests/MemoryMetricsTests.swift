@@ -5,7 +5,7 @@ import os
 @testable import Macrodoc
 
 /// Device release gate (`AGENTS.md §8`): measures full 400 DPI (`4096x5120`, 20-tile) capture +
-/// PDF/A-2b export peak memory via native `XCTMemoryMetric()` under Xcode on physical iOS 27+ hardware
+/// PDF/A-3u export peak memory via native `XCTMemoryMetric()` under Xcode on physical iOS 27+ hardware
 /// (`<= 418 MiB` ceiling).
 final class MemoryMetricsTests: XCTestCase {
     private static func makeSyntheticNv12Surface(width: Int, height: Int) -> (CVPixelBuffer, IOSurfaceRef)? {
@@ -109,7 +109,7 @@ final class MemoryMetricsTests: XCTestCase {
         }
     }
 
-    /// Benchmarks production 400 DPI (`4096x5120`, 20 tiles) NV12 capture + PDF/A-2b export on
+    /// Benchmarks production 400 DPI (`4096x5120`, 20 tiles) NV12 capture + PDF/A-3u export on
     /// physical Apple Silicon through the single shipped CPU tile pipeline (`macrodoc-imaging`).
     func testMultiTileCaptureAndPdfLatencyOnDevice() throws {
         let fm = FileManager.default

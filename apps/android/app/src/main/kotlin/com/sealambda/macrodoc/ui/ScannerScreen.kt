@@ -810,7 +810,7 @@ private fun ReviewBatchPane(
             enabled = uiState.batchPageCount > 0,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Stream PDF/A-2b & Commit to Vault + Outbox")
+            Text("Stream PDF/A-3u & Commit to Vault + Outbox")
         }
 
         Text(

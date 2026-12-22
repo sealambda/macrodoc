@@ -40,11 +40,11 @@ The pipeline computes every rectified output pixel solely by backward `Lanczos-3
 2. **Bounded-domain `Meisters-Olech` univalence:** Every mesh must preserve `det J_G / det J_H >= 0.15`, consistent orientation, and a simple boundary both before and after sampling so grids never fold inside-out.
 3. **Smooth linear-light envelope division:** Lighting normalizes through smooth linear-light photometric envelope division over a single ISP `NV12` capture (never `GAN`, diffusion, or pixel-synthesizing `U-Net` decoders). Glare (`glare_clipped_ratio > 0.10`) and margin-only thumbs emit non-blocking HUD warnings with `glare_occluded = true` (`NEEDS_REVIEW` + `macrodoc:ocr-review-needed`). The camera refuses capture only when a finger overlaps document ink, and the pipeline never paints in occluded regions.
 
-## 4. Lossless `Segment Type 39` `JBIG2` and `PDF/A-2b` `MRC`
+## 4. Lossless `Segment Type 39` `JBIG2` and `PDF/A-3u` `MRC`
 
 Lossy `JBIG2` symbol dictionaries (`Segment Type 0`) caused the infamous Xerox digit-substitution bug (`6 <-> 8`). `Macrodoc` compiles **only** `ITU-T T.88` Clause 7.3 `Segment Type 39` (`Immediate Lossless Generic Region`, 3-row rolling shift register) in pure-Rust `jbig2_seg39`, framed with `ISO 32000-1 §7.4.7` `Type 48`/`49` and lossless 1-bit `/FlateDecode` (`/Decode [1.0 0.0]`) fallback:
 
-- `m-check` and `m-pdfa` verify bit-exact `decoded ^ input == 0` parity against an independent decoder (`hayro-jbig2`), strict `verapdf --flavour 2b`, `Poppler` `pdftoppm`, and iOS `PDFKit` (`sRGB-v4.icc`, zero `ColorSync` warnings).
+- `m-check` and `m-pdfa` verify bit-exact `decoded ^ input == 0` parity against an independent decoder (`hayro-jbig2`), strict `verapdf --flavour 3u`, `Poppler` `pdftoppm`, and iOS `PDFKit` (`sRGB-v4.icc`, zero `ColorSync` warnings).
 - The punctuation and thin-stroke rescue pass protects decimal points, commas, and accents from dropping out of the 1-bit foreground mask.
 - Layer 2/3 planes scale down by masked box averaging to `100/150 DPI` before harmonic fill, keeping colored Layer 3 text at `150 DPI 4:4:4`. Layer 2 short-circuits only when connected background residual stays `<= 0.04` (`area >= 24 px`).
 
