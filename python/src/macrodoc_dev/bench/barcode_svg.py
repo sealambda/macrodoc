@@ -1,39 +1,33 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Clean-room pure-Python SVG barcode & check-digit facade for C1-C8 torture sheets."""
+"""SVG barcodes and check-digit helpers (GS1, IBAN, ICAO 9303) for C1-C8 torture sheets."""
 
 from __future__ import annotations
 
-from macrodoc_dev.bench.barcode_1d import (
-    encode_code128_svg,
-    encode_ean13_svg,
-    encode_itf14_svg,
-    gs1_mod10_check_digit,
-    make_ean13,
-    make_itf14,
-)
-from macrodoc_dev.bench.barcode_2d import encode_datamatrix_svg, encode_pdf417_svg, encode_qr_svg
-
-__all__ = [
-    "encode_barcode_svg",
-    "encode_code128_svg",
-    "encode_datamatrix_svg",
-    "encode_ean13_svg",
-    "encode_itf14_svg",
-    "encode_pdf417_svg",
-    "encode_qr_svg",
-    "gs1_mod10_check_digit",
-    "icao9303_check_digit",
-    "make_ean13",
-    "make_iban",
-    "make_icao_td3_mrz",
-    "make_itf14",
-]
+import zxingcpp
 
 
-# ---------------------------------------------------------------------------
-# Standard document identifier check-digit helpers (IBAN Mod-97, ICAO 9303)
-# ---------------------------------------------------------------------------
+def gs1_mod10_check_digit(digits_without_check: str) -> str:
+    """Computes GS1 Mod-10 check digit for EAN-13 (12 digits) or ITF-14 (13 digits)."""
+    if not digits_without_check or not digits_without_check.isdigit():
+        raise ValueError(f"Expected numeric payload, got {digits_without_check!r}")
+    total = 0
+    for idx, ch in enumerate(reversed(digits_without_check)):
+        weight = 3 if idx % 2 == 0 else 1
+        total += int(ch) * weight
+    return str((10 - (total % 10)) % 10)
+
+
+def make_ean13(prefix12: str) -> str:
+    if len(prefix12) != 12 or not prefix12.isdigit():
+        raise ValueError("EAN-13 requires 12 numeric payload digits")
+    return prefix12 + gs1_mod10_check_digit(prefix12)
+
+
+def make_itf14(prefix13: str) -> str:
+    if len(prefix13) != 13 or not prefix13.isdigit():
+        raise ValueError("ITF-14 requires 13 numeric payload digits")
+    return prefix13 + gs1_mod10_check_digit(prefix13)
 
 
 def make_iban(country: str, bank_account: str) -> str:
@@ -116,19 +110,7 @@ def make_icao_td3_mrz(
     return line1, line2
 
 
-def encode_barcode_svg(symbology: str, payload: str, with_caption: bool = False) -> str:
-    """Unified dispatcher for C1-C8 barcode SVG generation."""
-    norm = symbology.upper()
-    if norm == "EAN_13":
-        return encode_ean13_svg(payload, with_caption=with_caption)
-    if norm == "CODE_128":
-        return encode_code128_svg(payload, with_caption=with_caption)
-    if norm in ("ITF", "ITF_14", "ITF-14"):
-        return encode_itf14_svg(payload, with_caption=with_caption)
-    if norm == "QR_CODE":
-        return encode_qr_svg(payload)
-    if norm == "DATA_MATRIX":
-        return encode_datamatrix_svg(payload)
-    if norm == "PDF_417":
-        return encode_pdf417_svg(payload)
-    raise ValueError(f"Unsupported barcode symbology: {symbology!r}")
+def encode_barcode_svg(symbology: str, payload: str) -> str:
+    """Encodes payload as an SVG barcode, quiet zone included."""
+    barcode_format = zxingcpp.barcode_format_from_str(symbology)
+    return zxingcpp.create_barcode(payload, barcode_format).to_svg()

@@ -18,6 +18,7 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
+import zxingcpp
 from PIL import Image, ImageDraw, ImageFilter
 
 from macrodoc_dev.bench.barcode_svg import (
@@ -183,9 +184,8 @@ class BenchSuiteTests(unittest.TestCase):
         assert mtf_blur < 0.22
         assert mtf_crisp > mtf_blur * 1.8
 
-    def test_barcode_svg_and_check_digits(self) -> None:
-        ean = make_ean13("400638133393")
-        assert ean == "4006381333931"
+    def test_check_digits(self) -> None:
+        assert make_ean13("400638133393") == "4006381333931"
         itf = make_itf14("1001234567890")
         assert len(itf) == 14
         assert itf[-1] == gs1_mod10_check_digit(itf[:13])
@@ -200,17 +200,38 @@ class BenchSuiteTests(unittest.TestCase):
         assert len(m2) == 44
         assert m2[9] == icao9303_check_digit("L898902C3")
 
-        for sym, payload in (
-            ("EAN_13", ean),
-            ("CODE_128", "MDOC-TEST-128"),
-            ("ITF", itf),
-            ("QR_CODE", "https://macrodoc.local/test"),
-            ("DATA_MATRIX", "DM-TEST-001"),
-            ("PDF_417", "PDF417|TEST|001"),
+    def test_barcode_svgs_decode_to_their_payload(self) -> None:
+        typst_bin = shutil.which("typst")
+        if not typst_bin:
+            self.skipTest("typst not in PATH")
+
+        for symbology, payload, expected_format in (
+            ("EAN_13", make_ean13("400638133393"), zxingcpp.BarcodeFormat.EAN13),
+            ("CODE_128", "MDOC-TEST-128", zxingcpp.BarcodeFormat.Code128),
+            ("ITF", make_itf14("1001234567890"), zxingcpp.BarcodeFormat.ITF),
+            ("QR_CODE", "https://macrodoc.local/test", zxingcpp.BarcodeFormat.QRCode),
+            ("DATA_MATRIX", "DM-TEST-001", zxingcpp.BarcodeFormat.DataMatrix),
+            ("PDF_417", "PDF417|TEST|001", zxingcpp.BarcodeFormat.PDF417),
         ):
-            svg = encode_barcode_svg(sym, payload)
-            assert "<svg" in svg
-            assert "<rect" in svg
+            with self.subTest(symbology), tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                (root / "barcode.svg").write_text(
+                    encode_barcode_svg(symbology, payload), encoding="utf-8"
+                )
+                (root / "page.typ").write_text(
+                    "#set page(width: auto, height: auto, margin: 0mm)\n"
+                    '#image("barcode.svg", width: 80mm)\n',
+                    encoding="utf-8",
+                )
+                subprocess.run(
+                    [typst_bin, "compile", "--ppi", "300", "page.typ", "page.png"],
+                    cwd=root,
+                    check=True,
+                    capture_output=True,
+                )
+                with Image.open(root / "page.png") as page:
+                    decoded = zxingcpp.read_barcodes(page)
+                assert [(b.format, b.text) for b in decoded] == [(expected_format, payload)]
 
     def test_png_chunk_stripping_zero_leakage(self) -> None:
         with tempfile.TemporaryDirectory() as td:
