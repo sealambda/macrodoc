@@ -18,6 +18,29 @@ fn target_id_sanitization_blocks_path_traversal() {
 }
 
 #[test]
+fn parse_uuid_16_accepts_only_32_hex_digits() {
+    let expected = [
+        0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66,
+        0x77,
+    ];
+    for valid in [
+        "01234567-89ab-cdef-0011-223344556677",
+        "0123456789ABCDEF0011223344556677",
+    ] {
+        assert_eq!(parse_uuid_16(valid).unwrap(), expected);
+    }
+    for invalid in [
+        "+1".repeat(16),
+        format!("+{}", "1".repeat(31)),
+        "g".repeat(32),
+        "1".repeat(31),
+        "é".repeat(16),
+    ] {
+        assert!(parse_uuid_16(&invalid).is_err(), "accepted {invalid:?}");
+    }
+}
+
+#[test]
 fn utc_date_iso_handles_epoch_and_leap_day() {
     assert_eq!(utc_date_iso(0), "1970-01-01");
     assert_eq!(utc_date_iso(1_709_164_800), "2024-02-29");
