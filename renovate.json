@@ -126,7 +126,7 @@
       "groupName": "Test service images"
     },
     {
-      "description": "A person merges every update, because CI does not compile the code or run its tests. This rule comes last, so that no other rule can turn the merge on.",
+      "description": "A person merges every update, because CI does not validate the PDF output, compile the code for Apple platforms, or build the apps. This rule comes last, so that no other rule can turn the merge on.",
       "matchPackageNames": ["*"],
       "automerge": false
     }

@@ -44,7 +44,7 @@ Every Monday, [Renovate](https://docs.renovatebot.com/) opens pull requests for 
 - **Long-term support:** the Android NDK, the JDK, and Blender follow their long-term support releases.
 - **Android checksums:** after a Gradle dependency update, run `m-android --online --skip-diffoscope --write-verification-metadata sha256`, and review the new entries in `verification-metadata.xml`.
 - **ONNX Runtime:** `nixpkgs` decides the version. `nix flake check` fails when `packaging/fdroid/ort-deps.sha256` lists another one, and its message says what to update.
-- **Before you merge an update:** run the checks in [Pre-PR Verification](#5-pre-pr-verification) on the branch. CI does not compile the code or run its tests.
+- **Before you merge an update:** run `m-pdfa` on the branch, and `m-ios` and `m-android` when the update reaches the apps. CI runs its checks on Linux, so it does not compile the code for Apple platforms or build the apps.
 
 ## 4. Coding Standards and Architecture Decisions
 
