@@ -1,47 +1,70 @@
 # SPDX-License-Identifier: MPL-2.0
-name: Bug Report
-description: Report a reproducible defect in Rust core, iOS, Android, packaging, or tooling.
+name: Bug report
+description: Report something that does not work as documented.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: >
-        **Privacy notice:** Never paste physical device UDIDs, Apple Developer Team IDs,
-        local user home paths, API tokens, or private document scans.
+      value: |
+        Do not report a vulnerability here. Follow the [security policy](https://github.com/sealambda/macrodoc/blob/main/SECURITY.md).
+
+        Remove device UDIDs, Apple Developer Team IDs, home paths, tokens, and private scans before you submit.
   - type: dropdown
-    id: subsystem
+    id: area
     attributes:
-      label: Subsystem
+      label: Area
       options:
         - macrodoc-imaging (geometry, CPU tiles, JBIG2, PDF/A-3u)
         - macrodoc-ml (ORT, PP-OCRv5, rxing, grounded extraction)
         - macrodoc-vault (MDOCSTR2, HPKE, SQLCipher, backups)
         - macrodoc-engine (page_pipeline, governor, packs, outbox, sync)
         - macrodoc-ffi (UniFFI, C ABI, Android JNI)
-        - apps/ios (iOS 27 SwiftUI)
-        - apps/android (Pixel Android 17 Compose)
+        - apps/ios
+        - apps/android
         - python / scripts / nix / packaging
+        - documentation
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands or taps, from a clean state.
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+      description: What you expected, then what happened.
     validations:
       required: true
   - type: input
-    id: environment
+    id: version
     attributes:
-      label: Platform, OS, and Commit SHA
-      placeholder: "e.g. iPhone 16 Pro Max (iOS 27.2.1) / macOS Apple Silicon / commit abc1234"
+      label: Commit
+      description: The commit SHA that shows the problem (`git rev-parse --short HEAD`).
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: iPhone 16 Pro Max, iOS 27.2 / Pixel 10, Android 17 / macOS on Apple Silicon
     validations:
       required: true
   - type: textarea
-    id: reproduction
+    id: output
     attributes:
-      label: Reproduction Steps and Expected vs. Observed Behavior
-      placeholder: |
-        1. Command or UI steps
-        2. Expected result
-        3. Observed result / error output
-    validations:
-      required: true
-  - type: textarea
-    id: doctor
+      label: Output
+      description: The error, or the output of `m-env-doctor` or the failing command. Remove secrets first.
+      render: shell
+  - type: input
+    id: ai
     attributes:
-      label: m-env-doctor / Test Output (Redacted)
-      placeholder: "Paste redacted output from `m-env-doctor` or the failing command."
+      label: AI assistance
+      description: If an AI tool helped find or write this report, name the tool and model. See the [policy](https://github.com/sealambda/macrodoc/blob/main/CONTRIBUTING.md#ai-assistance).
+      placeholder: "Assisted-by: <tool> (<model>)"

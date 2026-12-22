@@ -1,24 +1,36 @@
-# Pull Request
+<!--
+The title is a Conventional Commit, for example `fix(vault): reject truncated MDOCSTR2 chunks`.
+It becomes the commit subject on `main`, because pull requests land by squash.
+Open the pull request as a draft until the gates pass.
+Guide: https://github.com/sealambda/macrodoc/blob/main/CONTRIBUTING.md
+-->
 
-## Summary
+## Why
 
-- What changed and why (link any related issue or ADR).
+<!-- The problem, and the issue or ADR it belongs to (`Closes #123`). -->
 
-## Verification Output
+## Change
+
+<!-- What changed, and why this is the fix. Name anything a reviewer should read first. -->
+
+## Verification
+
+<!-- The commands you ran and their exit statuses. Say what you could not test, such as a device. -->
 
 ```text
-# Paste commands and exit statuses run inside `nix develop --offline`:
-# - nix flake check --no-write-lock-file --offline
-# - m-check
-# - m-pdfa
-# - m-env-doctor
 ```
 
-## Checklist
+## AI assistance
 
-- [ ] Every commit carries a `DCO 1.1` `Signed-off-by:` trailer (`git commit -s`) and zero AI `Co-authored-by:` trailers.
-- [ ] `m-check`, `m-env-doctor`, and `nix flake check --no-write-lock-file --offline` pass offline with zero host-path pollution.
-- [ ] All new source files carry the `MPL-2.0` SPDX license header, and `REUSE.toml` lists all non-source files (`reuse lint` clean).
-- [ ] Zero binary blobs (`.onnx`, `.gguf`, `.spv`, `.apk`, `.ipa`), non-`OSI` code dependencies, proprietary mobile SDKs, or unreviewed ML datasets added.
-- [ ] Documentation (`docs/`, crate `README.md`, or `docs/decisions/` MADR ADR) updated where behavior or invariants changed.
-- [ ] Platform scope respected (`iOS 27.0+` and `Pixel Android 17 / API 37` with zero legacy shims).
+<!--
+Delete this section if no AI tool helped.
+Otherwise say which tool and model, and what it did. End the description with the trailer:
+Assisted-by: <tool> (<model>)
+Policy: https://github.com/sealambda/macrodoc/blob/main/CONTRIBUTING.md#ai-assistance
+-->
+
+## Self-review
+
+- [ ] I read the whole diff and can explain every line.
+- [ ] The documentation or the ADR changes in this pull request where behavior or an invariant changed.
+- [ ] The description holds no device identifiers, team IDs, home paths, or private scans.

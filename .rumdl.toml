@@ -12,3 +12,7 @@ exclude = [
     "LICENSES",
 ]
 flavor = "gfm"
+
+[per-file-ignores]
+# GitHub prefills the pull request body from this file, so it starts with a comment, not a title.
+".github/PULL_REQUEST_TEMPLATE.md" = ["MD041"]

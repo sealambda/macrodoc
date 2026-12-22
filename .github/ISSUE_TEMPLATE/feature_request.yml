@@ -1,26 +1,35 @@
 # SPDX-License-Identifier: MPL-2.0
-name: Feature or Architecture Proposal
-description: Propose a focused change aligned with Macrodoc's offline, zero-hallucination invariants.
+name: Feature or change request
+description: Ask for a new feature, or for a change to existing behavior.
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Problem Statement
-      description: Describe the concrete user or engineering problem this solves.
-    validations:
-      required: true
-  - type: textarea
-    id: invariants
-    attributes:
-      label: Alignment with AGENTS.md Invariants
-      description: Confirm whether this affects any invariant in AGENTS.md or requires an MADR 4.0 ADR update.
+      label: Why
+      description: The problem or the need. Say who has it and what it costs.
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Smallest Proposed Change and Alternatives Considered
-      description: Outline the minimal design, trade-offs, and verification plan.
+      label: Proposed change
+      description: The smallest change that solves it, and how to verify it.
     validations:
       required: true
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Invariants
+      description: Which invariant in AGENTS.md this touches, if any. A change to one needs a decision record.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Other ways to solve the problem, and why you did not choose them.
+  - type: input
+    id: ai
+    attributes:
+      label: AI assistance
+      description: If an AI tool helped write this request, name the tool and model. See the [policy](https://github.com/sealambda/macrodoc/blob/main/CONTRIBUTING.md#ai-assistance).
+      placeholder: "Assisted-by: <tool> (<model>)"
