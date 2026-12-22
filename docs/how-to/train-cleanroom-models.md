@@ -4,7 +4,7 @@
 
 ## 1. Set Up the Isolated Local ML Environment
 
-`m-train setup` installs a SHA-256-pinned macOS `arm64` `Blender 4.5.17 LTS` (`Cycles Metal`) under `.direnv/tools/blender/` and syncs the `[ml]` optional dependencies from `pyproject.toml` / `uv.lock` into `.direnv/ml-venv/` (`UV_PROJECT_ENVIRONMENT`). Host Blender paths and `$HOME` remain untouched.
+`m-train setup` installs a SHA-256-pinned macOS `arm64` `Blender 4.5 LTS` (`Cycles Metal`) under `.direnv/tools/blender/` and syncs the `[ml]` optional dependencies from `pyproject.toml` / `uv.lock` into `.direnv/ml-venv/` (`UV_PROJECT_ENVIRONMENT`). Host Blender paths and `$HOME` remain untouched.
 
 ```bash
 m-train setup
@@ -55,7 +55,7 @@ m-train cloud-auth --dry-run
 m-train cloud --dry-run
 ```
 
-Authenticate once (`m-train cloud-auth`), then launch a full `100,000`-scene `Blender 5.2.5` (`OPTIX`/`CUDA`) render + `BF16` training run (multi-round high-tier GPU probing `G4/H100/A100` with `--high-mem` before optional `L4` fallback):
+Authenticate once (`m-train cloud-auth`), then launch a full `100,000`-scene `Blender 5.2 LTS` (`OPTIX`/`CUDA`) render + `BF16` training run (multi-round high-tier GPU probing `G4/H100/A100` with `--high-mem` before optional `L4` fallback):
 
 ```bash
 m-train cloud --docs 25000 --scenes 100000 --distill-teacher --qat --cloud-gates

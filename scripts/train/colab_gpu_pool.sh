@@ -44,8 +44,10 @@ ensure_colab_cli() {
       echo "FAIL: 'uv' not found in PATH" >&2
       exit 1
     }
-    echo "[cloud] Installing google-colab-cli==0.8.1 hermetically into ${UV_TOOL_DIR:-} ..."
-    uv tool install --force "google-colab-cli==0.8.1"
+    # renovate: datasource=pypi depName=google-colab-cli
+    local version="0.8.1"
+    echo "[cloud] Installing google-colab-cli==$version hermetically into ${UV_TOOL_DIR:-} ..."
+    uv tool install --force "google-colab-cli==$version"
   fi
   if [ ! -x "${COLAB_BIN:-}" ]; then
     echo "FAIL: expected colab binary missing at ${COLAB_BIN:-}" >&2

@@ -50,33 +50,31 @@
     "rustsec-advisory-db": {
       "flake": false,
       "locked": {
-        "lastModified": 1797353169,
-        "narHash": "sha256-Wm0U3iG3z6ghIayAD6w9AOH+eiPDeo83RB2T3zGzNYs=",
+        "lastModified": 1797944482,
+        "narHash": "sha256-zJMst/kmZI7qLrNiXwJp+Px9cfvY0cU/L8hL/XMOlmQ=",
         "owner": "RustSec",
         "repo": "advisory-db",
-        "rev": "08315c0b07ae3f8e37f2f7190b85db060a972f18",
+        "rev": "29d9e4e844651b31bd6068413007e75158cdb6e4",
         "type": "github"
       },
       "original": {
         "owner": "RustSec",
         "repo": "advisory-db",
-        "rev": "08315c0b07ae3f8e37f2f7190b85db060a972f18",
         "type": "github"
       }
     },
     "vale-a11y": {
       "flake": false,
       "locked": {
-        "lastModified": 1790282527,
-        "narHash": "sha256-A0ZXoicxky6mA0snWdMqxuXW9uvv1LgqETp1NhTUdaY=",
+        "lastModified": 1795452643,
+        "narHash": "sha256-O2gK8frRSRWSvnf90G+Hea8s+hz/RQySTHWKFDrD8W4=",
         "owner": "jdkato",
         "repo": "a11y",
-        "rev": "ec68b9881d8a09f02f73cb33f94a343483ac041f",
+        "rev": "75c3b59a164bf031573b11f9699bce0fd066be32",
         "type": "github"
       },
       "original": {
         "owner": "jdkato",
-        "ref": "v0.1.0",
         "repo": "a11y",
         "type": "github"
       }
@@ -84,16 +82,15 @@
     "vale-global-english": {
       "flake": false,
       "locked": {
-        "lastModified": 1795448712,
-        "narHash": "sha256-aG+l+GTCDQL1N6zBQ3btogGeo8p/G29ZK7OFJGaArtY=",
+        "lastModified": 1795452064,
+        "narHash": "sha256-xXrhQmbB8+M8Vbw+6UKqde49zAvNPa8VcNITIJ76llg=",
         "owner": "jdkato",
         "repo": "global-english",
-        "rev": "59bd54db06a959ee3cc0140c44b4d4b40681bc96",
+        "rev": "9707c080453dcc3dc214552d591097ef32a6d1e8",
         "type": "github"
       },
       "original": {
         "owner": "jdkato",
-        "ref": "v0.1.0",
         "repo": "global-english",
         "type": "github"
       }
@@ -101,16 +98,15 @@
     "vale-modelese": {
       "flake": false,
       "locked": {
-        "lastModified": 1795125987,
-        "narHash": "sha256-23CdR0iEjCk4HKXvlciz4UC3WttggzQe2xrglEYU7Jg=",
+        "lastModified": 1795166150,
+        "narHash": "sha256-KStnSPiG8RndavKXdYzw36+pj3R5JyUsqYXvIudISXA=",
         "owner": "jdkato",
         "repo": "Modelese",
-        "rev": "fa834d62f89084fe392da15f0808e7524585714c",
+        "rev": "cdbd9266bab0108f1c11bc3492564a557bc403f6",
         "type": "github"
       },
       "original": {
         "owner": "jdkato",
-        "ref": "v0.1.0",
         "repo": "Modelese",
         "type": "github"
       }
@@ -127,7 +123,6 @@
       },
       "original": {
         "owner": "vale-cli",
-        "ref": "v0.2.2",
         "repo": "Std",
         "type": "github"
       }

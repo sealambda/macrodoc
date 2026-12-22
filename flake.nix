@@ -9,23 +9,23 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     vale-std = {
-      url = "github:vale-cli/Std/v0.2.2";
+      url = "github:vale-cli/Std";
       flake = false;
     };
     vale-modelese = {
-      url = "github:jdkato/Modelese/v0.1.0";
+      url = "github:jdkato/Modelese";
       flake = false;
     };
     vale-global-english = {
-      url = "github:jdkato/global-english/v0.1.0";
+      url = "github:jdkato/global-english";
       flake = false;
     };
     vale-a11y = {
-      url = "github:jdkato/a11y/v0.1.0";
+      url = "github:jdkato/a11y";
       flake = false;
     };
     rustsec-advisory-db = {
-      url = "github:RustSec/advisory-db/08315c0b07ae3f8e37f2f7190b85db060a972f18";
+      url = "github:RustSec/advisory-db";
       flake = false;
     };
   };
