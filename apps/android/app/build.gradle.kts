@@ -8,6 +8,25 @@ import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 
+// The Android Gradle plugin and its lint tool pull in versions of these libraries with known
+// vulnerabilities. Remove an entry when the plugin itself requires a fixed version.
+buildscript {
+    dependencies {
+        constraints {
+            classpath("com.google.guava:guava:33.8.0-jre")
+            classpath("org.apache.commons:commons-lang3:3.22.0")
+            classpath("org.apache.httpcomponents:httpclient:4.5.14")
+            classpath("org.bitbucket.b_c:jose4j:0.9.7")
+            classpath("org.bouncycastle:bcpkix-jdk18on:1.87")
+            classpath("org.bouncycastle:bcprov-jdk18on:1.87")
+            classpath("org.jdom:jdom2:2.0.6.1")
+            // The Compose plugin already selects this version. The entry keeps the older default
+            // of the Android plugin, 2.2.10, out of the checksum file. Remove it with version 9.6.
+            classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
+        }
+    }
+}
+
 plugins {
     id("com.android.application") version "9.5.3"
     id("org.jetbrains.kotlin.plugin.compose") version "2.5.0"
@@ -136,6 +155,13 @@ tasks.withType<KotlinJvmCompile>().configureEach {
 }
 
 dependencies {
+    constraints {
+        // Lint resolves its own classpath, so it needs the constraints of the build script too.
+        buildscript.configurations["classpath"].dependencyConstraints.forEach {
+            add("androidLintTool", it)
+        }
+    }
+
     // Pure OSI Apache-2.0 JNA election for UniFFI control plane
     implementation("net.java.dev.jna:jna:5.17.0@aar")
 
