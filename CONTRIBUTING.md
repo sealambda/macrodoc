@@ -77,30 +77,32 @@ When you touch mobile, sync, or model code, also run the matching target check (
 
 ## Size
 
-A reviewer catches fewer defects as a change grows. CI enforces the hard limits below.
+A reviewer finds fewer defects per line as a change grows. CI enforces the hard limits below.
 
 - **Aim for 200 changed lines or fewer**, and try to stay under 400 lines and under 10 to 20 files.
 - **Hard ceiling: 1,000 changed lines** per pull request and per commit.
 - **Commit count ceiling: 20 commits** per pull request (a local anti-noise cap, not a research threshold).
 - **Changed lines are additions plus deletions.** Tests and documentation count, and they belong in the pull request of their change.
 - **Three things do not count:** a deleted file, a rename, and a file that `.gitattributes` marks as generated.
-- **Keep cross-platform interfaces compiling.** A breaking Rust, Swift, and Kotlin FFI change lands in one pull request, with `m-ios` and `m-android` output pasted in.
 - **A larger change is a stack** of pull requests within the limits. Each layer passes the gates alone.
+- **Keep cross-platform interfaces compiling.** A breaking Rust, Swift, and Kotlin FFI change lands in one pull request, with `m-ios` and `m-android` output pasted in.
+- **One exception: a stack that lands together.** A breaking FFI change can span a stack that lands in a single merge, from its top pull request. Each layer that leaves a mobile app behind names the layer that updates it, and the check of that app can fail until then. The top layer carries the `m-ios` and `m-android` output. Never land or revert only part of such a stack.
 - **From a fork,** agree on the split in an issue first. A stack needs branches in this repository, so send one layer at a time.
 - **A mechanical change can exceed the limit.** Examples are a rename across the tree and a formatter run. A maintainer other than the author adds the `size-exempt` label and states the reason in the approving review.
 - **A pull request that changes a limit changes nothing else.** It touches only the check, `.gitattributes`, and this section.
 
 ### Why these limits
 
-Every line threshold comes from peer-reviewed software engineering research or primary engineering standards, not guesswork.
+The evidence supports small changes. It does not prove an exact number, so each limit is a choice that the maintainers made from it.
 
-- **200 to 400 lines (target):** An [IEEE TSE 2009 study](https://doi.org/10.1109/TSE.2009.27) of 617 programs showed reviewing at 200 lines per hour or less maximizes defect removal. [SmartBear's Cisco case study](https://static1.smartbear.co/support/media/resources/cc/book/code-review-cisco-case-study.pdf) (2,500 reviews, 3.2 million lines) found defect density drops past 200 lines and falls off past 400.
-- **Small changes as a norm:** An [ACM ESEC/FSE 2013 study](https://doi.org/10.1145/2491411.2491444) compared major open-source and industrial projects. Together with an [ICSE-SEIP 2018 study](https://doi.org/10.1145/3183519.3183525) of 9 million Google reviews, it showed mature teams converge on small changes.
-- **10 to 20 files (guidance):** An [IEEE/ACM MSR 2015 study](https://doi.org/10.1109/MSR.2015.21) analyzed 1.5 million Microsoft review comments. Useful comment rates drop as file count grows, staying stable under about 20 files. The [2018 Google study](https://doi.org/10.1145/3183519.3183525) also observed that about 90% of changes touch fewer than 10 files.
+- **200 to 400 lines (target):** [SmartBear's Cisco case study](https://static1.smartbear.co/support/media/resources/cc/book/code-review-cisco-case-study.pdf) covers 2,500 reviews of 3.2 million lines. It advises a review of under 200 lines, and never over 400. Its reviewers found fewer defects per line in larger reviews. SmartBear sells review tools, and the study is not peer-reviewed.
+- **Time to read:** An [IEEE TSE 2009 study](https://doi.org/10.1109/TSE.2009.27) of 617 programs measured review speed, not size. Code reviews at 200 lines per hour or less removed 56% to 57% of the defects. Faster ones removed 45% to 47%. The reviewers checked their own code.
+- **Small changes as a norm:** An [ACM ESEC/FSE 2013 study](https://doi.org/10.1145/2491411.2491444) found small median changes: 44 lines in Android and at AMD, 78 in Chrome. An [ICSE-SEIP 2018 study](https://doi.org/10.1145/3183519.3183525) of 9 million Google reviews found a median of 24 lines.
+- **10 to 20 files (guidance):** An [IEEE/ACM MSR 2015 study](https://doi.org/10.1109/MSR.2015.21) covers about 1.5 million Microsoft review comments. The share of useful comments drops as the file count grows, and the study names no threshold. In the [2018 Google study](https://doi.org/10.1145/3183519.3183525), about 90% of changes touch fewer than 10 files. The upper bound of 20 is a local choice.
 - **1,000 lines (hard ceiling):** [Google's `Small CLs` guide](https://google.github.io/eng-practices/review/developer/small-cls.html) calls 1,000 lines "usually too large." That guide counts whole-file deletion as roughly one line, keeps tests with code, and forbids breaking the build. [Kubernetes Prow's `size` plugin](https://github.com/kubernetes-sigs/prow/blob/main/pkg/plugins/size/size.go) sets `size/XXL` at 1,000 changed lines while ignoring `linguist-generated` files. This repository also enforces a 1,000-line file ceiling in `lefthook.yml`.
-- **Coherent commits:** An [ACM ESEC/FSE 2018 study](https://doi.org/10.1145/3236024.3236080) showed that a coherent commit history makes changes easier to review. High commit counts lower acceptance.
-- **AI-assisted development:** [Google Cloud DORA (2025)](https://services.google.com/fh/files/misc/2025_state_of_ai_assisted_software_development.pdf) (4,867 respondents) found small batches amplify AI's impact on product performance and cut friction. Two ACM MSR 2026 studies ([post-merge quality](https://doi.org/10.1145/3793302.3793615), [agent integration](https://doi.org/10.1145/3793302.3793561)) link larger agent changes to more post-merge issues and lower merge rates.
-- **Quality, not merge speed:** An [IEEE/ACM MSR 2022 study](https://doi.org/10.1145/3524842.3528448) of 845,316 GitHub pull requests found that size does not predict time to merge. These limits protect review quality, defect detection, and safe rollback.
+- **Coherent commits:** An [ACM ESEC/FSE 2018 study](https://doi.org/10.1145/3236024.3236080) asked what makes a change easy to review. Three factors stood out: the description, the size, and the commit history. The developers it interviewed asked for self-contained commits with clear messages.
+- **AI-assisted development:** The [Google Cloud DORA survey (2025)](https://services.google.com/fh/files/misc/2025_state_of_ai_assisted_software_development.pdf) has 4,867 respondents. In teams that work in small batches, AI helped product performance more and reduced friction. Two ACM MSR 2026 studies looked at pull requests from AI agents. In [the first](https://doi.org/10.1145/3793302.3793615), size explained most of the difference in issue counts between agents. In [the second](https://doi.org/10.1145/3793302.3793561), larger changes were less likely to merge.
+- **Quality, not merge speed:** An [IEEE/ACM MSR 2022 study](https://doi.org/10.1145/3524842.3528448) covers 845,316 GitHub pull requests. It found only a weak relation between size and time to merge. These limits aim at better reviews, not faster ones.
 
 ## Review and landing
 
