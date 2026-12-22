@@ -200,11 +200,13 @@ pub fn make_arena_shrinkage_run_options(spec: &str) -> Result<RunOptions, OrtRun
 }
 
 /// Creates a `SessionBuilder` configured for low-RSS mobile execution with disabled memory
-/// pattern growth and XNNPACK EP acceleration (gracefully falling back to CPU if unavailable);
-/// pair with `make_arena_shrinkage_run_options` on every `session.run_with_options`.
+/// pattern growth. With `use_xnnpack` it registers the XNNPACK EP (gracefully falling back to
+/// CPU if unavailable); without it the session runs on the CPU EP only.
+/// Pair with `make_arena_shrinkage_run_options` on every `session.run_with_options`.
 pub fn configure_ort_session_builder(
     env: &Environment,
     intra_threads: usize,
+    use_xnnpack: bool,
 ) -> Result<SessionBuilder, OrtRuntimeError> {
     let threads = intra_threads.max(1);
     let builder = Session::builder(env).map_err(|e| OrtRuntimeError::Ort(format!("{e}")))?;
@@ -214,7 +216,7 @@ pub fn configure_ort_session_builder(
     let builder = builder
         .with_intra_threads(threads)
         .map_err(|e| OrtRuntimeError::Ort(format!("{e}")))?;
-    if let Some(nz) = std::num::NonZeroUsize::new(threads) {
+    if use_xnnpack && let Some(nz) = std::num::NonZeroUsize::new(threads) {
         let xnnpack = ort::ep::XNNPACK::default()
             .with_intra_op_num_threads(nz)
             .build();
@@ -250,7 +252,12 @@ pub fn load_verified_onnx_session_from_root(
                 other => OrtRuntimeError::Pack(other),
             })?;
     let env = init_ort_environment(cfg.dylib_path.as_deref())?;
-    let mut builder = configure_ort_session_builder(&env, cfg.intra_threads)?;
+    // ONNX Runtime 1.27.1 lets its XNNPACK EP take a `Softmax` of opset 12 or lower whose input
+    // has an unknown dimension. It then runs the kernel with a channel count of -1 and reads past
+    // the buffer (issue #14). `ppocrv5_mobile_rec.onnx` is opset 7 with dynamic dimensions, so it
+    // runs on the CPU EP until the bundled ONNX Runtime rejects such nodes.
+    let use_xnnpack = !matches!(model, OnnxModelKind::PpOcrV5MobileRec);
+    let mut builder = configure_ort_session_builder(&env, cfg.intra_threads, use_xnnpack)?;
     builder
         .commit_from_file(verified_path)
         .map_err(|e| OrtRuntimeError::Ort(format!("{e}")))
