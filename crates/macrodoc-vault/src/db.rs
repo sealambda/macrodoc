@@ -8,7 +8,8 @@ use std::io::Cursor;
 use std::path::Path;
 
 use image_webp::{ColorType, EncoderParams, WebPDecoder, WebPEncoder};
-use rusqlite::{Connection, params};
+use macrodoc_imaging::ExtractionStatus;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use zeroize::Zeroizing;
@@ -61,6 +62,37 @@ impl DocumentOrigin {
             "import_pdf" => Self::ImportPdf,
             "import_image" => Self::ImportImage,
             _ => Self::Scan,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldReviewState {
+    Machine,
+    UserConfirmed,
+    UserEdited,
+    UserDismissed,
+}
+
+impl FieldReviewState {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Machine => "machine",
+            Self::UserConfirmed => "user_confirmed",
+            Self::UserEdited => "user_edited",
+            Self::UserDismissed => "user_dismissed",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "user_confirmed" => Self::UserConfirmed,
+            "user_edited" => Self::UserEdited,
+            "user_dismissed" => Self::UserDismissed,
+            _ => Self::Machine,
         }
     }
 }
@@ -279,6 +311,7 @@ pub struct NewExtractedField {
     pub ocr_token_end: i64,
     pub verbatim_ocr_span: String,
     pub validator_passed: String,
+    pub status: ExtractionStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -289,6 +322,7 @@ pub struct NewBarcodeRecord {
     pub norm_payload: String,
     pub has_mandatory_checksum: bool,
     pub parity_verified: bool,
+    pub raw_bytes: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -307,7 +341,6 @@ pub struct NewDocumentRecord {
     pub has_embedded_af: bool,
     pub has_digital_sig: bool,
     pub sync_filename_stem: Option<String>,
-    pub extracted_kv_text: String,
     pub pages: Vec<NewPageRecord>,
     pub fields: Vec<NewExtractedField>,
     pub barcodes: Vec<NewBarcodeRecord>,
@@ -317,7 +350,7 @@ pub struct NewDocumentRecord {
 fn insert_document_children(
     tx: &rusqlite::Transaction<'_>,
     doc: &NewDocumentRecord,
-) -> Result<String, StorageError> {
+) -> Result<(), StorageError> {
     for tag in &doc.tags {
         let trimmed = tag.trim();
         if !trimmed.is_empty() {
@@ -328,7 +361,6 @@ fn insert_document_children(
         }
     }
 
-    let mut ocr_body = String::new();
     for page in &doc.pages {
         tx.execute(
             "INSERT INTO document_pages (doc_id, page_num, preview_sha256, ocr_json_sha256, ocr_plain_text)
@@ -341,10 +373,6 @@ fn insert_document_children(
                 page.ocr_plain_text,
             ],
         )?;
-        if !ocr_body.is_empty() {
-            ocr_body.push('\n');
-        }
-        ocr_body.push_str(&page.ocr_plain_text);
     }
 
     for f in &doc.fields {
@@ -352,8 +380,8 @@ fn insert_document_children(
             "INSERT INTO extracted_fields (
                 doc_id, field_kind, currency_code, amount_minor_units, decimal_scale,
                 norm_date, norm_code, page_num, ocr_token_start, ocr_token_end,
-                verbatim_ocr_span, validator_passed
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                verbatim_ocr_span, validator_passed, status, review_state
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'machine')",
             params![
                 doc.doc_id,
                 f.field_kind,
@@ -367,6 +395,7 @@ fn insert_document_children(
                 f.ocr_token_end,
                 f.verbatim_ocr_span,
                 f.validator_passed,
+                f.status.as_str(),
             ],
         )?;
     }
@@ -375,8 +404,8 @@ fn insert_document_children(
         tx.execute(
             "INSERT INTO document_barcodes (
                 doc_id, page_num, symbology, raw_payload, norm_payload,
-                has_mandatory_checksum, parity_verified
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                has_mandatory_checksum, parity_verified, raw_bytes
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 doc.doc_id,
                 b.page_num,
@@ -385,10 +414,128 @@ fn insert_document_children(
                 b.norm_payload,
                 i64::from(b.has_mandatory_checksum),
                 i64::from(b.parity_verified),
+                b.raw_bytes,
             ],
         )?;
     }
-    Ok(ocr_body)
+    Ok(())
+}
+
+/// Single canonical FTS5 writer: replaces `fts_documents` and `fts_titles_trigram` entries for
+/// `doc_rowid` from the authoritative relational rows (`documents`, `document_tags`, `document_pages`,
+/// `extracted_fields`, `document_barcodes`).
+pub fn reindex_document(
+    tx: &rusqlite::Transaction<'_>,
+    doc_rowid: i64,
+) -> Result<(), StorageError> {
+    tx.execute(
+        "DELETE FROM fts_documents WHERE rowid = ?1",
+        params![doc_rowid],
+    )?;
+    tx.execute(
+        "DELETE FROM fts_titles_trigram WHERE rowid = ?1",
+        params![doc_rowid],
+    )?;
+
+    let Some((doc_id, title, correspondent, doc_type)): Option<(
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+    )> = tx
+        .query_row(
+            "SELECT doc_id, title, correspondent_name, doc_type_name FROM documents WHERE doc_rowid = ?1",
+            params![doc_rowid],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?
+    else {
+        return Ok(());
+    };
+
+    let tags: Vec<String> = {
+        let mut stmt =
+            tx.prepare("SELECT tag FROM document_tags WHERE doc_id = ?1 ORDER BY tag ASC")?;
+        stmt.query_map(params![&doc_id], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?
+    };
+    let ocr_body: String = {
+        let mut stmt = tx.prepare(
+            "SELECT ocr_plain_text FROM document_pages WHERE doc_id = ?1 ORDER BY page_num ASC",
+        )?;
+        let parts = stmt
+            .query_map(params![&doc_id], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        parts.join("\n")
+    };
+
+    let mut kv_lines = Vec::new();
+    {
+        let mut stmt = tx.prepare(
+            "SELECT field_kind, verbatim_ocr_span, user_override_value, status, review_state
+             FROM extracted_fields WHERE doc_id = ?1 ORDER BY field_id ASC",
+        )?;
+        let rows = stmt.query_map(params![&doc_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        for row in rows {
+            let (kind, verbatim, override_val, status, review_state) = row?;
+            if review_state == "user_dismissed"
+                || (status == "NEEDS_REVIEW" && review_state == "machine")
+            {
+                continue;
+            }
+            let effective = override_val.as_deref().unwrap_or(verbatim.as_str()).trim();
+            if !effective.is_empty() {
+                kv_lines.push(format!("{kind}: {effective}"));
+            }
+        }
+    }
+    {
+        let mut stmt = tx.prepare(
+            "SELECT symbology, raw_payload FROM document_barcodes WHERE doc_id = ?1 ORDER BY barcode_id ASC",
+        )?;
+        let rows = stmt.query_map(params![&doc_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (sym, payload) = row?;
+            if !payload.trim().is_empty() {
+                kv_lines.push(format!("barcode({sym}): {}", payload.trim()));
+            }
+        }
+    }
+
+    let taxonomy_meta = format!(
+        "{} {} {}",
+        correspondent.as_deref().unwrap_or(""),
+        doc_type.as_deref().unwrap_or(""),
+        tags.join(" ")
+    );
+    let title_and_vendor = format!("{} {}", title, correspondent.as_deref().unwrap_or(""));
+
+    tx.execute(
+        "INSERT INTO fts_documents(rowid, title, taxonomy_meta, extracted_kv_text, ocr_body)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            doc_rowid,
+            title,
+            taxonomy_meta,
+            kv_lines.join("\n"),
+            ocr_body
+        ],
+    )?;
+    tx.execute(
+        "INSERT INTO fts_titles_trigram(rowid, title_and_vendor) VALUES (?1, ?2)",
+        params![doc_rowid, title_and_vendor],
+    )?;
+    Ok(())
 }
 
 /// Inserts a document and synchronizes `documents.doc_rowid` identically across `document_tags`,
@@ -430,36 +577,8 @@ pub fn insert_document_aligned(
         ],
     )?;
     let doc_rowid = tx.last_insert_rowid();
-    let ocr_body = insert_document_children(&tx, doc)?;
-
-    let taxonomy_meta = format!(
-        "{} {} {}",
-        doc.correspondent_name.as_deref().unwrap_or(""),
-        doc.doc_type_name.as_deref().unwrap_or(""),
-        doc.tags.join(" ")
-    );
-    let title_and_vendor = format!(
-        "{} {}",
-        doc.title,
-        doc.correspondent_name.as_deref().unwrap_or("")
-    );
-
-    tx.execute(
-        "INSERT INTO fts_documents(rowid, title, taxonomy_meta, extracted_kv_text, ocr_body)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![
-            doc_rowid,
-            doc.title,
-            taxonomy_meta,
-            doc.extracted_kv_text,
-            ocr_body
-        ],
-    )?;
-
-    tx.execute(
-        "INSERT INTO fts_titles_trigram(rowid, title_and_vendor) VALUES (?1, ?2)",
-        params![doc_rowid, title_and_vendor],
-    )?;
+    insert_document_children(&tx, doc)?;
+    reindex_document(&tx, doc_rowid)?;
 
     // Mark referenced CAS blobs COMMITTED and bump ref_counts.
     for sha in std::iter::once(doc.pdf_sha256.as_str())

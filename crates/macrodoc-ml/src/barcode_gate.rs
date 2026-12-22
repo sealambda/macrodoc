@@ -7,8 +7,8 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use rxing::{
-    BarcodeFormat, BinaryBitmap, DecodeHints, LuminanceSource, MultiFormatReader, Reader,
-    common::HybridBinarizer,
+    BarcodeFormat, BinaryBitmap, DecodeHints, LuminanceSource, MultiFormatReader,
+    RXingResultMetadataType, RXingResultMetadataValue, Reader, common::HybridBinarizer,
 };
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +16,10 @@ use serde::{Deserialize, Serialize};
 pub struct DecodedBarcode {
     pub symbology: String,
     pub raw_payload: String,
+    /// Raw undecoded byte segments captured from `rxing` `BYTE_SEGMENTS` metadata whenever a
+    /// binary symbology payload (`UIC 918.3`, Aztec/DataMatrix/PDF417 binary) differs from UTF-8 text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_bytes: Option<Vec<u8>>,
     pub has_mandatory_checksum: bool,
     pub parity_verified: bool,
     pub scanline_agreement_count: u32,
@@ -86,12 +90,35 @@ impl LuminanceSource for LumaSliceSource<'_> {
     }
 }
 
+fn extract_binary_byte_segments(res: &rxing::RXingResult, text: &str) -> Option<Vec<u8>> {
+    let Some(RXingResultMetadataValue::ByteSegments(segs)) = res
+        .getRXingResultMetadata()
+        .get(&RXingResultMetadataType::BYTE_SEGMENTS)
+    else {
+        return None;
+    };
+    let total_len: usize = segs.iter().map(Vec::len).sum();
+    if total_len == 0 {
+        return None;
+    }
+    let mut flat = Vec::with_capacity(total_len);
+    for seg in segs {
+        flat.extend_from_slice(seg);
+    }
+    let has_non_printable = flat.iter().any(|&b| b < 0x20 || b == 0x7f || b >= 0x80);
+    if flat.as_slice() != text.as_bytes() || has_non_printable {
+        Some(flat)
+    } else {
+        None
+    }
+}
+
 fn decode_single_luma(
     luma: &[u8],
     width: usize,
     height: usize,
     try_harder: bool,
-) -> Option<(BarcodeFormat, String)> {
+) -> Option<(BarcodeFormat, String, Option<Vec<u8>>)> {
     let src = LumaSliceSource {
         luma,
         width,
@@ -105,7 +132,9 @@ fn decode_single_luma(
     };
     let mut reader = MultiFormatReader::default();
     let res = reader.decode_with_hints(&mut bitmap, &hints).ok()?;
-    Some((*res.getBarcodeFormat(), res.getText().to_owned()))
+    let text = res.getText().to_owned();
+    let raw_bytes = extract_binary_byte_segments(&res, &text);
+    Some((*res.getBarcodeFormat(), text, raw_bytes))
 }
 
 /// Decodes barcodes from post-dewarp luma and optional pre-dewarp tangent-plane luma.
@@ -121,7 +150,7 @@ pub fn decode_barcodes_with_consensus(
         return None;
     }
 
-    let (fmt, text) = decode_single_luma(post_dewarp_luma, width, height, true)?;
+    let (fmt, text, raw_bytes) = decode_single_luma(post_dewarp_luma, width, height, true)?;
     let has_checksum = format_has_mandatory_checksum(fmt);
 
     // Checksum-protected symbologies (QR, Code 128, EAN/UPC, PDF417, DataMatrix, Aztec) skip
@@ -135,7 +164,7 @@ pub fn decode_barcodes_with_consensus(
             let y0 = (band_idx * (height.saturating_sub(band_h))) / 4;
             if y0 + band_h <= height {
                 let slice = &post_dewarp_luma[y0 * width..(y0 + band_h) * width];
-                if let Some((bf, bt)) = decode_single_luma(slice, width, band_h, true)
+                if let Some((bf, bt, _)) = decode_single_luma(slice, width, band_h, true)
                     && bf == fmt
                 {
                     *counts.entry(bt).or_insert(0) += 1;
@@ -151,7 +180,7 @@ pub fn decode_barcodes_with_consensus(
     let pre_dewarp_matches = match pre_dewarp_tangent_luma {
         Some((pre_buf, pw, ph)) if pw >= 8 && ph >= 8 && pre_buf.len() == pw * ph => {
             decode_single_luma(pre_buf, pw, ph, true)
-                .map(|(pf, pt)| pf == fmt && pt == text)
+                .map(|(pf, pt, _)| pf == fmt && pt == text)
                 .unwrap_or(false)
         }
         None => true,
@@ -167,6 +196,7 @@ pub fn decode_barcodes_with_consensus(
     Some(DecodedBarcode {
         symbology: format!("{fmt:?}"),
         raw_payload: text,
+        raw_bytes,
         has_mandatory_checksum: has_checksum,
         parity_verified,
         scanline_agreement_count: agreement.max(if has_checksum { 1 } else { 0 }),
