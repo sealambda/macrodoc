@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: MPL-2.0
+name: Pull request text
+
+# Checks what a person writes about a change: the title, the description and
+# the commit messages, and the size of the change. It runs again when the
+# title, the description, or a label changes, which the build workflow does
+# not, so ticking a self-review box updates the check without rebuilding
+# anything.
+"on":
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  text:
+    name: pull request text
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # Passed through the environment and never expanded into a script,
+      # because the author of the pull request controls both.
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+      # `CONTRIBUTING.md` states both limits under "Size".
+      MAX_LINES: 1000
+      MAX_COMMITS: 20
+    steps:
+      # The sections of `.github/PULL_REQUEST_TEMPLATE.md`. `AI assistance` is
+      # optional there, so it is not required here.
+      - name: Check the description against the template
+        shell: bash
+        run: |
+          body="$(tr -d '\r' <<< "$PR_BODY")"
+          fail=0
+          for section in Why Change Verification Self-review; do
+            if ! grep -qxF "## $section" <<< "$body"; then
+              echo "::error::The description has no '## $section' section. Keep the sections of the pull request template."
+              fail=1
+            fi
+          done
+          review="$(awk '/^## /{on = ($0 == "## Self-review")} on' <<< "$body")"
+          if grep -qE '^\s*[-*] \[ \]' <<< "$review"; then
+            echo "::error::The self-review list has an unticked box. Tick each one when it is true."
+            fail=1
+          elif ! grep -qiE '^\s*[-*] \[x\]' <<< "$review"; then
+            echo "::error::The self-review list is empty. Keep the list of the pull request template."
+            fail=1
+          fi
+          exit "$fail"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+      # Pull requests land by squash, so the title becomes the commit subject
+      # on `main`.
+      - name: Check that the title is a Conventional Commit
+        shell: bash
+        run: printf '%s\n' "$PR_TITLE" | nix shell --inputs-from . nixpkgs#commitlint --command commitlint
+      # The per-commit loop is the DCO 1.1 evidence, because the squashed
+      # commit is written by whoever merges.
+      - name: Check every commit for DCO sign-off and AI co-authors
+        shell: bash
+        run: |
+          fail=0
+          for sha in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
+            msg="$(git log -1 --format=%B "$sha")"
+            if ! printf '%s\n' "$msg" | grep -qE '^Signed-off-by: .+ <[^<>@]+@[^<>@]+>$'; then
+              echo "::error::$sha has no DCO 1.1 'Signed-off-by: Name <email>' trailer (git commit -s)."
+              fail=1
+            fi
+            if printf '%s\n' "$msg" | grep -qiE '^Co-authored-by:.*(claude|anthropic|gemini|openai|gpt|copilot|antigravity)'; then
+              echo "::error::$sha names an AI as Co-authored-by; use 'Assisted-by: <tool> (<model>)'."
+              fail=1
+            fi
+          done
+          exit "$fail"
+      # Counts added plus removed lines against the merge base, so a branch
+      # that is behind its base does not count the base's own changes. Deleted
+      # files and renames are free. The `linguist-generated` list comes from
+      # the base, so a pull request cannot exempt its own files.
+      - name: Check the size of the change and of each commit
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'size-exempt') }}
+        shell: bash
+        run: |
+          count() {
+            git --attr-source="$BASE_SHA" diff --numstat -M --diff-filter=d "$@" \
+              -- ':(attr:!linguist-generated)' | awk '{ n += $1 + $2 } END { print n + 0 }'
+          }
+          help="Split it into a stack: see 'Size' in CONTRIBUTING.md."
+          fail=0
+          commits="$(git rev-list --count "$BASE_SHA..$HEAD_SHA")"
+          if [ "$commits" -gt "$MAX_COMMITS" ]; then
+            echo "::error::The pull request has $commits commits; the limit is $MAX_COMMITS. $help"
+            fail=1
+          fi
+          lines="$(count "$BASE_SHA...$HEAD_SHA")"
+          echo "Changed lines: $lines of $MAX_LINES. Commits: $commits of $MAX_COMMITS."
+          if [ "$lines" -gt "$MAX_LINES" ]; then
+            echo "::error::The pull request changes $lines lines; the limit is $MAX_LINES. $help"
+            fail=1
+          fi
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            lines="$(count "$sha^" "$sha")"
+            if [ "$lines" -gt "$MAX_LINES" ]; then
+              echo "::error::$sha changes $lines lines; the limit is $MAX_LINES per commit. $help"
+              fail=1
+            fi
+          done
+          exit "$fail"
