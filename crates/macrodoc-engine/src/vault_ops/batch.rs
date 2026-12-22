@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use macrodoc_imaging::{DocUlid, Sha256Digest, sanitize_git_relpath};
-use macrodoc_ml::grounded_validators::{ExtractionStatus, NormalizedFieldValue};
+use macrodoc_ml::grounded_validators::NormalizedFieldValue;
 use macrodoc_vault::rusqlite::{OptionalExtension, params};
 use macrodoc_vault::{
     ArtifactKind, CasStore, DocumentOrigin, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
@@ -237,9 +237,8 @@ fn build_batch_page_records(
 
 fn collect_extracted_fields_and_barcodes(
     out: &PipelineOutput,
-) -> (Vec<NewExtractedField>, Vec<NewBarcodeRecord>, String) {
+) -> (Vec<NewExtractedField>, Vec<NewBarcodeRecord>) {
     let mut fields = Vec::with_capacity(out.extractions.len());
-    let mut kv_lines = Vec::new();
     for ext in &out.extractions {
         let (currency_code, amount_minor_units, decimal_scale, norm_date, norm_code) =
             match ext.normalized_value.as_ref() {
@@ -262,9 +261,6 @@ fn collect_extracted_fields_and_barcodes(
                 }
                 None => (None, None, None, None, None),
             };
-        if ext.status != ExtractionStatus::NeedsReview && !ext.verbatim_ocr_text.trim().is_empty() {
-            kv_lines.push(format!("{}: {}", ext.field, ext.verbatim_ocr_text.trim()));
-        }
         fields.push(NewExtractedField {
             field_kind: ext.field.clone(),
             currency_code,
@@ -277,13 +273,13 @@ fn collect_extracted_fields_and_barcodes(
             ocr_token_end: ext.token_span.map(|s| s[1] as i64).unwrap_or(-1),
             verbatim_ocr_span: ext.verbatim_ocr_text.clone(),
             validator_passed: ext.validator_proof.clone(),
+            status: ext.status,
         });
     }
 
     let mut barcodes = Vec::new();
     for (idx, maybe_bc) in out.decoded_barcodes.iter().enumerate() {
         if let Some(bc) = maybe_bc {
-            kv_lines.push(format!("barcode({}): {}", bc.symbology, bc.raw_payload));
             barcodes.push(NewBarcodeRecord {
                 page_num: (idx as i64) + 1,
                 symbology: bc.symbology.clone(),
@@ -291,10 +287,11 @@ fn collect_extracted_fields_and_barcodes(
                 norm_payload: bc.raw_payload.trim().to_owned(),
                 has_mandatory_checksum: bc.has_mandatory_checksum,
                 parity_verified: bc.parity_verified,
+                raw_bytes: bc.raw_bytes.clone(),
             });
         }
     }
-    (fields, barcodes, kv_lines.join("\n"))
+    (fields, barcodes)
 }
 
 fn enqueue_batch_pdf_to_outbox(
@@ -415,7 +412,7 @@ where
     let page_records = build_batch_page_records(
         &mut conn, &cas, args.k_cas, &doc_id, &out, &previews, now_ms,
     )?;
-    let (fields, barcodes, extracted_kv_text) = collect_extracted_fields_and_barcodes(&out);
+    let (fields, barcodes) = collect_extracted_fields_and_barcodes(&out);
     let deterministic_filename =
         compute_deterministic_filename(args.target_kind, &clean_date, &slug, &pdf_commit.sha256)?;
     let sync_stem = format!("{clean_date}_{slug}");
@@ -437,7 +434,6 @@ where
             has_embedded_af: true,
             has_digital_sig: false,
             sync_filename_stem: Some(sync_stem),
-            extracted_kv_text,
             pages: page_records,
             fields,
             barcodes,

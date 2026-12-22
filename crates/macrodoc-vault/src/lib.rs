@@ -15,10 +15,11 @@ pub mod sqlcipher_provider;
 
 pub use cas::{ArtifactKind, CasCommitOutcome, CasCommitStep, CasStore, SweepStats};
 pub use db::{
-    DocumentOrigin, NewBarcodeRecord, NewDocumentRecord, NewExtractedField, NewPageRecord,
-    StorageError, VAULT_SCHEMA_VERSION, decode_webp_preview, encode_webp_preview_lossless,
-    ensure_sqlite_extensions_registered, format_sqlcipher_raw_key_pragma, init_vault_schema,
-    insert_document_aligned, open_sqlcipher_connection, open_vault_db,
+    DocumentOrigin, FieldReviewState, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
+    NewPageRecord, StorageError, VAULT_SCHEMA_VERSION, decode_webp_preview,
+    encode_webp_preview_lossless, ensure_sqlite_extensions_registered,
+    format_sqlcipher_raw_key_pragma, init_vault_schema, insert_document_aligned,
+    open_sqlcipher_connection, open_vault_db, reindex_document,
 };
 pub use hpke_ingress::{HpkeKeypair, HpkeSealError, seal_fd_hpke};
 pub use keystore_bridge::{
