@@ -19,6 +19,14 @@ Build deterministic signed `.tar.zst` archives and `catalog.json` (preferring lo
 m-models pack
 ```
 
+The trained `core-cv` page-detection weights are not published yet, so `m-models pack` stops on a fresh clone. To build the OCR pack anyway, allow an untrained `core-cv` placeholder:
+
+```bash
+MACRODOC_ALLOW_INIT_CORE_CV_PACK=1 m-models pack
+```
+
+On the phone, install only `ppocrv5-base`. The placeholder `core-cv` pack returns meaningless page edges.
+
 Verify installed packs end-to-end against `live_models_e2e` (checking SHA-256 digests, the latency budgets in [Clean-Room Provenance and Budgets](../reference/cleanroom-provenance-and-budgets.md), and `PDF/A-3u` output):
 
 ```bash
@@ -49,7 +57,7 @@ On the phone (connected to local Wi-Fi):
 
 1. Open **Settings -> Model Packs**.
 2. Scan the QR code or paste the `macrodoc-packs://` URI to pin the mirror URL and `minisign` public key.
-3. Install `core-cv` and `ppocrv5-base`. `macrodoc-engine::model_packs` streams each `.tar.zst` archive in `64 KiB` chunks into `<models_root>/.tmp/`, checks `SHA-256` and `Ed25519` (`pack=<id>`) before decompressing, and installs atomically with rollback on failure.
+3. Install `ppocrv5-base`. Install `core-cv` only if you trained it yourself. `macrodoc-engine::model_packs` streams each `.tar.zst` archive in `64 KiB` chunks into `<models_root>/.tmp/`, checks `SHA-256` and `Ed25519` (`pack=<id>`) before decompressing, and installs atomically with rollback on failure.
 
 Stop the mirror when finished:
 
