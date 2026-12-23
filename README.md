@@ -5,8 +5,8 @@
 </p>
 
 <p align="center">
-  <strong>A document scanner and encrypted archive that never invents a pixel or a digit.</strong><br>
-  Native apps for iOS and Pixel Android on a shared Rust core. No account, no cloud, no telemetry.
+  <strong>An open-source document scanner for iPhone and Android, with on-device OCR and an encrypted archive.</strong><br>
+  No account, no cloud service, no telemetry.
 </p>
 
 <p align="center">
@@ -17,25 +17,60 @@
 <p align="center">
   <a href="docs/README.md">Documentation</a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#install-it-on-your-phone">Install</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
 
+Macrodoc turns photos of paper into searchable PDF/A files and keeps them encrypted on your phone. If you run a [Paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) server, it can send them there.
+
+## Why another scanner?
+
+In 2013, Xerox copiers were caught [changing numbers in scanned documents](https://www.dkriesel.com/en/blog/2013/0802_xerox-workcentres_are_switching_written_numbers_when_scanning). To save space, they stored one copy of a character and reused it wherever another one looked similar. A 6 could come out as an 8, and the page still looked perfect.
+
+Macrodoc is for papers where that matters, such as invoices, contracts, and tax records:
+
+- **No swapped characters.** Macrodoc uses JBIG2, the image format behind the Xerox bug, but only its lossless mode. That mode never reuses one character for another. [How the pipeline works](docs/explanation/zero-hallucination-pipeline.md)
+- **OCR never "corrects" your text.** It runs on the phone, without a language model. If the subtotal and tax it reads don't add up to the total, the app marks the document for review.
+- **The archive stays locked.** Documents are encrypted on the phone, and the app wipes its key when the screen locks. [Security and threat model](docs/explanation/security-and-threat-model.md)
+- **You choose where documents go.** The app sends them only to the server you set up.
+
 ## Status
 
 > [!NOTE]
-> Macrodoc is pre-release: no tagged build exists yet, and the first release will be `1.0.0`.
+> Macrodoc is pre-release. There is nothing to download yet, so you build the app yourself. The first release will be `1.0.0`.
 
-- **Platforms:** iOS 27 or later, and Google Pixel on Android 17 (`arm64-v8a`) or later. Older systems are out of scope by design.
-- **Measured:** capture at `4096×5120` runs on a physical iPhone 16 Pro Max. [Hardware Benchmarks](docs/reference/hardware-benchmarks.md) holds the numbers and lists the device gates that are still open.
-- **Distribution:** [Distribution and Sovereignty](docs/explanation/distribution-and-sovereignty.md) covers the store-free channels, and [`packaging/fdroid/README.md`](packaging/fdroid/README.md) lists what blocks the F-Droid submission.
+| | iPhone (iOS 27 or later) | Pixel (Android 17 or later) |
+| :--- | :--- | :--- |
+| Finds the page and straightens it | Yes, and you can move the corners | Not yet: it saves the whole photo |
+| On-device OCR | Built in | After you [install the OCR models](docs/how-to/provision-model-packs.md) |
+| Sends to Paperless-ngx | Yes | Yes |
+| Sends to a Git repository | No settings screen yet | Yes |
+| Tested on a real phone | [iPhone 16 Pro Max](docs/reference/hardware-benchmarks.md) | Not yet |
 
-## What it guarantees
+Two limits to know about: a curled or creased page keeps its curve in the scan, and OCR can misread text, so check important numbers against the page.
 
-- **No invented content.** Every output pixel comes from a camera measurement. Text masks use lossless compression, and OCR reads characters without a language model that "corrects" them. See [Zero-Hallucination Pipeline](docs/explanation/zero-hallucination-pipeline.md).
-- **An archive that stays encrypted.** Documents live in an encrypted vault, and the app wipes its key when the screen locks. The archive format is `PDF/A-3u`. See [Security and Threat Model](docs/explanation/security-and-threat-model.md).
-- **Sync only to servers you run.** Macrodoc talks directly to your own `Paperless-ngx` or Git server and to nothing else. See [Distribution and Sovereignty](docs/explanation/distribution-and-sovereignty.md).
-- **Builds you can reproduce.** One Nix flake pins every tool, builds run offline, and the models train on clean-room data under open licenses. See [Clean-Room Provenance and Budgets](docs/reference/cleanroom-provenance-and-budgets.md).
+## Quickstart
+
+You can try the scan pipeline without a phone. Install [Nix](https://nixos.org/) with flakes enabled; the pinned tools take about 12 GB of disk space. Then:
+
+```bash
+git clone https://github.com/sealambda/macrodoc.git
+cd macrodoc
+nix develop --command env CARGO_NET_OFFLINE=false cargo fetch --locked
+MACRODOC_ALLOW_INIT_CORE_CV_PACK=1 nix develop --command m-models verify
+```
+
+The last command downloads the OCR models, adds bends and shadows to a generated invoice, and runs it through the same pipeline as the apps. Open `.direnv/models/fixtures/live_receipt_output.pdf` and search for the IBAN: that text comes from OCR.
+
+The test tells the pipeline exactly how the page is bent, so it shows the PDF and OCR quality, not page detection. The variable allows a placeholder for the Pixel page-detection model, which isn't published yet.
+
+[First Local Build and Synthetic Scan](docs/tutorials/first-local-build-and-scan.md) covers the full set of checks.
+
+## Install it on your phone
+
+- **iPhone:** you need a Mac with Xcode and an Apple ID. Follow [Install on Your Own iPhone](docs/how-to/build-and-deploy-ios.md#install-on-your-own-iphone).
+- **Pixel:** follow [How to Build and Verify Android](docs/how-to/build-and-verify-android.md).
 
 ## Architecture
 
@@ -63,21 +98,6 @@ flowchart LR
 | `scripts/`, `nix/` | The `m-*` commands and the Nix flake modules |
 
 [Workspace and FFI](docs/reference/workspace-and-ffi.md) describes the crate layers and the boundaries between them.
-
-## Quickstart
-
-Install [Nix](https://nixos.org/) with flakes enabled. The first command needs the network once; the rest run offline.
-
-```bash
-git clone https://github.com/sealambda/macrodoc.git
-cd macrodoc
-nix develop --command env CARGO_NET_OFFLINE=false cargo fetch --locked
-nix develop --offline --command m-env-doctor
-nix develop --offline --command m-check
-nix develop --offline --command m-pdfa
-```
-
-[First Local Build and Synthetic Scan](docs/tutorials/first-local-build-and-scan.md) explains each step. To build the apps, follow the [iOS](docs/how-to/build-and-deploy-ios.md) or [Android](docs/how-to/build-and-verify-android.md) guide.
 
 ## Documentation
 

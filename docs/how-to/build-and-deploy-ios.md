@@ -68,6 +68,30 @@ To copy signed model packs over USB-C into the app container (defaults to `Macro
 m-ios-deploy stage-packs --device "<DEVICE_UDID>"
 ```
 
+### Install on Your Own iPhone
+
+This path uses `Macrodoc-Sideload` and works with a free Apple ID. Apple makes free accounts reinstall the app every 7 days.
+
+1. Run `m-ios` as section 1 describes.
+
+2. In Xcode, sign in under **Settings > Accounts** and create an Apple Development certificate.
+
+3. On the iPhone, turn on Developer Mode under **Settings > Privacy & Security**.
+
+4. Find the two values that the commands need. Xcode shows the `UDID` under **Window > Devices and Simulators**. Keychain Access shows the Team ID as the Organizational Unit of the certificate.
+
+5. Build and install the app, with a bundle prefix of your own:
+
+   ```bash
+   export DEVELOPMENT_TEAM="<TEAM_ID>"
+   export IOS_BUNDLE_PREFIX="com.example.yourname"
+   export IOS_DEVICE="<DEVICE_UDID>"
+   m-ios-deploy build --variant sideload
+   m-ios-deploy install --variant sideload
+   ```
+
+6. If iOS refuses to open the app, trust the certificate under **Settings > General > VPN & Device Management**.
+
 ## 3. Run Physical iPhone Hardware Profiling (`m-hw-ios`)
 
 Verify the native `XCTest` harness offline:
