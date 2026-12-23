@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>An open-source document scanner for iPhone and Android, with on-device OCR and an encrypted archive.</strong><br>
+  <strong>An open-source document scanner for iPhone and Android (Google Pixel), with on-device OCR and an encrypted archive.</strong><br>
   No account, no cloud service, no telemetry.
 </p>
 
