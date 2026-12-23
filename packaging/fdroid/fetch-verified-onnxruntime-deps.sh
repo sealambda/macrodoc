@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
 # Air-gapped ONNX Runtime CMake FetchContent mirror verifier.
-# Populates and SHA-256-verifies `onnxruntime_CMAKE_DEPS_MIRROR_DIR` without network access.
+# Populates and SHA-256-verifies `onnxruntime_CMAKE_DEPS_MIRROR_DIR` without network access,
+# unless `--download` is passed to fill missing archives in the `--mirror` directory first.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -9,6 +10,7 @@ MANIFEST="${SCRIPT_DIR}/ort-deps.sha256"
 OUT_DIR="build/ort-cmake-deps"
 MIRROR_DIR="${MACRODOC_ORT_MIRROR_DIR:-}"
 CHECK_ONLY=0
+DOWNLOAD=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -28,12 +30,16 @@ while [[ $# -gt 0 ]]; do
       CHECK_ONLY=1
       shift
       ;;
+    --download)
+      DOWNLOAD=1
+      shift
+      ;;
     *)
       if [[ -z "${MIRROR_DIR}" && -d "$1" ]]; then
         MIRROR_DIR="$1"
         shift
       else
-        echo "Usage: $0 [--verify-sha256 <manifest>] [--out <dir>] [--mirror <local-dir>] [--check-only]" >&2
+        echo "Usage: $0 [--verify-sha256 <manifest>] [--out <dir>] [--mirror <local-dir>] [--download] [--check-only]" >&2
         exit 2
       fi
       ;;
@@ -55,6 +61,10 @@ sha256_of() {
 
 ENTRY_COUNT=0
 VERIFIED_COUNT=0
+
+if [[ "${DOWNLOAD}" -eq 1 ]]; then
+  mkdir -p "${MIRROR_DIR:?--download needs --mirror <dir>}"
+fi
 
 if [[ "${CHECK_ONLY}" -eq 0 ]]; then
   if [[ -z "${MIRROR_DIR}" || ! -d "${MIRROR_DIR}" ]]; then
@@ -86,7 +96,59 @@ while read -r expected_sha filename spdx; do
   fi
 
   if [[ -n "${MIRROR_DIR}" ]]; then
+    rel_url=""
+    case "${filename}" in
+      onnxruntime-v1.27.1.tar.gz)
+        rel_url="github.com/microsoft/onnxruntime/archive/refs/tags/v1.27.1.tar.gz"
+        ;;
+      abseil-cpp-20250814.0.zip)
+        rel_url="github.com/abseil/abseil-cpp/archive/refs/tags/20250814.0.zip"
+        ;;
+      eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip)
+        rel_url="github.com/eigen-mirror/eigen/archive/1d8b82b0740839c0de7f1242a3585e3390ff5f33/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip"
+        ;;
+      flatbuffers-v23.5.26.zip)
+        rel_url="github.com/google/flatbuffers/archive/refs/tags/v23.5.26.zip"
+        ;;
+      nlohmann_json-v3.11.3.zip)
+        rel_url="github.com/nlohmann/json/archive/refs/tags/v3.11.3.zip"
+        ;;
+      protobuf-v21.12.zip)
+        rel_url="github.com/protocolbuffers/protobuf/archive/refs/tags/v21.12.zip"
+        ;;
+      re2-2024-07-02.zip)
+        rel_url="github.com/google/re2/archive/refs/tags/2024-07-02.zip"
+        ;;
+      safeint-3.0.28.zip)
+        rel_url="github.com/dcleblanc/SafeInt/archive/refs/tags/3.0.28.zip"
+        ;;
+      xnnpack-3cf85e705098622d59056dcb8f5f963ea7bb0a00.zip)
+        rel_url="github.com/google/XNNPACK/archive/3cf85e705098622d59056dcb8f5f963ea7bb0a00.zip"
+        ;;
+      pthreadpool-dcc9f28589066af0dbd4555579281230abbf74dd.zip)
+        rel_url="github.com/google/pthreadpool/archive/dcc9f28589066af0dbd4555579281230abbf74dd.zip"
+        ;;
+      cpuinfo-403d652dca4c1046e8145950b1c0997a9f748b57.zip)
+        rel_url="github.com/pytorch/cpuinfo/archive/403d652dca4c1046e8145950b1c0997a9f748b57.zip"
+        ;;
+      fxdiv-63058eff77e11aa15bf531df5dd34395ec3017c8.zip)
+        rel_url="github.com/Maratyszcza/FXdiv/archive/63058eff77e11aa15bf531df5dd34395ec3017c8.zip"
+        ;;
+      fp16-0a92994d729ff76a58f692d3028ca1b64b145d91.zip)
+        rel_url="github.com/Maratyszcza/FP16/archive/0a92994d729ff76a58f692d3028ca1b64b145d91.zip"
+        ;;
+      psimd-072586a71b55b7f8c584153d223e95687148a900.zip)
+        rel_url="github.com/Maratyszcza/psimd/archive/072586a71b55b7f8c584153d223e95687148a900.zip"
+        ;;
+      kleidiai-v1.20.0.tar.gz)
+        rel_url="github.com/ARM-software/kleidiai/archive/refs/tags/v1.20.0.tar.gz"
+        ;;
+    esac
     src="${MIRROR_DIR}/${filename}"
+    if [[ "${DOWNLOAD}" -eq 1 && ! -f "${src}" && -n "${rel_url}" ]]; then
+      curl --fail --location --retry 3 --silent --show-error -o "${src}.part" "https://${rel_url}"
+      mv -f "${src}.part" "${src}"
+    fi
     if [[ ! -f "${src}" ]]; then
       echo "ERROR: missing mirrored archive ${src}" >&2
       exit 7
@@ -98,51 +160,6 @@ while read -r expected_sha filename spdx; do
     fi
     if [[ "${CHECK_ONLY}" -eq 0 ]]; then
       cp -f "${src}" "${OUT_DIR}/${filename}"
-      rel_url=""
-      case "${filename}" in
-        abseil-cpp-20250814.0.zip)
-          rel_url="github.com/abseil/abseil-cpp/archive/refs/tags/20250814.0.zip"
-          ;;
-        eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip)
-          rel_url="github.com/eigen-mirror/eigen/archive/1d8b82b0740839c0de7f1242a3585e3390ff5f33/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip"
-          ;;
-        flatbuffers-v23.5.26.zip)
-          rel_url="github.com/google/flatbuffers/archive/refs/tags/v23.5.26.zip"
-          ;;
-        nlohmann_json-v3.11.3.zip)
-          rel_url="github.com/nlohmann/json/archive/refs/tags/v3.11.3.zip"
-          ;;
-        protobuf-v21.12.zip)
-          rel_url="github.com/protocolbuffers/protobuf/archive/refs/tags/v21.12.zip"
-          ;;
-        re2-2024-07-02.zip)
-          rel_url="github.com/google/re2/archive/refs/tags/2024-07-02.zip"
-          ;;
-        safeint-3.0.28.zip)
-          rel_url="github.com/dcleblanc/SafeInt/archive/refs/tags/3.0.28.zip"
-          ;;
-        xnnpack-3cf85e705098622d59056dcb8f5f963ea7bb0a00.zip)
-          rel_url="github.com/google/XNNPACK/archive/3cf85e705098622d59056dcb8f5f963ea7bb0a00.zip"
-          ;;
-        pthreadpool-dcc9f28589066af0dbd4555579281230abbf74dd.zip)
-          rel_url="github.com/google/pthreadpool/archive/dcc9f28589066af0dbd4555579281230abbf74dd.zip"
-          ;;
-        cpuinfo-403d652dca4c1046e8145950b1c0997a9f748b57.zip)
-          rel_url="github.com/pytorch/cpuinfo/archive/403d652dca4c1046e8145950b1c0997a9f748b57.zip"
-          ;;
-        fxdiv-63058eff77e11aa15bf531df5dd34395ec3017c8.zip)
-          rel_url="github.com/Maratyszcza/FXdiv/archive/63058eff77e11aa15bf531df5dd34395ec3017c8.zip"
-          ;;
-        fp16-0a92994d729ff76a58f692d3028ca1b64b145d91.zip)
-          rel_url="github.com/Maratyszcza/FP16/archive/0a92994d729ff76a58f692d3028ca1b64b145d91.zip"
-          ;;
-        psimd-072586a71b55b7f8c584153d223e95687148a900.zip)
-          rel_url="github.com/Maratyszcza/psimd/archive/072586a71b55b7f8c584153d223e95687148a900.zip"
-          ;;
-        kleidiai-v1.20.0.tar.gz)
-          rel_url="github.com/ARM-software/kleidiai/archive/refs/tags/v1.20.0.tar.gz"
-          ;;
-      esac
       if [[ -n "${rel_url}" ]]; then
         mirror_dst="${OUT_DIR}/${rel_url}"
         mkdir -p "$(dirname "${mirror_dst}")"

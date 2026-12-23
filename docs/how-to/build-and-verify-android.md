@@ -4,7 +4,14 @@
 
 ## 1. Run the Full Offline Reproducible Build (`m-android`)
 
-On a fresh clone, populate `.direnv/cache/gradle` once with `--online` (verifying every downloaded artifact against `apps/android/gradle/verification-metadata.xml`):
+On a fresh clone, download the `ONNX Runtime` sources once. The script checks every archive against `packaging/fdroid/ort-deps.sha256`:
+
+```bash
+nix develop --command packaging/fdroid/fetch-verified-onnxruntime-deps.sh \
+  --download --mirror .direnv/cache/ort-mirror --check-only
+```
+
+Then populate `.direnv/cache/gradle` once with `--online` (verifying every downloaded artifact against `apps/android/gradle/verification-metadata.xml`):
 
 ```bash
 m-android --online
@@ -30,6 +37,13 @@ For faster inner-loop checks during development (skipping the second `diffoscope
 
 ```bash
 m-android --skip-diffoscope
+```
+
+The default release `APK` is unsigned, so a phone rejects it. To try the app on a connected Pixel, build and install the debug `APK`:
+
+```bash
+m-android --online --skip-diffoscope assembleDebug
+adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 To build a signed release `APK` (`--sign`) or Google Play App Bundle (`--aab`) using gitignored `.direnv/secrets/signing.env` (`chmod 600`; see [Configure Release Signing](release-signing.md)), run:

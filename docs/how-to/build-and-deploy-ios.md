@@ -7,6 +7,15 @@
 
 ## 1. Build Both iOS Targets Offline
 
+On a fresh clone, download the `ONNX Runtime` sources once. The script checks every archive against `packaging/fdroid/ort-deps.sha256`:
+
+```bash
+nix develop --command packaging/fdroid/fetch-verified-onnxruntime-deps.sh \
+  --download --mirror .direnv/cache/ort-mirror --check-only
+```
+
+`m-ios` also bundles the `ppocrv5-base` OCR pack. Build that pack first with `m-models hydrate` and `m-models pack`, as [Provision Model Packs](provision-model-packs.md) describes, or pass `--no-bundle-ocr`.
+
 Inside `nix develop --offline` on macOS:
 
 ```bash
@@ -21,7 +30,7 @@ m-ios
 4. Builds `Macrodoc-Full`, `MacrodocTests`, and `Macrodoc-Sideload` with `DerivedData` isolated inside `.direnv/cache/xcode/`.
 5. Verifies `Info.plist` (`NSLocalNetworkUsageDescription`, `macrodoc-packs` URL scheme, `Assets.car`, `CFBundleIcons = AppIcon`, `PrivacyInfo.xcprivacy`), zero `Assets.car` inside `MacrodocShareExt.appex`, `onnxruntime.framework` as the only entry in each app's `Frameworks/`, and zero banned symbols (`CoreSpotlight`, `PHPhotoLibrary`, `IndexedEntity`, `URLSessionConfiguration.background`, `-lsqlite3`).
 
-Pass `--bundle-core-cv` to embed SHA-256-verified `core-cv` `.onnx` weights inside the app bundle (default builds omit all `.onnx` blobs):
+Pass `--bundle-core-cv` to embed SHA-256-verified `core-cv` `.onnx` weights inside the app bundle (default builds bundle only the OCR pack):
 
 ```bash
 m-ios --bundle-core-cv

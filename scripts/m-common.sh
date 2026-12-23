@@ -186,7 +186,7 @@ stage_ppocrv5_base_bundle() {
   local fname dest
   for fname in "${required[@]}"; do
     if [ ! -f "$ocr_src/$fname" ]; then
-      echo "FAIL: missing ppocrv5-base OCR asset '$ocr_src/$fname' (run 'm-models fetch ppocrv5-base' or pass --no-bundle-ocr)" >&2
+      echo "FAIL: missing ppocrv5-base OCR asset '$ocr_src/$fname' (run 'm-models hydrate' and 'm-models pack', or pass --no-bundle-ocr)" >&2
       exit 1
     fi
   done
