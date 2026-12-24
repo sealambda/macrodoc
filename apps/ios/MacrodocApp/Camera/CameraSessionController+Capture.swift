@@ -2,10 +2,44 @@
 @preconcurrency import AVFoundation
 import CoreVideo
 import Foundation
+import ImageIO
 import UIKit
 @preconcurrency import Vision
 
 extension CameraSessionController {
+    nonisolated internal static func makeRgbaUIImage(
+        from base: UnsafePointer<UInt8>,
+        width: UInt32,
+        height: UInt32
+    ) -> UIImage? {
+        guard width > 0, height > 0 else { return nil }
+        let byteCount = Int(width) * Int(height) * 4
+        let data = Data(bytes: base, count: byteCount)
+        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo(
+            rawValue: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        guard
+            let cgImage = CGImage(
+                width: Int(width),
+                height: Int(height),
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: Int(width) * 4,
+                space: cs,
+                bitmapInfo: bitmapInfo,
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: true,
+                intent: .defaultIntent
+            )
+        else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
+    }
+
     nonisolated internal static func loadZeroCopyPageThumbnail(
         engine: EngineHandleBox,
         pageHandle: UInt64
@@ -19,29 +53,201 @@ extension CameraSessionController {
             return nil
         }
         defer { _ = macrodoc_frame_plane_release_page_thumbnail(engine.ptr, pageHandle) }
+        return makeRgbaUIImage(from: base, width: w, height: h)
+    }
 
-        let byteCount = Int(w * h * 4)
-        let data = Data(bytes: base, count: byteCount)
-        guard let provider = CGDataProvider(data: data as CFData) else { return nil }
-        let cs = CGColorSpaceCreateDeviceRGB()
+    nonisolated internal static func mapCompareImage(
+        engine: EngineHandleBox,
+        pageHandle: UInt64,
+        showOriginal: Bool,
+        releaseAfterCopy: Bool
+    ) -> UIImage? {
+        var rgbaPtr: UnsafePointer<UInt8>?
+        var w: UInt32 = 0
+        var h: UInt32 = 0
         guard
-            let cgImage = CGImage(
-                width: Int(w),
-                height: Int(h),
-                bitsPerComponent: 8,
-                bitsPerPixel: 32,
-                bytesPerRow: Int(w * 4),
-                space: cs,
-                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-                provider: provider,
-                decode: nil,
-                shouldInterpolate: true,
-                intent: .defaultIntent
-            )
+            macrodoc_frame_plane_map_page_compare_rgba8(
+                engine.ptr, pageHandle, showOriginal, &rgbaPtr, &w, &h
+            ) == 0,
+            let base = rgbaPtr, w > 0, h > 0
         else {
             return nil
         }
-        return UIImage(cgImage: cgImage)
+        defer {
+            if releaseAfterCopy {
+                _ = macrodoc_frame_plane_release_page_compare(engine.ptr, pageHandle)
+            }
+        }
+        return makeRgbaUIImage(from: base, width: w, height: h)
+    }
+
+    /// Loads pixel-aligned Hold-to-Compare preview for `pageHandle` (`showOriginal`: Before vs. After).
+    public func loadCompareImage(
+        pageHandle: UInt64,
+        showOriginal: Bool,
+        releaseAfterCopy: Bool = true
+    ) -> UIImage? {
+        let engine = engineBox
+        return pipelineQueue.sync {
+            Self.mapCompareImage(
+                engine: engine,
+                pageHandle: pageHandle,
+                showOriginal: showOriginal,
+                releaseAfterCopy: releaseAfterCopy
+            )
+        }
+    }
+
+    /// Loads both pixel-aligned Before and After images on `pipelineQueue` and immediately releases
+    /// the pinned Rust compare buffer so Hold-to-Compare toggles cleanly without retaining native RAM.
+    public func loadComparePair(pageHandle: UInt64) async -> (before: UIImage?, after: UIImage?) {
+        let engine = engineBox
+        return await withCheckedContinuation { continuation in
+            pipelineQueue.async {
+                let after = Self.mapCompareImage(
+                    engine: engine,
+                    pageHandle: pageHandle,
+                    showOriginal: false,
+                    releaseAfterCopy: false
+                )
+                let before = Self.mapCompareImage(
+                    engine: engine,
+                    pageHandle: pageHandle,
+                    showOriginal: true,
+                    releaseAfterCopy: true
+                )
+                _ = macrodoc_frame_plane_release_page_compare(engine.ptr, pageHandle)
+                continuation.resume(returning: (before, after))
+            }
+        }
+    }
+
+    public func releaseCompareCache(pageHandle: UInt64) {
+        let engine = engineBox
+        pipelineQueue.async {
+            _ = macrodoc_frame_plane_release_page_compare(engine.ptr, pageHandle)
+        }
+    }
+
+    /// Decodes an imported image via Apple `ImageIO` (`maxPixelSize = 2048`, orientation-baked,
+    /// EXIF/GPS-stripped, zero `Photos.framework`) and ingests it into the active batch for review.
+    @discardableResult
+    public func ingestImportedImageURL(_ url: URL) -> Bool {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let decoded = Self.decodeOrientationBakedRgba8(url: url, maxPixelSize: 2048) else {
+            statusBanner = "Could not decode imported image."
+            return false
+        }
+        let engine = engineBox
+        let batch = batchSessionId
+        let profile = activeProfile
+        let (rc, pageHandle, glareWarn, thumbnail): (Int32, UInt64, Bool, UIImage?) = pipelineQueue.sync {
+            var handle: UInt64 = 0
+            let ingestRc: Int32 = decoded.rgba8.withUnsafeBufferPointer { buf in
+                guard let base = buf.baseAddress else { return -2 }
+                return macrodoc_frame_plane_ingest_imported_rgba8(
+                    engine.ptr, batch, base, decoded.width, decoded.height, &handle
+                )
+            }
+            guard ingestRc == 0, handle > 0 else {
+                return (ingestRc, 0, false, nil)
+            }
+            var flags: UInt32 = 0
+            _ = macrodoc_frame_plane_get_page_flags(engine.ptr, handle, &flags)
+            if profile == .profileBForensic {
+                _ = macrodoc_frame_plane_redewarp_page(engine.ptr, handle, nil, 0, 1)
+            }
+            let thumb = Self.loadZeroCopyPageThumbnail(engine: engine, pageHandle: handle)
+            return (0, handle, (flags & 0x1) != 0, thumb)
+        }
+        guard rc == 0, pageHandle > 0 else {
+            statusBanner = "Image import rejected (code \(rc))."
+            return false
+        }
+        let item = CapturedPageItem(
+            id: pageHandle,
+            pageIndex: capturedPages.count + 1,
+            profile: profile,
+            needsReview: glareWarn,
+            reviewReason: glareWarn ? "Glare occlusion override (NEEDS_REVIEW)" : nil,
+            detectedBarcodes: [],
+            thumbnail: thumbnail,
+            isImportedImage: true
+        )
+        capturedPages.append(item)
+        statusBanner = "Imported image into active batch (\(capturedPages.count) page(s))."
+        return true
+    }
+
+    nonisolated internal static func decodeOrientationBakedRgba8(
+        url: URL,
+        maxPixelSize: Int
+    ) -> (rgba8: [UInt8], width: UInt32, height: UInt32)? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width >= 32, height >= 32, width <= 8192, height <= 8192 else { return nil }
+
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo =
+            CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let drawn = rgba.withUnsafeMutableBytes { raw -> Bool in
+            guard let base = raw.baseAddress,
+                let ctx = CGContext(
+                    data: base,
+                    width: width,
+                    height: height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: width * 4,
+                    space: colorSpace,
+                    bitmapInfo: bitmapInfo
+                )
+            else {
+                return false
+            }
+            ctx.setFillColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drawn else { return nil }
+        return (rgba, UInt32(width), UInt32(height))
+    }
+
+    nonisolated internal static func inferLocaleHintDmy(locale: Locale = .current) -> Bool? {
+        guard let fmt = DateFormatter.dateFormat(fromTemplate: "yMd", options: 0, locale: locale) else {
+            return nil
+        }
+        var dayPos: String.Index?
+        var monthPos: String.Index?
+        var inQuote = false
+        for idx in fmt.indices {
+            let ch = fmt[idx]
+            if ch == "'" {
+                inQuote.toggle()
+                continue
+            }
+            guard !inQuote else { continue }
+            if ch == "d" && dayPos == nil { dayPos = idx }
+            if (ch == "M" || ch == "L") && monthPos == nil { monthPos = idx }
+        }
+        if let dayPos, let monthPos {
+            return dayPos < monthPos
+        }
+        return nil
     }
 
     nonisolated internal static func resolveFocalLengthPx(

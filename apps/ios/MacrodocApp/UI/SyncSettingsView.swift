@@ -41,6 +41,15 @@ public struct SyncTargetEntry: Codable, Equatable, Sendable {
         self.repoUrl = repoUrl
         self.branchRef = branchRef
     }
+
+    public var isConfigured: Bool {
+        let cleanId = targetId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty else { return false }
+        if kind == "git_inbox" {
+            return !repoUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return !baseUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 }
 
 /// In-process background outbox scheduler (`rustls`, `nsurlsessiond` hard-disabled).
@@ -87,16 +96,21 @@ public final class SyncScheduler: ObservableObject {
         refreshLists()
     }
 
-    public func preferredOutboxTarget() -> (targetId: String, targetKind: FfiSyncTargetKind) {
+    /// Returns the first actually configured sync target, or `nil` for local-first vault saves.
+    public func configuredSyncTarget() -> FfiSyncTargetRef? {
         let raw = keystore.loadSyncTargetsJson()
-        if let data = raw.data(using: .utf8),
+        guard let data = raw.data(using: .utf8),
             let entries = try? JSONDecoder().decode([SyncTargetEntry].self, from: data),
-            let first = entries.first, !first.targetId.isEmpty
-        {
-            let kind: FfiSyncTargetKind = first.kind == "git_inbox" ? .gitInbox : .paperlessNgx
-            return (first.targetId, kind)
+            let first = entries.first(where: \.isConfigured)
+        else {
+            return nil
         }
-        return ("default-paperless", .paperlessNgx)
+        let kind: FfiSyncTargetKind = first.kind == "git_inbox" ? .gitInbox : .paperlessNgx
+        return FfiSyncTargetRef(targetId: first.targetId, targetKind: kind)
+    }
+
+    public var hasConfiguredSyncTarget: Bool {
+        configuredSyncTarget() != nil
     }
 
     /// Registers launch handlers strictly for identifiers actually declared in `Info.plist`.
@@ -448,13 +462,20 @@ public struct SyncSettingsView: View {
     }
 
     private func savePaperlessTarget() {
-        let entry = SyncTargetEntry(
-            targetId: "default-paperless",
-            kind: "paperless_ngx",
-            baseUrl: paperlessUrl.trimmingCharacters(in: .whitespacesAndNewlines),
-            authToken: paperlessToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
+        let cleanUrl = paperlessUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanToken = paperlessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
+            if cleanUrl.isEmpty {
+                try keystore.saveSyncTargetsJson("[]")
+                tagStatusNotice = "Cleared sync target (local-first vault only)."
+                return
+            }
+            let entry = SyncTargetEntry(
+                targetId: "default-paperless",
+                kind: "paperless_ngx",
+                baseUrl: cleanUrl,
+                authToken: cleanToken
+            )
             let encoded = try JSONEncoder().encode([entry])
             if let str = String(data: encoded, encoding: .utf8) {
                 try keystore.saveSyncTargetsJson(str)

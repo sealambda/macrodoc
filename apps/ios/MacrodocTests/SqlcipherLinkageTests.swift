@@ -150,8 +150,10 @@ final class SqlcipherLinkageTests: XCTestCase {
             batchUuid: batchUuid,
             title: "Test Export",
             docDateIso: "2026-12-12",
-            targetId: "default-paperless",
-            targetKind: .paperlessNgx
+            syncTarget: FfiSyncTargetRef(targetId: "default-paperless", targetKind: .paperlessNgx),
+            localeCurrency: "EUR",
+            localeHintDmy: true,
+            origin: .scan
         )
         let commit = try macrodocControlSaveBatch(
             engineHandle: engHandle,
