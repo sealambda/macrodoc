@@ -40,14 +40,19 @@ pub fn build_safe_fts5_match_query(raw_query: &str) -> Option<String> {
     }
 }
 
-/// Executes hybrid lexical (`fts_documents` + `fts_titles_trigram`) search fused via RRF
-/// `score(d) = 1/(60 + r_fts(d)) + 1/(60 + r_tri(d))`.
-pub fn hybrid_search_rrf(
+pub(crate) struct RankedRow {
+    pub(crate) doc_rowid: i64,
+    fts_rank: Option<usize>,
+    pub(crate) rrf_score: f64,
+}
+
+/// Ranks matches of `query_text`, best first, by `score(d) = 1/(60 + r_fts(d)) + 1/(60 + r_tri(d))`.
+/// Each index contributes at most `candidate_k` rows; a negative value means every match.
+pub(crate) fn rank_rrf(
     conn: &Connection,
     query_text: &str,
-    limit: usize,
-) -> Result<Vec<SearchHit>, StorageError> {
-    let candidate_k = (limit.max(1) * 2).clamp(20, 100);
+    candidate_k: i64,
+) -> Result<Vec<RankedRow>, StorageError> {
     let mut fts_ranks: HashMap<i64, usize> = HashMap::new();
     let mut tri_ranks: HashMap<i64, usize> = HashMap::new();
 
@@ -59,9 +64,7 @@ pub fn hybrid_search_rrf(
              ORDER BY score ASC
              LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![fts_expr, candidate_k as i64], |r| {
-            r.get::<_, i64>(0)
-        })?;
+        let rows = stmt.query_map(params![fts_expr, candidate_k], |r| r.get::<_, i64>(0))?;
         for (idx, rowid_res) in rows.enumerate() {
             let rowid = rowid_res?;
             fts_ranks.entry(rowid).or_insert(idx + 1);
@@ -77,9 +80,8 @@ pub fn hybrid_search_rrf(
                  ORDER BY bm25(fts_titles_trigram) ASC
                  LIMIT ?2",
             )?;
-            let tri_rows = tri_stmt.query_map(params![trigram_expr, candidate_k as i64], |r| {
-                r.get::<_, i64>(0)
-            })?;
+            let tri_rows =
+                tri_stmt.query_map(params![trigram_expr, candidate_k], |r| r.get::<_, i64>(0))?;
             for (idx, rowid_res) in tri_rows.enumerate() {
                 let rowid = rowid_res?;
                 tri_ranks.entry(rowid).or_insert(idx + 1);
@@ -91,27 +93,45 @@ pub fn hybrid_search_rrf(
     all_rowids.sort_unstable();
     all_rowids.dedup();
 
-    let mut scored: Vec<(i64, Option<usize>, f64)> = all_rowids
+    let mut scored: Vec<RankedRow> = all_rowids
         .into_iter()
-        .map(|rowid| {
-            let r_fts = fts_ranks.get(&rowid).copied();
-            let r_tri = tri_ranks.get(&rowid).copied();
+        .map(|doc_rowid| {
+            let r_fts = fts_ranks.get(&doc_rowid).copied();
+            let r_tri = tri_ranks.get(&doc_rowid).copied();
             let s_fts = r_fts.map_or(0.0, |r| 1.0 / (RRF_K + r as f64));
             let s_tri = r_tri.map_or(0.0, |r| 1.0 / (RRF_K + r as f64));
-            (rowid, r_fts.or(r_tri), s_fts + s_tri)
+            RankedRow {
+                doc_rowid,
+                fts_rank: r_fts.or(r_tri),
+                rrf_score: s_fts + s_tri,
+            }
         })
         .collect();
+    scored.sort_by(|a, b| {
+        b.rrf_score
+            .total_cmp(&a.rrf_score)
+            .then_with(|| a.doc_rowid.cmp(&b.doc_rowid))
+    });
+    Ok(scored)
+}
 
-    scored.sort_by(|a, b| b.2.total_cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+/// Returns the `limit` best hybrid lexical (`fts_documents` + `fts_titles_trigram`) matches.
+pub fn hybrid_search_rrf(
+    conn: &Connection,
+    query_text: &str,
+    limit: usize,
+) -> Result<Vec<SearchHit>, StorageError> {
+    let candidate_k = (limit.max(1) * 2).clamp(20, 100);
+    let mut scored = rank_rrf(conn, query_text, candidate_k as i64)?;
     scored.truncate(limit);
 
     let mut hits = Vec::with_capacity(scored.len());
     let mut meta_stmt = conn.prepare_cached(
         "SELECT doc_id, title, doc_date, local_pdf_resident FROM documents WHERE doc_rowid = ?1",
     )?;
-    for (rowid, fts_rank, rrf_score) in scored {
+    for row in scored {
         if let Some((doc_id, title, doc_date, resident)) = meta_stmt
-            .query_row(params![rowid], |r| {
+            .query_row(params![row.doc_rowid], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
@@ -122,13 +142,13 @@ pub fn hybrid_search_rrf(
             .optional()?
         {
             hits.push(SearchHit {
-                doc_rowid: rowid,
+                doc_rowid: row.doc_rowid,
                 doc_id,
                 title,
                 doc_date,
                 local_pdf_resident: resident,
-                fts_rank,
-                rrf_score,
+                fts_rank: row.fts_rank,
+                rrf_score: row.rrf_score,
             });
         }
     }

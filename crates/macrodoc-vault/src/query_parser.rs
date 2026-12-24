@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::curation::DocumentQueryFilter;
 use crate::db::DocumentOrigin;
 
 /// Structured filter predicates and residual lexical query extracted from a raw user search.
@@ -127,6 +128,46 @@ pub fn parse_natural_query(raw_query: &str, reference_date_iso: &str) -> ParsedQ
         .collect();
     parsed.residual_query = residual.join(" ");
     parsed
+}
+
+/// Merges parsed natural-language predicates from `filter.query` into `filter`.
+///
+/// Explicit UI filter fields on `filter` always take precedence; parsed tokens fill only `None`
+/// or `false` slots, and `effective.query` is replaced with the clean residual lexical query.
+#[must_use]
+pub fn merge_query_filter(filter: &DocumentQueryFilter) -> DocumentQueryFilter {
+    let trimmed = filter.query.trim();
+    if trimmed.is_empty() {
+        let mut eff = filter.clone();
+        eff.query.clear();
+        return eff;
+    }
+    let ref_date = filter
+        .reference_date_iso
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map_or_else(utc_today_iso, str::to_owned);
+    let parsed = parse_natural_query(trimmed, &ref_date);
+
+    let mut eff = filter.clone();
+    eff.needs_review_only = filter.needs_review_only || parsed.needs_review_only;
+    eff.has_barcode_only = filter.has_barcode_only || parsed.has_barcode_only;
+    fill_blank_str(&mut eff.tag, parsed.tag);
+    eff.origin = eff.origin.or(parsed.origin);
+    fill_blank_str(&mut eff.date_from, parsed.date_from);
+    fill_blank_str(&mut eff.date_to, parsed.date_to);
+    eff.min_amount_minor = eff.min_amount_minor.or(parsed.min_amount_minor);
+    eff.max_amount_minor = eff.max_amount_minor.or(parsed.max_amount_minor);
+    fill_blank_str(&mut eff.currency, parsed.currency);
+    eff.query = parsed.residual_query;
+    eff
+}
+
+fn fill_blank_str(slot: &mut Option<String>, fallback: Option<String>) {
+    if slot.as_deref().is_none_or(|s| s.trim().is_empty()) {
+        *slot = fallback;
+    }
 }
 
 // Calendar math (Howard Hinnant civil <-> days)
