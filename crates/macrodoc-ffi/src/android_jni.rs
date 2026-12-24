@@ -29,16 +29,21 @@ pub(crate) fn pack_hud_scalars(hud: &MacrodocHudTelemetry) -> [f32; 8] {
         0.0,
         0.0,
         hud.glare_clipped_ratio,
+        hud.dwell_progress,
+        hud.rms_omega_rad_s,
+        hud.guidance as f32,
         0.0,
-        hud.post_ois_omega_rad_s,
-        hud.angular_accel_rad_s2,
-        hud.tilt_deg,
     ]
 }
 
 #[cfg(any(target_os = "android", test))]
 pub(crate) fn pack_hud_flags(hud: &MacrodocHudTelemetry) -> [bool; 4] {
-    [hud.auto_shutter_green, false, false, false]
+    [
+        hud.auto_shutter_green,
+        hud.should_fire_shutter,
+        false,
+        hud.has_quad,
+    ]
 }
 
 /// Whether a JVM array of `len` bytes holds exactly the `width x height` RGBA8 pixels that the C
@@ -84,16 +89,16 @@ pub mod android_exports {
         AHardwareBuffer_release, AHardwareBufferDesc,
     };
     use crate::frame_plane::{
-        FRAME_FLAG_USE_15X_ROI, MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry,
-        macrodoc_engine_create, macrodoc_frame_plane_analyze_viewfinder,
-        macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
-        macrodoc_frame_plane_get_page_flags, macrodoc_frame_plane_ingest_imported_rgba8,
-        macrodoc_frame_plane_map_page_compare_rgba8, macrodoc_frame_plane_map_page_thumbnail_rgba8,
-        macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
-        macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_compare,
-        macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_reorder_pages,
-        macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_set_page_barcode_hint,
-        macrodoc_frame_plane_submit_still_capture,
+        FRAME_FLAG_AF_SETTLED, FRAME_FLAG_CAPTURE_READY, FRAME_FLAG_USE_15X_ROI,
+        MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, macrodoc_engine_create,
+        macrodoc_frame_plane_analyze_viewfinder, macrodoc_frame_plane_clear_batch,
+        macrodoc_frame_plane_export_active_batch_pdf_to_fd, macrodoc_frame_plane_get_page_flags,
+        macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
+        macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
+        macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
+        macrodoc_frame_plane_release_page_compare, macrodoc_frame_plane_release_page_thumbnail,
+        macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
+        macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
     };
 
     #[link(name = "android")]
@@ -146,9 +151,11 @@ pub mod android_exports {
         // SAFETY: `ahb` is a live `AHardwareBuffer` retained until `AhbAcquireGuard` drops.
         unsafe { AHardwareBuffer_acquire(ahb) };
         let rotation_deg = if desc.width > desc.height { 90 } else { 0 };
-        // Bit 0 is `MDOC_FRAME_FLAG_AF_SETTLED`: the shell reports a non-negative focus distance
-        // once autofocus has settled.
-        let mut flags = u32::from(p.working_dist_mm >= 0.0);
+        let mut flags = 0;
+        // The shell reports a non-negative focus distance once autofocus has settled.
+        if p.working_dist_mm >= 0.0 {
+            flags |= FRAME_FLAG_AF_SETTLED;
+        }
         // Applies only when the shell passes a zero crop size.
         if macrodoc_engine::fov_uses_15x_roi(desc.width, desc.height) {
             flags |= FRAME_FLAG_USE_15X_ROI;
@@ -232,6 +239,25 @@ pub mod android_exports {
         });
     }
 
+    fn bilinear_mesh_from_quad(quad: [f32; 8]) -> [f32; 16 * 12 * 2] {
+        let mut mesh = [0.0f32; 16 * 12 * 2];
+        let [tlx, tly, trx, try_, blx, bly, brx, bry] = quad;
+        for r in 0..12 {
+            let v = r as f32 / 11.0;
+            for c in 0..16 {
+                let u = c as f32 / 15.0;
+                let i = (r * 16 + c) * 2;
+                let tx = tlx * (1.0 - u) + trx * u;
+                let ty = tly * (1.0 - u) + try_ * u;
+                let bx = blx * (1.0 - u) + brx * u;
+                let by = bly * (1.0 - u) + bry * u;
+                mesh[i] = tx * (1.0 - v) + bx * v;
+                mesh[i + 1] = ty * (1.0 - v) + by * v;
+            }
+        }
+        mesh
+    }
+
     fn write_hud_outputs<'caller>(
         env: &mut Env<'caller>,
         hud: &MacrodocHudTelemetry,
@@ -252,8 +278,18 @@ pub mod android_exports {
                 out_hud_flags.set_region(env, 0, &flags[..3])?;
             }
         }
-        if !out_mesh_uv.is_null() && out_mesh_uv.len(env)? >= hud.mesh_vertices_uv.len() {
-            out_mesh_uv.set_region(env, 0, &hud.mesh_vertices_uv)?;
+        if !out_mesh_uv.is_null() {
+            let mesh_len = out_mesh_uv.len(env)?;
+            if mesh_len >= 16 * 12 * 2 {
+                let mesh = if hud.has_quad {
+                    bilinear_mesh_from_quad(hud.quad_display_uv)
+                } else {
+                    [0.0f32; 16 * 12 * 2]
+                };
+                out_mesh_uv.set_region(env, 0, &mesh)?;
+            } else if mesh_len >= 8 {
+                out_mesh_uv.set_region(env, 0, &hud.quad_display_uv)?;
+            }
         }
         Ok(())
     }
@@ -284,7 +320,7 @@ pub mod android_exports {
                 if hw_buffer.is_null() || engine_ptr == 0 {
                     return Ok(-1);
                 }
-                let (frame, guard) = match acquire_external_frame(
+                let (mut frame, guard) = match acquire_external_frame(
                     env,
                     &hw_buffer,
                     AhbFrameParams {
@@ -301,6 +337,7 @@ pub mod android_exports {
                     Ok(pair) => pair,
                     Err(code) => return Ok(code),
                 };
+                frame.flags |= FRAME_FLAG_CAPTURE_READY;
 
                 // SAFETY: `MacrodocHudTelemetry` is a C POD struct of scalars, bools, and float arrays.
                 let mut hud: MacrodocHudTelemetry = unsafe { std::mem::zeroed() };
@@ -823,16 +860,18 @@ mod tests {
         let hud = MacrodocHudTelemetry {
             doc_confidence: 0.91,
             glare_clipped_ratio: 0.04,
-            post_ois_omega_rad_s: 0.03,
-            angular_accel_rad_s2: 0.4,
-            tilt_deg: 1.5,
+            rms_omega_rad_s: 0.03,
+            dwell_progress: 0.65,
+            guidance: 0,
             auto_shutter_green: true,
-            mesh_vertices_uv: [0.0; 16 * 12 * 2],
+            should_fire_shutter: false,
+            has_quad: true,
+            quad_display_uv: [0.1, 0.1, 0.9, 0.1, 0.1, 0.9, 0.9, 0.9],
         };
         let s = pack_hud_scalars(&hud);
         assert_eq!(s[0], 0.91);
-        assert_eq!(s[7], 1.5);
-        assert_eq!(pack_hud_flags(&hud), [true, false, false, false]);
+        assert_eq!(s[4], 0.65);
+        assert_eq!(pack_hud_flags(&hud), [true, false, false, true]);
     }
 
     #[test]

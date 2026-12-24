@@ -91,6 +91,7 @@ fn exercises_c_abi_frame_plane_redewarp_and_hpke_fd() {
     let (rc, hud) = eng.analyze_viewfinder(&frame);
     assert_eq!(rc, 0);
     assert!(hud.doc_confidence > 0.50);
+    assert!(hud.has_quad);
     assert!(hud.auto_shutter_green);
 
     let (rc1, page_id) = eng.submit_still(10, &frame);
@@ -154,14 +155,31 @@ fn frame_format_hint_is_validated_and_auto_shutter_latches_after_capture() {
     assert_eq!(rc, 0);
     assert!(!hud.auto_shutter_green);
 
-    // Moving away re-arms the gate, and the next steady framing fires again.
+    // Moving away for >= 2 frames re-arms the gate, and the next steady framing turns green again.
     eng.push_imu(11_000_000, &moving, &grav);
-    let (rc, hud) = eng.analyze_viewfinder(&frame);
+    let f2 = MacrodocExternalFrame {
+        timestamp_ns: 60_000_000,
+        ..frame
+    };
+    let (rc, hud) = eng.analyze_viewfinder(&f2);
     assert_eq!(rc, 0);
     assert!(!hud.auto_shutter_green);
-    eng.push_imu(16_000_000, &steady, &grav);
-    eng.push_imu(21_000_000, &steady, &grav);
-    let (rc, hud) = eng.analyze_viewfinder(&frame);
+    eng.push_imu(70_000_000, &moving, &grav);
+    let f3 = MacrodocExternalFrame {
+        timestamp_ns: 110_000_000,
+        ..frame
+    };
+    assert_eq!(eng.analyze_viewfinder(&f3).0, 0);
+
+    // Push steady burst past the 120 ms RMS window so moving samples age out.
+    for i in 0..8u64 {
+        eng.push_imu(250_000_000 + i * 20_000_000, &steady, &grav);
+    }
+    let f4 = MacrodocExternalFrame {
+        timestamp_ns: 400_000_000,
+        ..frame
+    };
+    let (rc, hud) = eng.analyze_viewfinder(&f4);
     assert_eq!(rc, 0);
     assert!(hud.auto_shutter_green);
 }
@@ -249,8 +267,8 @@ fn glare_override_tags_needs_review_and_profile_toggle_preserves_geometry() {
     let (w, h) = (640u32, 480u32);
     let (wu, hu) = (w as usize, h as usize);
 
-    // Heavy specular glare (> 10%): manual capture override succeeds (0) and marks the page
-    // glare_occluded without any finger hard-block.
+    // Heavy specular glare (> 10%) pauses auto-shutter while manual capture override succeeds (0)
+    // and marks the page glare_occluded without any finger hard-block.
     let mut rgb_glare = vec![200u8; wu * hu * 3];
     fill_rgb_rect(&mut rgb_glare, wu, 140..500, 120..360, [255, 255, 255]);
     let (y_glare, uv_glare) = rgb_to_nv12(&rgb_glare, w, h);
@@ -261,6 +279,7 @@ fn glare_override_tags_needs_review_and_profile_toggle_preserves_geometry() {
     let (rc, hud) = eng.analyze_viewfinder(&f_glare);
     assert_eq!(rc, 0);
     assert!(hud.glare_clipped_ratio > 0.10);
+    assert!(!hud.auto_shutter_green);
     let (rc_g, p_glare) = eng.submit_still(3, &f_glare);
     assert_eq!(rc_g, 0);
     assert!(eng.page_is_glare_occluded(p_glare).unwrap());

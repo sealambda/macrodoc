@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Still-capture ingestion (resident NV12 or encrypted `VolatileSpool` strips),
-//! proxy analysis, page finalization, and interactive quad/mesh override application.
+//! planar-first geometry finalization, and 4-corner interactive crop override.
 
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use crate::lock_unpoisoned;
 
@@ -29,15 +28,14 @@ use macrodoc_vault::VolatileSpool;
 #[cfg(not(target_os = "ios"))]
 use super::docseg_quad::extract_docseg_quad_sensor_uv;
 use super::geometry::{build_arap_mesh_from_quad, render_dewarped_thumbnail_rgba8};
-use super::glare::compute_glare_clipped_ratio;
 use super::surface::LockedHardwareFrame;
+use super::telemetry::compute_glare_clipped_ratio;
 use super::{
     FRAME_FLAG_HAS_EXTERNAL_QUAD, MacrodocEngineHandle, MacrodocExternalFrame, StoredPage, VF_H,
     VF_W,
 };
 
-pub(super) const FULL_DISPLAY_QUAD: [[f32; 2]; 4] =
-    [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+const FULL_DISPLAY_QUAD: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
 
 /// Removes its spool handles on drop; clear `handles` once something else owns them.
 struct SpoolHandlesGuard<'a> {
@@ -173,8 +171,6 @@ struct StillProxyAnalysis {
     glare_occluded: bool,
 }
 
-/// Picks the page quad as `(display quad, sensor quad, geometry_fallback)`: the shell's detector
-/// quad, then ONNX `DocSeg`, then the full upright frame flagged as a fallback.
 fn resolve_still_quad(
     eng: &MacrodocEngineHandle,
     frame: &MacrodocExternalFrame,
@@ -218,6 +214,7 @@ fn resolve_still_quad(
     #[cfg(target_os = "ios")]
     let _ = (eng, locked, roi, proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
 
+    // No detector quad: preserve the full upright frame and explicitly flag `geometry_fallback`.
     (
         FULL_DISPLAY_QUAD,
         upright_full_frame_quad_sensor_uv(rotation_deg),
@@ -331,7 +328,6 @@ pub(super) fn finalize_still_capture_page(
 
     let page_id = eng.alloc_page_id();
     strip_guard.handles.clear();
-    eng.auto_shutter_armed.store(false, Ordering::Relaxed);
     lock_unpoisoned(&eng.pages).insert(
         page_id,
         StoredPage {
@@ -460,8 +456,6 @@ fn capture_rgb8_page_source(
     Ok(PageSource::SpooledRgb8Strips(strips))
 }
 
-/// Picks the quad of an imported upright image as `(display quad, geometry_fallback)`: the
-/// shell's detector quad, then ONNX `DocSeg`, then the full frame flagged as a fallback.
 fn resolve_imported_quad(
     eng: &MacrodocEngineHandle,
     proxy_rgb8: &[u8],
@@ -528,7 +522,6 @@ pub(super) fn ingest_imported_rgba8_page(
         .collect();
     let source_barcode =
         decode_barcodes_with_consensus(&proxy_luma, proxy_w as usize, proxy_h as usize, None);
-
     let glare_clipped_ratio = compute_glare_clipped_ratio(&proxy_rgb8, proxy_w, proxy_h);
     let (quad_display_uv, geometry_fallback) = resolve_imported_quad(
         eng,

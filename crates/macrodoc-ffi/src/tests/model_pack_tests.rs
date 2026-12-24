@@ -268,7 +268,7 @@ fn frame_plane_cv_cache_fallback_and_tamper_gate_uses_models_root() {
     let (y_plane, uv_plane) = synthesize_document_nv12(w, h);
     let surf = TestHardwareSurface::new_nv12(w, h, &y_plane, &uv_plane);
     let mut frame = make_nv12_frame(surf.as_ptr(), w, h, 6_000_000);
-    frame.flags = 0;
+    frame.flags = crate::frame_plane::FRAME_FLAG_AF_SETTLED;
     let eng = TestFrameEngine::new(&spool_root);
 
     assert_eq!(eng.analyze_viewfinder(&frame).0, 0);
