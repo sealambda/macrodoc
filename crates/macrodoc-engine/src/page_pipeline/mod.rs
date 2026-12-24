@@ -38,7 +38,7 @@ use ocr_stage::{OcrLayoutSessions, process_page_with_ocr};
 
 pub use band_render::render_aligned_compare_pair_rgba8;
 pub use prepare::{
-    build_page_illumination, downsample_rgb8_nearest, fit_page_dims, grid_in_proxy_space,
+    build_page_illumination, downsample_rgb8_box, fit_page_dims, grid_in_proxy_space,
     prepare_page_from_rgb8, spool_rgb8_strips,
 };
 
