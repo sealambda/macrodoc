@@ -13,7 +13,7 @@ use macrodoc_engine::page_pipeline::{
 use macrodoc_imaging::EnhancementParams;
 use macrodoc_vault::encode_webp_preview_lossless;
 
-use super::geometry::render_dewarped_thumbnail_rgba8;
+use super::docseg_quad::render_dewarped_thumbnail_rgba8;
 use super::{MacrodocEngineHandle, StoredPage, engine_registry, resolve_ort_runtime_config};
 
 pub(super) fn export_engine_batch(

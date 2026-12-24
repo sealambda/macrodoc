@@ -21,10 +21,10 @@ use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp};
 use macrodoc_vault::seal_fd_hpke;
 
 use super::capture::{apply_user_control_override_to_page, finalize_still_capture_page};
-use super::export::export_engine_batch;
-use super::geometry::{
+use super::docseg_quad::{
     apply_docseg_to_telemetry, map_camera_roi_bbox_to_doc_norm, render_dewarped_thumbnail_rgba8,
 };
+use super::export::export_engine_batch;
 use super::surface::LockedHardwareFrame;
 use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
 use super::{

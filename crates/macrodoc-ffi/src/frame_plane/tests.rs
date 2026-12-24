@@ -3,7 +3,7 @@
 use macrodoc_imaging::arap_solver::{ArapConfig, check_boundary_injectivity, solve_piecewise_arap};
 use macrodoc_ml::{DocSegOutput, UVDOC_GRID_HW, UvDocOutput, build_docseg_ycrcb_hp};
 
-use super::geometry::{apply_docseg_to_telemetry, rotate_rgb8_90_cw, uvdoc_output_to_arap_mesh};
+use super::docseg_quad::{apply_docseg_to_telemetry, rotate_rgb8_90_cw, uvdoc_output_to_arap_mesh};
 use super::telemetry::compute_preview_telemetry;
 use super::{VF_H, VF_W, resolve_ort_runtime_config};
 

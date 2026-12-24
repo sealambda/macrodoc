@@ -14,8 +14,8 @@
 mod c_abi;
 mod capture;
 mod compare_import;
+mod docseg_quad;
 mod export;
-mod geometry;
 mod surface;
 mod telemetry;
 #[cfg(test)]
@@ -47,7 +47,7 @@ use macrodoc_ml::{
 };
 use macrodoc_vault::VolatileSpool;
 
-use geometry::{
+use docseg_quad::{
     build_arap_mesh_from_quad as build_mesh_from_quad, rotate_rgb8_90_cw, uvdoc_output_to_arap_mesh,
 };
 
@@ -69,9 +69,9 @@ pub use vault_io::{
     macrodoc_vault_store_page_preview_rgba8, macrodoc_vault_stream_pdf_to_fd,
 };
 
-pub(crate) use export::{clear_engine_active_batch, export_active_batch_pipeline_output};
 #[cfg(test)]
-pub(crate) use geometry::build_arap_mesh_from_quad;
+pub(crate) use docseg_quad::build_arap_mesh_from_quad;
+pub(crate) use export::{clear_engine_active_batch, export_active_batch_pipeline_output};
 #[cfg(target_os = "android")]
 pub(crate) use surface::android_ahb;
 #[cfg(test)]
