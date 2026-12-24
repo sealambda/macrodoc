@@ -137,6 +137,77 @@ fn parses_iso_months_years_and_rollovers() {
     assert_eq!(&today[7..8], "-");
 }
 
+struct AmountCase<'a> {
+    raw: &'a str,
+    residual: &'a str,
+    min_minor: Option<i64>,
+    max_minor: Option<i64>,
+    currency: Option<&'a str>,
+}
+
+const fn amt<'a>(
+    raw: &'a str,
+    residual: &'a str,
+    min_minor: Option<i64>,
+    max_minor: Option<i64>,
+    currency: Option<&'a str>,
+) -> AmountCase<'a> {
+    AmountCase {
+        raw,
+        residual,
+        min_minor,
+        max_minor,
+        currency,
+    }
+}
+
+#[test]
+fn parses_currency_amounts_operators_and_ranges() {
+    let cases = [
+        amt("> 50€", "", Some(5001), None, Some("EUR")),
+        amt(">50€", "", Some(5001), None, Some("EUR")),
+        amt(">= €50", "", Some(5000), None, Some("EUR")),
+        amt(">=€50", "", Some(5000), None, Some("EUR")),
+        amt("≥ 50€", "", Some(5000), None, Some("EUR")),
+        amt("< $20.50", "", None, Some(2049), Some("USD")),
+        amt("<$20.50", "", None, Some(2049), Some("USD")),
+        amt("<= 100 EUR", "", None, Some(10000), Some("EUR")),
+        amt("> 20€ < 80€", "", Some(2001), Some(7999), Some("EUR")),
+        amt("50€", "", Some(5000), Some(5000), Some("EUR")),
+        amt("12.50 CHF", "", Some(1250), Some(1250), Some("CHF")),
+        amt("50,50€", "", Some(5050), Some(5050), Some("EUR")),
+        amt("1.250,00€", "", Some(125_000), Some(125_000), Some("EUR")),
+        amt("over 100 EUR", "", Some(10001), None, Some("EUR")),
+        amt("más de 40€", "", Some(4001), None, Some("EUR")),
+        amt("über 30€", "", Some(3001), None, Some("EUR")),
+        amt("plus de 60 euros", "", Some(6001), None, Some("EUR")),
+        amt("under £25", "", None, Some(2499), Some("GBP")),
+        amt("menos de 15€", "", None, Some(1499), Some("EUR")),
+        amt("unter 50 CHF", "", None, Some(4999), Some("CHF")),
+        amt("moins de 30€", "", None, Some(2999), Some("EUR")),
+        amt("50-100€", "", Some(5000), Some(10000), Some("EUR")),
+        amt("50..100 EUR", "", Some(5000), Some(10000), Some("EUR")),
+        amt("€50-100", "", Some(5000), Some(10000), Some("EUR")),
+        amt("$20-$50", "", Some(2000), Some(5000), Some("USD")),
+        amt("CHF 10-30", "", Some(1000), Some(3000), Some("CHF")),
+        amt("50-100 CHF", "", Some(5000), Some(10000), Some("CHF")),
+        amt("order 42", "order 42", None, None, None),
+    ];
+
+    for c in &cases {
+        let p = parse_natural_query(c.raw, REF_WED);
+        assert_eq!(p.residual_query, c.residual, "residual for '{}'", c.raw);
+        assert_eq!(p.min_amount_minor, c.min_minor, "min for '{}'", c.raw);
+        assert_eq!(p.max_amount_minor, c.max_minor, "max for '{}'", c.raw);
+        assert_eq!(
+            p.currency.as_deref(),
+            c.currency,
+            "currency for '{}'",
+            c.raw
+        );
+    }
+}
+
 #[test]
 fn parses_facets_and_respects_explicit_filter_precedence() {
     let p = parse_natural_query(

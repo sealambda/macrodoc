@@ -3,9 +3,10 @@
 //! Pure-Rust table-driven Tier-0 multilingual (`EN` / `ES` / `DE` / `FR`) natural-language
 //! query parser for `Macrodoc` vault search.
 //!
-//! Extracts explicit facets (`tag:`, `needs:review`, `has:barcode`, `origin:`) and deterministic
-//! relative/absolute calendar ranges using zero external dependencies, leaving only unconsumed
-//! lexical terms for `FTS5` + trigram `RRF`.
+//! Extracts explicit facets (`tag:`, `needs:review`, `has:barcode`, `origin:`), deterministic
+//! relative/absolute calendar ranges, and currency/amount predicates (scale = 2 minor units)
+//! using zero external dependencies, leaving only unconsumed lexical terms for `FTS5` + trigram
+//! `RRF`.
 
 #![forbid(unsafe_code)]
 
@@ -16,6 +17,10 @@ use serde::{Deserialize, Serialize};
 use crate::db::DocumentOrigin;
 
 /// Structured filter predicates and residual lexical query extracted from a raw user search.
+///
+/// Strict inequality operators (`>`, `<`, `over`, `under`, etc.) adjust the inclusive SQL bounds
+/// by `±1` minor unit (`> 50€` -> `min_amount_minor = Some(5001)`, `< $20.50` ->
+/// `max_amount_minor = Some(2049)`) so `amount_minor_units >= min` and `<= max` remain exact.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ParsedQuery {
     pub residual_query: String,
@@ -55,6 +60,14 @@ enum RelativePeriod {
     LastMonth,
     ThisYear,
     LastYear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CmpOp {
+    Gt,
+    Gte,
+    Lt,
+    Lte,
 }
 
 const WEEKDAY_PREFIX_MODS: &[&str] = &[
@@ -104,6 +117,7 @@ pub fn parse_natural_query(raw_query: &str, reference_date_iso: &str) -> ParsedQ
 
     let mut tokens = tokenize_raw(trimmed);
     extract_facets(&mut tokens, &mut parsed);
+    extract_amounts(&mut tokens, &mut parsed);
     extract_dates(&mut tokens, ref_date, &mut parsed);
 
     let residual: Vec<&str> = tokens
@@ -392,6 +406,300 @@ fn parse_tag_facet(raw: &str) -> Option<String> {
         .unwrap_or(trimmed)
         .trim();
     (!unquoted.is_empty()).then(|| unquoted.to_owned())
+}
+
+// Pass 2: Currency & amount comparisons / ranges
+
+fn lookup_currency_token(s: &str) -> Option<&'static str> {
+    match s {
+        "€" | "eur" | "euro" | "euros" => Some("EUR"),
+        "$" | "usd" | "dollar" | "dollars" => Some("USD"),
+        "£" | "gbp" | "pound" | "pounds" => Some("GBP"),
+        "chf" | "franken" | "francs" => Some("CHF"),
+        _ => None,
+    }
+}
+
+fn split_currency_edges(s: &str) -> (&str, Option<&'static str>) {
+    for &(sym, code) in &[('€', "EUR"), ('$', "USD"), ('£', "GBP")] {
+        if let Some(rest) = s.strip_prefix(sym) {
+            return (rest, Some(code));
+        }
+        if let Some(rest) = s.strip_suffix(sym) {
+            return (rest, Some(code));
+        }
+    }
+    for &(suf, code) in &[
+        ("eur", "EUR"),
+        ("usd", "USD"),
+        ("gbp", "GBP"),
+        ("chf", "CHF"),
+    ] {
+        if let Some(rest) = s.strip_suffix(suf)
+            && rest.as_bytes().last().is_some_and(u8::is_ascii_digit)
+        {
+            return (rest, Some(code));
+        }
+    }
+    (s, None)
+}
+
+fn parse_money_minor(raw: &str) -> Option<i64> {
+    if raw.is_empty()
+        || !raw.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        || !raw.as_bytes().last().is_some_and(u8::is_ascii_digit)
+        || !raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'.' || b == b',')
+    {
+        return None;
+    }
+
+    let (whole_str, frac_str, thousands_sep) = match (raw.rfind('.'), raw.rfind(',')) {
+        (None, None) => (raw, "", None),
+        (Some(d), Some(c)) => {
+            let (dec_pos, thou) = if d > c { (d, b',') } else { (c, b'.') };
+            (raw.get(..dec_pos)?, raw.get(dec_pos + 1..)?, Some(thou))
+        }
+        (Some(pos), None) | (None, Some(pos)) => {
+            let sep = raw.as_bytes().get(pos).copied()?;
+            let after = raw.get(pos + 1..)?;
+            let count = raw.bytes().filter(|&b| b == sep).count();
+            if count == 1 && (after.len() == 1 || after.len() == 2) {
+                (raw.get(..pos)?, after, None)
+            } else {
+                (raw, "", Some(sep))
+            }
+        }
+    };
+
+    if frac_str.len() > 2 || !frac_str.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let whole_digits = parse_whole_with_thousands(whole_str, thousands_sep)?;
+    let frac_val: i64 = match frac_str.len() {
+        0 => 0,
+        1 => frac_str.parse::<i64>().ok()?.checked_mul(10)?,
+        2 => frac_str.parse::<i64>().ok()?,
+        _ => return None,
+    };
+    whole_digits.checked_mul(100)?.checked_add(frac_val)
+}
+
+fn parse_whole_with_thousands(whole_str: &str, thousands_sep: Option<u8>) -> Option<i64> {
+    if whole_str.is_empty() {
+        return None;
+    }
+    let Some(sep) = thousands_sep else {
+        return whole_str
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| whole_str.parse::<i64>().ok())
+            .flatten();
+    };
+    let mut parts = whole_str.split(char::from(sep));
+    let first = parts.next()?;
+    if first.is_empty() || first.len() > 3 || !first.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut acc: i64 = first.parse().ok()?;
+    for grp in parts {
+        if grp.len() != 3 || !grp.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        acc = acc.checked_mul(1000)?.checked_add(grp.parse().ok()?)?;
+    }
+    Some(acc)
+}
+
+fn parse_range_token(tok: &str) -> Option<(i64, i64, Option<&'static str>)> {
+    let (lhs_raw, rhs_raw) = tok.split_once("..").or_else(|| tok.split_once('-'))?;
+    if lhs_raw.is_empty() || rhs_raw.is_empty() {
+        return None;
+    }
+    let (lhs_num, lhs_cur) = split_currency_edges(lhs_raw);
+    let (rhs_num, rhs_cur) = split_currency_edges(rhs_raw);
+    if let (Some(c1), Some(c2)) = (lhs_cur, rhs_cur)
+        && c1 != c2
+    {
+        return None;
+    }
+    let lo = parse_money_minor(lhs_num)?;
+    let hi = parse_money_minor(rhs_num)?;
+    (lo <= hi).then_some((lo, hi, lhs_cur.or(rhs_cur)))
+}
+
+fn parse_money_span(tokens: &[Token], start: usize) -> Option<(i64, Option<&'static str>, usize)> {
+    let t0 = tokens.get(start)?;
+    if t0.consumed {
+        return None;
+    }
+    if let Some(cur) = lookup_currency_token(&t0.clean) {
+        let t1 = tokens.get(start + 1).filter(|t| !t.consumed)?;
+        return Some((parse_money_minor(&t1.clean)?, Some(cur), 2));
+    }
+    let (num_str, attached_cur) = split_currency_edges(&t0.clean);
+    let minor = parse_money_minor(num_str)?;
+    if attached_cur.is_some() {
+        return Some((minor, attached_cur, 1));
+    }
+    if let Some(cur) = tokens
+        .get(start + 1)
+        .filter(|t| !t.consumed)
+        .and_then(|t| lookup_currency_token(&t.clean))
+    {
+        return Some((minor, Some(cur), 2));
+    }
+    Some((minor, None, 1))
+}
+
+fn detect_cmp_op(tokens: &[Token], idx: usize) -> Option<(CmpOp, usize, Option<&str>)> {
+    let t0 = tokens.get(idx).filter(|t| !t.consumed)?;
+    if let Some(t1) = tokens.get(idx + 1).filter(|t| !t.consumed) {
+        let two = match (t0.clean.as_str(), t1.clean.as_str()) {
+            ("mas" | "plus", "de") | ("more" | "greater", "than") | ("mehr", "als") => {
+                Some(CmpOp::Gt)
+            }
+            ("menos" | "moins", "de") | ("less", "than") | ("weniger", "als") => Some(CmpOp::Lt),
+            ("at", "least") | ("al", "menos") | ("au", "moins") => Some(CmpOp::Gte),
+            ("at", "most") | ("au", "plus") => Some(CmpOp::Lte),
+            _ => None,
+        };
+        if let Some(op) = two {
+            return Some((op, 2, None));
+        }
+    }
+    let one = match t0.clean.as_str() {
+        ">=" | "mindestens" => Some(CmpOp::Gte),
+        "<=" | "hochstens" => Some(CmpOp::Lte),
+        ">" | "over" | "above" | "uber" => Some(CmpOp::Gt),
+        "<" | "under" | "below" | "unter" => Some(CmpOp::Lt),
+        _ => None,
+    };
+    if let Some(op) = one {
+        return Some((op, 1, None));
+    }
+    for &(sym, op) in &[
+        (">=", CmpOp::Gte),
+        ("<=", CmpOp::Lte),
+        (">", CmpOp::Gt),
+        ("<", CmpOp::Lt),
+    ] {
+        if let Some(rest) = t0.clean.strip_prefix(sym)
+            && !rest.is_empty()
+        {
+            return Some((op, 1, Some(rest)));
+        }
+    }
+    None
+}
+
+fn apply_cmp_op(parsed: &mut ParsedQuery, op: CmpOp, minor: i64, cur: Option<&'static str>) {
+    match op {
+        CmpOp::Gt => {
+            parsed
+                .min_amount_minor
+                .get_or_insert(minor.saturating_add(1));
+        }
+        CmpOp::Gte => {
+            parsed.min_amount_minor.get_or_insert(minor);
+        }
+        CmpOp::Lt => {
+            parsed
+                .max_amount_minor
+                .get_or_insert(minor.saturating_sub(1));
+        }
+        CmpOp::Lte => {
+            parsed.max_amount_minor.get_or_insert(minor);
+        }
+    }
+    if let Some(c) = cur {
+        parsed.currency.get_or_insert_with(|| c.to_owned());
+    }
+}
+
+fn apply_range(parsed: &mut ParsedQuery, lo: i64, hi: i64, cur: &str) {
+    parsed.min_amount_minor.get_or_insert(lo);
+    parsed.max_amount_minor.get_or_insert(hi);
+    parsed.currency.get_or_insert_with(|| cur.to_owned());
+}
+
+fn try_consume_range(tokens: &mut [Token], i: usize, parsed: &mut ParsedQuery) -> Option<usize> {
+    let t0 = tokens.get(i).filter(|t| !t.consumed)?;
+    if let Some(lead_cur) = lookup_currency_token(&t0.clean)
+        && let Some(t1) = tokens.get(i + 1).filter(|t| !t.consumed)
+        && let Some((lo, hi, inner_cur)) = parse_range_token(&t1.clean)
+        && inner_cur.is_none_or(|c| c == lead_cur)
+    {
+        apply_range(parsed, lo, hi, lead_cur);
+        mark_consumed(tokens, i, 2);
+        return Some(2);
+    }
+    let (lo, hi, inner_cur) = parse_range_token(&t0.clean)?;
+    let trail_cur = tokens
+        .get(i + 1)
+        .filter(|t| !t.consumed)
+        .and_then(|t| lookup_currency_token(&t.clean));
+    if let Some(tc) = trail_cur
+        && inner_cur.is_none_or(|c| c == tc)
+    {
+        apply_range(parsed, lo, hi, tc);
+        mark_consumed(tokens, i, 2);
+        return Some(2);
+    }
+    apply_range(parsed, lo, hi, inner_cur?);
+    mark_consumed(tokens, i, 1);
+    Some(1)
+}
+
+fn try_consume_cmp(tokens: &mut [Token], i: usize, parsed: &mut ParsedQuery) -> Option<usize> {
+    let (op, op_len, glued_rest) = detect_cmp_op(tokens, i)?;
+    if let Some(rest) = glued_rest {
+        let (num_str, attached_cur) = split_currency_edges(rest);
+        let minor = parse_money_minor(num_str)?;
+        let mut span = op_len;
+        let cur = if attached_cur.is_some() {
+            attached_cur
+        } else if let Some(c) = tokens
+            .get(i + 1)
+            .filter(|t| !t.consumed)
+            .and_then(|t| lookup_currency_token(&t.clean))
+        {
+            span += 1;
+            Some(c)
+        } else {
+            None
+        };
+        apply_cmp_op(parsed, op, minor, cur);
+        mark_consumed(tokens, i, span);
+        return Some(span);
+    }
+    let (minor, cur, val_len) = parse_money_span(tokens, i + op_len)?;
+    let total = op_len + val_len;
+    apply_cmp_op(parsed, op, minor, cur);
+    mark_consumed(tokens, i, total);
+    Some(total)
+}
+
+fn extract_amounts(tokens: &mut [Token], parsed: &mut ParsedQuery) {
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens.get(i).is_none_or(|t| t.consumed) {
+            i += 1;
+            continue;
+        }
+        if let Some(step) =
+            try_consume_range(tokens, i, parsed).or_else(|| try_consume_cmp(tokens, i, parsed))
+        {
+            i += step;
+        } else if let Some((minor, Some(cur), span)) = parse_money_span(tokens, i) {
+            apply_range(parsed, minor, minor, cur);
+            mark_consumed(tokens, i, span);
+            i += span;
+        } else {
+            i += 1;
+        }
+    }
 }
 
 // Pass 3: Relative & absolute dates
