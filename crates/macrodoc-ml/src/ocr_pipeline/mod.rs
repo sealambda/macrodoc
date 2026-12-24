@@ -4,6 +4,7 @@
 //! visual CTC decoding (zero language-model auto-correction), and two-perturbation (`+/-0.5 px` / `0.9x-1.0x`)
 //! CTC consensus.
 
+mod crop_windows;
 mod det;
 #[cfg(test)]
 mod tests;
@@ -24,6 +25,7 @@ use crate::ort_runtime::{
     make_arena_shrinkage_run_options, resize_rgb8_to_chw_f32,
 };
 
+use crop_windows::{append_window_segment, plan_wide_crop_windows, trim_vertical_blank_margins};
 pub use det::OcrDetSession;
 
 /// Static input dimensions preventing ANE/Vulkan dynamic-shape recompilation stalls.
@@ -324,6 +326,7 @@ impl OcrRecSession {
         shift_x_px: f32,
         scale_x: f32,
     ) -> Result<(String, Vec<OcrCharBox>, f32), OcrPipelineError> {
+        let (crop_rgb8, crop_h) = trim_vertical_blank_margins(crop_rgb8, crop_w, crop_h);
         let windows = plan_wide_crop_windows(crop_rgb8, crop_w, crop_h, scale_x);
         if windows.len() <= 1 {
             return self
@@ -344,19 +347,17 @@ impl OcrRecSession {
                 let row_end = (y * cw + x1 as usize) * 3;
                 sub.extend_from_slice(&crop_rgb8[row_start..row_end]);
             }
-            let (seg_text, seg_boxes, seg_min) =
+            let (seg_text, seg_boxes, _seg_min) =
                 self.run_single_bucket_crop_logits(&sub, win_w, crop_h, shift_x_px, scale_x)?;
-            let trimmed = seg_text.trim();
-            if !trimmed.is_empty() {
-                if !combined_text.is_empty() && preceded_by_word_space {
-                    combined_text.push(' ');
-                }
-                combined_text.push_str(trimmed);
-                min_conf = min_conf.min(seg_min);
-                for b in seg_boxes {
-                    combined_boxes.push(remap_window_char_box(b, x0, x1, crop_w));
-                }
-            }
+            append_window_segment(
+                &mut combined_text,
+                &mut combined_boxes,
+                &mut min_conf,
+                &seg_text,
+                seg_boxes,
+                (x0, x1, preceded_by_word_space),
+                crop_w,
+            );
         }
         if combined_text.is_empty() {
             min_conf = 0.0;
@@ -596,98 +597,6 @@ fn align_perturbation_word<'a>(
         .map(|(_, w)| w)
         .or_else(|| perturb_words.get(idx).copied())
         .unwrap_or("")
-}
-
-/// Remaps a window-normalized `[0.0, 1.0]` `OcrCharBox` into full-line `[0.0, 1.0]` coordinates.
-fn remap_window_char_box(mut b: OcrCharBox, x0: u32, x1: u32, crop_w: u32) -> OcrCharBox {
-    let denom = (crop_w.max(1)) as f32;
-    let offset = (x0 as f32) / denom;
-    let scale = (x1.saturating_sub(x0) as f32) / denom;
-    b.x_start_px = (offset + b.x_start_px * scale).clamp(0.0, 1.0);
-    b.x_end_px = (offset + b.x_end_px * scale).clamp(0.0, 1.0);
-    b
-}
-
-/// Splits wide text lines whose aspect-scaled width exceeds the `640 px` static bucket
-/// into horizontal windows `(x0, x1, preceded_by_word_space)` so full-width A4 lines are never
-/// squashed 3x, inserting a space between windows ONLY when the split falls inside a genuine
-/// multi-column whitespace gutter (never splitting an IBAN/URL/token with a spurious space).
-fn plan_wide_crop_windows(
-    crop_rgb8: &[u8],
-    crop_w: u32,
-    crop_h: u32,
-    scale_x: f32,
-) -> Vec<(u32, u32, bool)> {
-    if crop_w == 0 || crop_h == 0 {
-        return Vec::new();
-    }
-    let ratio = (crop_w as f32) / (crop_h as f32);
-    let unclamped_w = (OCR_REC_HEIGHT as f32) * ratio * scale_x.max(0.1);
-    if unclamped_w <= 640.0 || crop_rgb8.len() < (crop_w as usize) * (crop_h as usize) * 3 {
-        return vec![(0, crop_w, false)];
-    }
-
-    let max_win_w = ((640.0 / ((OCR_REC_HEIGHT as f32) * scale_x.max(0.1))) * (crop_h as f32))
-        .floor()
-        .max(16.0) as u32;
-    let cw = crop_w as usize;
-    let ch = crop_h as usize;
-
-    let col_brightness = |cx: u32| -> u64 {
-        let mut sum = 0u64;
-        for y in 0..ch {
-            let off = (y * cw + cx as usize) * 3;
-            sum += u64::from(crop_rgb8[off])
-                + u64::from(crop_rgb8[off + 1])
-                + u64::from(crop_rgb8[off + 2]);
-        }
-        sum
-    };
-
-    // A genuine word space is a contiguous run of near-paper-bright columns (mean RGB >= 210)
-    // at least `crop_h / 6` (min 3) columns wide; tighter cuts are inter-glyph fallbacks.
-    let bright_col_thresh = (ch as u64) * 3 * 210;
-    let min_word_space_cols = (crop_h / 6).max(3);
-
-    let mut windows = Vec::new();
-    let mut x = 0u32;
-    let mut next_preceded_by_space = false;
-    while x < crop_w {
-        let hard_end = (x + max_win_w).min(crop_w);
-        if hard_end >= crop_w {
-            windows.push((x, crop_w, next_preceded_by_space));
-            break;
-        }
-        // Prefer splitting at the brightest (whitespace) column in the trailing quarter of the window.
-        let search_lo = x + (max_win_w * 3) / 4;
-        let mut best_cx = hard_end.saturating_sub(1);
-        let mut best_col_sum = 0u64;
-        for cx in search_lo..=hard_end.saturating_sub(1) {
-            let col_sum = col_brightness(cx);
-            if col_sum >= best_col_sum {
-                best_col_sum = col_sum;
-                best_cx = cx;
-            }
-        }
-        // Measure contiguous bright gutter width around `best_cx` to distinguish word space vs glyph gap.
-        let mut is_word_space = false;
-        if best_col_sum >= bright_col_thresh {
-            let mut left = best_cx;
-            while left > x && col_brightness(left - 1) >= bright_col_thresh {
-                left -= 1;
-            }
-            let mut right = best_cx;
-            while right + 1 < crop_w && col_brightness(right + 1) >= bright_col_thresh {
-                right += 1;
-            }
-            is_word_space = (right - left + 1) >= min_word_space_cols;
-        }
-        let end = (best_cx + 1).min(crop_w).max(x + 1);
-        windows.push((x, end, next_preceded_by_space));
-        next_preceded_by_space = is_word_space;
-        x = end;
-    }
-    windows
 }
 
 fn load_ctc_alphabet(path: &Path) -> Result<Vec<char>, OcrPipelineError> {
