@@ -6,6 +6,7 @@
 pub mod cas;
 pub mod curation;
 pub mod db;
+mod field_edit;
 pub mod hpke_ingress;
 pub mod keystore_bridge;
 pub mod mdocstr2;
@@ -17,7 +18,10 @@ pub mod sqlcipher_provider;
 
 pub use cas::{ArtifactKind, CasCommitOutcome, CasCommitStep, CasStore, SweepStats};
 pub use curation::{
-    DocumentListItem, DocumentQueryFilter, DocumentQueryPage, list_all_tags, query_documents,
+    BarcodeView, DeleteDocumentOutcome, DocumentDetail, DocumentListItem, DocumentQueryFilter,
+    DocumentQueryPage, ExtractedFieldView, FieldReviewAction, MetadataUpdateRequest,
+    delete_document, get_document_detail, list_all_tags, query_documents, review_extracted_field,
+    store_page_preview_webp, suggest_clean_share_filename, update_document_metadata,
 };
 pub use db::{
     DocumentOrigin, FieldReviewState, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,

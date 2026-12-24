@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use macrodoc_imaging::ExtractionStatus;
-use macrodoc_vault::curation::{DocumentQueryFilter, query_documents};
+use macrodoc_vault::curation::{
+    DocumentQueryFilter, FieldReviewAction, MetadataUpdateRequest, delete_document,
+    query_documents, review_extracted_field, suggest_clean_share_filename,
+    update_document_metadata,
+};
 use macrodoc_vault::{
     ArtifactKind, CasStore, DocumentOrigin, NewBarcodeRecord, NewDocumentRecord, NewExtractedField,
     NewPageRecord, StorageError, insert_document_aligned, open_vault_db, rusqlite,
@@ -93,7 +97,7 @@ fn gallery_curation_field_review_and_secure_delete_roundtrip() {
     let mut conn = open_vault_db(&dir.join("db/macrodoc.sqlite"), &[0x77u8; 32]).unwrap();
     let k_cas = [0x88u8; 32];
     let doc_id = "01JCURATE00000000000000001".to_owned();
-    seed_sample_receipt(&mut conn, &cas, &k_cas, &doc_id).unwrap();
+    let pdf_blob_path = seed_sample_receipt(&mut conn, &cas, &k_cas, &doc_id).unwrap();
 
     let page = query_documents(
         &conn,
@@ -112,6 +116,91 @@ fn gallery_curation_field_review_and_secure_delete_roundtrip() {
     );
     assert!(page.items[0].needs_review);
     assert!(!page.items[0].has_page1_preview);
+
+    // Update metadata without touching frozen sync_filename_stem.
+    let updated = update_document_metadata(
+        &mut conn,
+        &doc_id,
+        &MetadataUpdateRequest {
+            title: Some("Boulangerie Paris".to_owned()),
+            doc_date: Some("2026-12-11".to_owned()),
+            tags: Some(vec![OCR_REVIEW_NEEDED_TAG.to_owned(), "travel".to_owned()]),
+            ..Default::default()
+        },
+        2000,
+    )
+    .unwrap();
+    assert_eq!(updated.title, "Boulangerie Paris");
+    assert_eq!(
+        updated.sync_filename_stem.as_deref(),
+        Some("2026-12-10_corner-bakery-receipt")
+    );
+    assert_eq!(
+        suggest_clean_share_filename(&updated.title, &updated.doc_date),
+        "2026-12-11_Boulangerie-Paris.pdf"
+    );
+
+    // Dismiss glare hazard -> clears macrodoc:ocr-review-needed tag automatically.
+    let hazard_id = updated
+        .fields
+        .iter()
+        .find(|f| f.field_kind == "glare_hazard")
+        .unwrap()
+        .field_id;
+    let reviewed = review_extracted_field(
+        &mut conn,
+        &doc_id,
+        hazard_id,
+        &FieldReviewAction::Dismiss,
+        3000,
+    )
+    .unwrap();
+    assert!(!reviewed.needs_review);
+    assert!(!reviewed.tags.iter().any(|t| t == OCR_REVIEW_NEEDED_TAG));
+
+    // An edited total replaces the amount behind the display and the filter; "Confirm" keeps it.
+    let total_id = updated
+        .fields
+        .iter()
+        .find(|f| f.field_kind == "total_amount")
+        .unwrap()
+        .field_id;
+    let edit = FieldReviewAction::Edit {
+        value: "1.234,50 €".to_owned(),
+    };
+    for action in [edit, FieldReviewAction::Confirm] {
+        review_extracted_field(&mut conn, &doc_id, total_id, &action, 3500).unwrap();
+        let filter = DocumentQueryFilter {
+            min_amount_minor: Some(100_000),
+            ..Default::default()
+        };
+        let page = query_documents(&conn, &filter).unwrap();
+        assert_eq!(
+            page.items[0].primary_total_display.as_deref(),
+            Some("EUR 1234.50")
+        );
+    }
+
+    let bad_date = MetadataUpdateRequest {
+        doc_date: Some("2026-99-99".to_owned()),
+        ..Default::default()
+    };
+    update_document_metadata(&mut conn, &doc_id, &bad_date, 3600).unwrap_err();
+
+    // Delete document -> tombstones CAS blobs, removes files on disk, wipes FTS hits.
+    let del = delete_document(&mut conn, &cas, &doc_id, 4000).unwrap();
+    assert!(del.deleted);
+    assert_eq!(del.tombstoned_blobs, 2);
+    assert!(!pdf_blob_path.exists());
+    let after = query_documents(
+        &conn,
+        &DocumentQueryFilter {
+            query: "Boulangerie".to_owned(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(after.items.is_empty());
 
     std::fs::remove_dir_all(&dir).ok();
 }
