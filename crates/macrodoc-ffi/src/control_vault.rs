@@ -42,8 +42,8 @@ impl From<CommitSummary> for FfiCommitSummary {
         Self {
             doc_id: s.doc_id,
             pdf_sha256: s.pdf_sha256,
-            job_id: s.job_id,
-            deterministic_filename: s.deterministic_filename,
+            job_id: s.job_id.unwrap_or_default(),
+            deterministic_filename: s.deterministic_filename.unwrap_or_default(),
             plaintext_bytes: s.plaintext_bytes,
             staging_wiped: s.staging_wiped,
         }
@@ -301,15 +301,18 @@ pub(crate) fn save_batch(
     let res = vault_ops::save_batch(
         vault_ops::SaveBatchArgs {
             vault_root: &v_root,
-            outbox_root: &o_root,
+            outbox_root: Some(&o_root),
             k_db: &k_db,
             k_cas: &k_cas,
-            kek_outbox: &kek_outbox,
+            kek_outbox: Some(&kek_outbox),
             batch_uuid: &spec.batch_uuid,
             title: &spec.title,
             doc_date_iso: &spec.doc_date_iso,
-            target_id: &spec.target_id,
-            target_kind: map_ffi_target_kind(spec.target_kind),
+            sync_target: Some(vault_ops::SaveSyncTarget {
+                target_id: spec.target_id.clone(),
+                target_kind: map_ffi_target_kind(spec.target_kind),
+            }),
+            origin: macrodoc_vault::DocumentOrigin::Scan,
         },
         |title| frame_plane::export_active_batch_pipeline_output(engine_handle, title),
         || frame_plane::clear_engine_active_batch(engine_handle),
