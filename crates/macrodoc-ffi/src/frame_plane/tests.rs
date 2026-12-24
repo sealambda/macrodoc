@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 
-use macrodoc_imaging::arap_solver::{ArapConfig, check_boundary_injectivity, solve_piecewise_arap};
-use macrodoc_ml::{DocSegOutput, UVDOC_GRID_HW, UvDocOutput, build_docseg_ycrcb_hp};
+use macrodoc_ml::{DocSegOutput, build_docseg_ycrcb_hp};
 
-use super::docseg_quad::{apply_docseg_to_telemetry, rotate_rgb8_90_cw, uvdoc_output_to_arap_mesh};
+use super::docseg_quad::apply_docseg_to_telemetry;
+use super::glare::compute_glare_clipped_ratio;
 use super::telemetry::compute_preview_telemetry;
 use super::{VF_H, VF_W, resolve_ort_runtime_config};
 
 #[test]
-fn frame_plane_resolves_models_root_ahead_of_env_and_wires_docseg_uvdoc_math() {
+fn frame_plane_resolves_models_root_ahead_of_env_and_wires_docseg_math() {
     let _guard = crate::MODELS_ROOT_TEST_MUTEX.lock().unwrap();
     let tmp = std::env::temp_dir().join(format!("macrodoc_frame_plane_cv_{}", std::process::id()));
     std::fs::remove_dir_all(&tmp).ok();
@@ -45,32 +45,6 @@ fn frame_plane_resolves_models_root_ahead_of_env_and_wires_docseg_uvdoc_math() {
     assert!(!thumb);
     assert!(!margin_warn);
     assert!(quad[0][0] > 0.05 && quad[1][0] < 0.95);
-
-    let (rows, cols) = UVDOC_GRID_HW;
-    let plane = rows * cols;
-    let mut w_3d = vec![0.0f32; 3 * plane];
-    let mut g0_uv = vec![0.0f32; 2 * plane];
-    let c_crease = vec![0.0f32; 2 * plane];
-    for r in 0..rows {
-        let v = r as f32 / (rows - 1) as f32;
-        for c in 0..cols {
-            let u = c as f32 / (cols - 1) as f32;
-            let i = r * cols + c;
-            w_3d[i] = u;
-            w_3d[plane + i] = v;
-            g0_uv[i] = u * 1.8 - 0.9;
-            g0_uv[plane + i] = v * 1.8 - 0.9;
-        }
-    }
-    let uv_out = UvDocOutput {
-        w_3d,
-        g0_uv,
-        c_crease,
-    };
-    let mesh = uvdoc_output_to_arap_mesh(&uv_out, 1024, 1280, false).expect("injective uvdoc mesh");
-    let solved = solve_piecewise_arap(&mesh, ArapConfig::default()).expect("solve ARAP");
-    assert!(solved.boundary_simple);
-    assert!(solved.min_det_j >= 0.15);
 
     if let Some(p) = prev {
         crate::macrodoc_control_set_models_root(p.to_string_lossy().into_owned()).ok();
@@ -132,7 +106,7 @@ fn projective_tilted_trapezoid_corners_match_ground_truth() {
 }
 
 #[test]
-fn build_docseg_ycrcb_hp_matches_viewfinder_hud_wgsl_byte_for_byte() {
+fn build_docseg_ycrcb_hp_matches_expected_channel_packing() {
     let (w, h) = (32u32, 24u32);
     let mut rgb = vec![0u8; (w * h * 3) as usize];
     for y in 0..h {
@@ -154,78 +128,20 @@ fn build_docseg_ycrcb_hp_matches_viewfinder_hud_wgsl_byte_for_byte() {
             let (r, g, b) = (rgb[s] as i32, rgb[s + 1] as i32, rgb[s + 2] as i32);
             let (rn, gn, bn) = (rgb[sn] as i32, rgb[sn + 1] as i32, rgb[sn + 2] as i32);
 
-            let wgsl_y = ((77 * r + 150 * g + 29 * b) >> 8).clamp(0, 255);
-            let wgsl_cb = (((-43 * r - 85 * g + 128 * b) >> 8) + 128).clamp(0, 255);
-            let wgsl_cr = (((128 * r - 107 * g - 21 * b) >> 8) + 128).clamp(0, 255);
-            let wgsl_yn = ((77 * rn + 150 * gn + 29 * bn) >> 8).clamp(0, 255);
-            let wgsl_hp = ((wgsl_y - wgsl_yn).abs() * 4).clamp(0, 255);
+            let y0 = ((77 * r + 150 * g + 29 * b) >> 8).clamp(0, 255);
+            let cb = (((-43 * r - 85 * g + 128 * b) >> 8) + 128).clamp(0, 255);
+            let cr = (((128 * r - 107 * g - 21 * b) >> 8) + 128).clamp(0, 255);
+            let yn = ((77 * rn + 150 * gn + 29 * bn) >> 8).clamp(0, 255);
+            let hp = ((y0 - yn).abs() * 4).clamp(0, 255);
 
             let o = (y * w as usize + x) * 4;
             assert_eq!(
                 [packed[o], packed[o + 1], packed[o + 2], packed[o + 3]],
-                [wgsl_y as u8, wgsl_cb as u8, wgsl_cr as u8, wgsl_hp as u8],
+                [y0 as u8, cb as u8, cr as u8, hp as u8],
                 "mismatch at ({x}, {y})"
             );
         }
     }
-}
-
-#[test]
-fn rotate_rgb8_90_cw_and_uvdoc_output_roundtrip_landscape_sensor() {
-    let (src_w, src_h) = (64u32, 48u32);
-    let mut sensor = vec![10u8; (src_w * src_h * 3) as usize];
-    // Paint bottom-left in landscape sensor (x in 0..8, y in 40..48) -> top-left in 90-deg CW portrait.
-    for y in 40..48 {
-        for x in 0..8 {
-            let off = ((y * src_w + x) * 3) as usize;
-            sensor[off] = 250;
-            sensor[off + 1] = 20;
-            sensor[off + 2] = 30;
-        }
-    }
-    let (portrait, pw, ph) = rotate_rgb8_90_cw(&sensor, src_w, src_h);
-    assert_eq!((pw, ph), (src_h, src_w));
-    // Portrait top-left (x_p=0, y_p=0) corresponds to sensor (x_s=0, y_s=47).
-    assert_eq!(&portrait[0..3], &[250, 20, 30]);
-
-    // Inverse-map canonical portrait grid back to landscape sensor coordinates.
-    let (rows, cols) = UVDOC_GRID_HW;
-    let plane = rows * cols;
-    let mut w_3d = vec![0.0f32; 3 * plane];
-    let mut g0_uv = vec![0.0f32; 2 * plane];
-    let c_crease = vec![0.0f32; 2 * plane];
-    for r in 0..rows {
-        let v = r as f32 / (rows - 1) as f32;
-        for c in 0..cols {
-            let u = c as f32 / (cols - 1) as f32;
-            let i = r * cols + c;
-            w_3d[i] = u;
-            w_3d[plane + i] = v;
-            g0_uv[i] = u * 1.8 - 0.9;
-            g0_uv[plane + i] = v * 1.8 - 0.9;
-        }
-    }
-    let uv_out = UvDocOutput {
-        w_3d,
-        g0_uv,
-        c_crease,
-    };
-    let mesh = uvdoc_output_to_arap_mesh(&uv_out, src_w, src_h, true)
-        .expect("rotated landscape sensor uvdoc mesh must be boundary-injective");
-    assert!(check_boundary_injectivity(rows, cols, &mesh.cam_uv_init));
-
-    // Portrait top-left (u_norm=0.05, v_norm=0.05) -> landscape bottom-left (x near 0.05*sx_max, y near 0.95*sy_max).
-    let tl = mesh.cam_uv_init[0];
-    let tr = mesh.cam_uv_init[cols - 1];
-    let bl = mesh.cam_uv_init[(rows - 1) * cols];
-    assert!(tl[0] < (src_w as f32) * 0.10);
-    assert!(tl[1] > (src_h as f32) * 0.85);
-    assert!(tr[1] < (src_h as f32) * 0.15);
-    assert!(bl[0] > (src_w as f32) * 0.85);
-
-    let solved = solve_piecewise_arap(&mesh, ArapConfig::default()).expect("solve rotated ARAP");
-    assert!(solved.boundary_simple);
-    assert!(solved.min_det_j >= 0.15);
 }
 
 #[test]
@@ -324,4 +240,12 @@ fn preview_telemetry_no_false_positive_on_warm_paper_wood_desk_or_room() {
         !margin,
         "DocSeg with p_finger=0 must clear heuristic margin warning"
     );
+}
+
+#[test]
+fn glare_clipped_ratio_counts_only_fully_clipped_pixels() {
+    let bright = vec![255u8; (VF_W * VF_H * 3) as usize];
+    assert!((compute_glare_clipped_ratio(&bright, VF_W, VF_H) - 1.0).abs() < 1e-6);
+    let dim = vec![180u8; (VF_W * VF_H * 3) as usize];
+    assert_eq!(compute_glare_clipped_ratio(&dim, VF_W, VF_H), 0.0);
 }

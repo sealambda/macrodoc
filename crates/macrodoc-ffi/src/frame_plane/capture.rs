@@ -18,9 +18,9 @@ use macrodoc_imaging::grid_raster::rasterize_displacement_grid;
 use macrodoc_ml::{DecodedBarcode, build_docseg_ycrcb_hp, decode_barcodes_with_consensus};
 use macrodoc_vault::VolatileSpool;
 
-use super::docseg_quad::{
-    apply_docseg_to_telemetry, build_arap_mesh_from_quad, render_dewarped_thumbnail_rgba8,
-};
+use super::docseg_quad::apply_docseg_to_telemetry;
+use super::geometry::{build_arap_mesh_from_quad, render_dewarped_thumbnail_rgba8};
+use super::glare::compute_glare_clipped_ratio;
 use super::surface::LockedHardwareFrame;
 use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
 use super::{MACRODOC_ERR_INK_OVERLAP, MacrodocEngineHandle, StoredPage, VF_H, VF_W};
@@ -232,41 +232,13 @@ pub(super) fn finalize_still_capture_page(
         [quad_uv[2][0] * sx_max, quad_uv[2][1] * sy_max],
         [quad_uv[3][0] * sx_max, quad_uv[3][1] * sy_max],
     ];
-    let (_est_aspect, mut est_doc_dims) =
+    let (_est_aspect, est_doc_dims) =
         estimate_page_aspect_and_dims(corners_px, active_w, active_h, focal_length_px, None);
 
     let mut strip_guard = SpoolHandlesGuard::new(&eng.spool);
     let page_source = capture_page_source_from_locked(eng, locked, roi, &mut strip_guard)?;
-    let (mesh, solved) = eng.solve_mesh_with_optional_uvdoc(
-        &proxy_rgb8,
-        [proxy_w, proxy_h],
-        est_doc_dims,
-        [active_w, active_h],
-        quad_uv,
-    )?;
-    if solved.cam_uv.len() == mesh.rows * mesh.cols && mesh.world_3d.len() == mesh.rows * mesh.cols
-    {
-        let c_corners = [
-            solved.cam_uv[0],
-            solved.cam_uv[mesh.cols - 1],
-            solved.cam_uv[(mesh.rows - 1) * mesh.cols],
-            solved.cam_uv[mesh.rows * mesh.cols - 1],
-        ];
-        let w_corners = [
-            mesh.world_3d[0],
-            mesh.world_3d[mesh.cols - 1],
-            mesh.world_3d[(mesh.rows - 1) * mesh.cols],
-            mesh.world_3d[mesh.rows * mesh.cols - 1],
-        ];
-        let (_a, dims_from_mesh) = estimate_page_aspect_and_dims(
-            c_corners,
-            active_w,
-            active_h,
-            focal_length_px,
-            Some(w_corners),
-        );
-        est_doc_dims = dims_from_mesh;
-    }
+    let (mesh, solved) =
+        eng.solve_planar_mesh_from_sensor_quad(est_doc_dims, [active_w, active_h], quad_uv)?;
     let [doc_w, doc_h] = est_doc_dims;
     let (grid_w, grid_h) = if doc_h >= doc_w {
         (384, 512)
@@ -411,28 +383,6 @@ pub(super) fn apply_user_control_override_to_page(
     Ok(())
 }
 
-fn downsample_rgb8_bilinear_fast(
-    src: &[u8],
-    src_w: u32,
-    src_h: u32,
-    dst_w: u32,
-    dst_h: u32,
-) -> Vec<u8> {
-    let mut out = vec![0u8; (dst_w as usize) * (dst_h as usize) * 3];
-    for y in 0..dst_h {
-        let sy = (((y as u64) * (src_h as u64)) / (dst_h.max(1) as u64))
-            .min(u64::from(src_h.saturating_sub(1))) as usize;
-        for x in 0..dst_w {
-            let sx = (((x as u64) * (src_w as u64)) / (dst_w.max(1) as u64))
-                .min(u64::from(src_w.saturating_sub(1))) as usize;
-            let s = (sy * (src_w as usize) + sx) * 3;
-            let d = ((y as usize) * (dst_w as usize) + (x as usize)) * 3;
-            out[d..d + 3].copy_from_slice(&src[s..s + 3]);
-        }
-    }
-    out
-}
-
 fn capture_rgb8_page_source(
     eng: &MacrodocEngineHandle,
     rgb8: Vec<u8>,
@@ -501,7 +451,7 @@ pub(super) fn ingest_imported_rgba8_page(
     } else {
         (ILLUM_H.min(width).max(32), ILLUM_W.min(height).max(32))
     };
-    let proxy_rgb8 = downsample_rgb8_bilinear_fast(&rgb8, width, height, proxy_w, proxy_h);
+    let proxy_rgb8 = macrodoc_engine::downsample_rgb8_box(&rgb8, width, height, proxy_w, proxy_h);
     let proxy_luma: Vec<u8> = proxy_rgb8
         .as_chunks::<3>()
         .0
@@ -511,15 +461,15 @@ pub(super) fn ingest_imported_rgba8_page(
     let source_barcode =
         decode_barcodes_with_consensus(&proxy_luma, proxy_w as usize, proxy_h as usize, None);
 
+    let glare_clipped_ratio = compute_glare_clipped_ratio(&proxy_rgb8, proxy_w, proxy_h);
     let PreviewTelemetry {
         mut doc_confidence,
-        glare_clipped_ratio,
         mut thumb_touches_ink_moat,
         mut margin_thumb_warning,
         mut quad_uv,
         ..
     } = compute_preview_telemetry(&proxy_rgb8, proxy_w, proxy_h);
-    let vf_rgb = downsample_rgb8_bilinear_fast(&proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
+    let vf_rgb = macrodoc_engine::downsample_rgb8_box(&proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
     let nn_buf = build_docseg_ycrcb_hp(&vf_rgb, VF_W, VF_H);
     if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf) {
         apply_docseg_to_telemetry(
@@ -535,13 +485,8 @@ pub(super) fn ingest_imported_rgba8_page(
     let mut strip_guard = SpoolHandlesGuard::new(&eng.spool);
     let page_source = capture_rgb8_page_source(eng, rgb8, width, height, &mut strip_guard)?;
     let est_doc_dims = fit_page_dims(width, height);
-    let (mesh, solved) = eng.solve_mesh_with_optional_uvdoc(
-        &proxy_rgb8,
-        [proxy_w, proxy_h],
-        est_doc_dims,
-        [width, height],
-        quad_uv,
-    )?;
+    let (mesh, solved) =
+        eng.solve_planar_mesh_from_sensor_quad(est_doc_dims, [width, height], quad_uv)?;
     let [doc_w, doc_h] = est_doc_dims;
     let (grid_w, grid_h) = if doc_h >= doc_w {
         (384, 512)
