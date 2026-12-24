@@ -26,10 +26,10 @@ pub(crate) fn validate_ahb_frame_format(pixel_format: i32, ahb_format: u32) -> R
 pub(crate) fn pack_hud_scalars(hud: &MacrodocHudTelemetry) -> [f32; 8] {
     [
         hud.doc_confidence,
-        hud.focus_mtf_center,
-        hud.focus_mtf_corner_ratio,
+        0.0,
+        0.0,
         hud.glare_clipped_ratio,
-        hud.shadow_range_ratio,
+        0.0,
         hud.post_ois_omega_rad_s,
         hud.angular_accel_rad_s2,
         hud.tilt_deg,
@@ -38,12 +38,7 @@ pub(crate) fn pack_hud_scalars(hud: &MacrodocHudTelemetry) -> [f32; 8] {
 
 #[cfg(any(target_os = "android", test))]
 pub(crate) fn pack_hud_flags(hud: &MacrodocHudTelemetry) -> [bool; 4] {
-    [
-        hud.auto_shutter_green,
-        hud.two_page_book_detected,
-        hud.thumb_touches_ink_moat,
-        hud.margin_thumb_warning,
-    ]
+    [hud.auto_shutter_green, false, false, false]
 }
 
 /// Whether a JVM array of `len` bytes holds exactly the `width x height` RGBA8 pixels that the C
@@ -827,23 +822,17 @@ mod tests {
     fn hud_packing_maps_all_eight_scalars_and_four_flags() {
         let hud = MacrodocHudTelemetry {
             doc_confidence: 0.91,
-            focus_mtf_center: 0.85,
-            focus_mtf_corner_ratio: 0.77,
             glare_clipped_ratio: 0.04,
-            shadow_range_ratio: 0.12,
             post_ois_omega_rad_s: 0.03,
             angular_accel_rad_s2: 0.4,
             tilt_deg: 1.5,
             auto_shutter_green: true,
-            two_page_book_detected: false,
-            thumb_touches_ink_moat: false,
-            margin_thumb_warning: true,
             mesh_vertices_uv: [0.0; 16 * 12 * 2],
         };
         let s = pack_hud_scalars(&hud);
         assert_eq!(s[0], 0.91);
         assert_eq!(s[7], 1.5);
-        assert_eq!(pack_hud_flags(&hud), [true, false, false, true]);
+        assert_eq!(pack_hud_flags(&hud), [true, false, false, false]);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Neural `DocSeg` corner math and total-least-squares quad refinement.
+//! Optional ONNX `DocSeg` quad extraction with total-least-squares (TLS) edge refinement for
+//! non-iOS platforms (`Android` / host tests). Excluded from `aarch64-apple-ios` where built-in
+//! Apple Vision `VNDetectDocumentSegmentationRequest` supplies display-space quads directly.
 
 use macrodoc_ml::DocSegOutput;
 
@@ -367,48 +369,4 @@ pub(super) fn extract_docseg_quad_sensor_uv(ds: &DocSegOutput) -> Option<(f32, [
         return None;
     }
     extract_projective_quad_uv(&ds.p_doc, &ds.d_edge, oh, ow)
-}
-
-pub(super) fn apply_docseg_to_telemetry(
-    ds: &DocSegOutput,
-    doc_confidence: &mut f32,
-    thumb_touches_ink_moat: &mut bool,
-    margin_thumb_warning: &mut bool,
-    quad_uv: &mut [[f32; 2]; 4],
-) {
-    let (oh, ow) = (120usize, 160usize);
-    let plane = oh * ow;
-    if ds.p_doc.len() < plane || ds.p_finger.len() < plane {
-        return;
-    }
-
-    if let Some((conf, extracted_quad)) = extract_projective_quad_uv(&ds.p_doc, &ds.d_edge, oh, ow)
-    {
-        *quad_uv = extracted_quad;
-        *doc_confidence = (*doc_confidence).max(conf);
-    }
-
-    let mut margin_hits = 0usize;
-    let mut margin_total = 0usize;
-    let mut interior_overlap_hits = 0usize;
-    for y in 0..oh {
-        for x in 0..ow {
-            let pf = ds.p_finger[y * ow + x];
-            let finger_on = pf.is_finite() && pf >= 0.5;
-            if x < 8 || x >= ow - 8 || y < 6 || y >= oh - 6 {
-                margin_total += 1;
-                if finger_on {
-                    margin_hits += 1;
-                }
-            } else if finger_on {
-                let pd = ds.p_doc[y * ow + x];
-                if pd.is_finite() && pd >= 0.5 {
-                    interior_overlap_hits += 1;
-                }
-            }
-        }
-    }
-    // DocSeg neural `p_finger` is authoritative when installed, clearing any fallback false positives.
-    *margin_thumb_warning = margin_total > 0 && (margin_hits as f32 / margin_total as f32) > 0.05;
-    *thumb_touches_ink_moat = interior_overlap_hits >= 12;
 }
