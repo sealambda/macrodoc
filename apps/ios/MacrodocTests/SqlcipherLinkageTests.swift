@@ -171,15 +171,22 @@ final class SqlcipherLinkageTests: XCTestCase {
         XCTAssertEqual(retry.docId, commit.docId)
         XCTAssertEqual(retry.jobId, commit.jobId)
 
-        let exportedURL = tmpRoot.appendingPathComponent("decrypted.pdf")
-        let exportedBytes = try macrodocControlExportVaultPdf(
+        let roundtripPdf = try streamVaultPdfToFile(
             vaultRoot: vRoot.path,
             docId: commit.docId,
-            outPath: exportedURL.path
+            destURL: tmpRoot.appendingPathComponent("decrypted.pdf"),
+            scrubMode: 0
         )
-        XCTAssertEqual(exportedBytes, commit.plaintextBytes)
-        let roundtripPdf = try Data(contentsOf: exportedURL)
+        XCTAssertEqual(UInt64(roundtripPdf.count), commit.plaintextBytes)
         XCTAssertTrue(roundtripPdf.starts(with: Data("%PDF-".utf8)))
+
+        let cleanPdf = try streamVaultPdfToFile(
+            vaultRoot: vRoot.path,
+            docId: commit.docId,
+            destURL: tmpRoot.appendingPathComponent("clean.pdf"),
+            scrubMode: 1
+        )
+        XCTAssertTrue(cleanPdf.starts(with: Data("%PDF-".utf8)))
 
         let kekHex = String(repeating: "ab", count: 32)
         let backupURL = tmpRoot.appendingPathComponent("test.mdocbackup")
@@ -331,5 +338,23 @@ final class SqlcipherLinkageTests: XCTestCase {
         }
         CVPixelBufferUnlockBaseAddress(pb, [])
         return (pb, surface)
+    }
+
+    private func streamVaultPdfToFile(
+        vaultRoot: String,
+        docId: String,
+        destURL: URL,
+        scrubMode: UInt32
+    ) throws -> Data {
+        let fd = open(destURL.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        let rc: Int32 = vaultRoot.withCString { vCStr in
+            docId.withCString { dCStr in
+                macrodoc_vault_stream_pdf_to_fd(vCStr, dCStr, fd, scrubMode)
+            }
+        }
+        close(fd)
+        XCTAssertEqual(rc, 0)
+        return try Data(contentsOf: destURL)
     }
 }
