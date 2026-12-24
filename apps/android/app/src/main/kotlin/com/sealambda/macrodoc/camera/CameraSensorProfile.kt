@@ -5,66 +5,40 @@ import android.graphics.ImageFormat
 import android.graphics.Rect
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
-import android.hardware.camera2.CameraMetadata
 import android.util.Size
 import kotlin.math.abs
 
 internal data class CameraSensorProfile(
-    val supportsUltraHighRes: Boolean = false,
     val sensorActiveArray: Rect = Rect(0, 0, 4080, 3072),
-    val sensorMaxResArray: Rect = Rect(0, 0, 8160, 6144),
     val sensorPhysicalWidthMm: Float = 7.0f,
     val defaultFocalLengthMm: Float = 6.7f,
     val defaultFocalPx: Float = 3200f,
-    val intrinsicFxBinned: Float = 0f,
-    val intrinsicFxMaxRes: Float = 0f,
+    val intrinsicFx: Float = 0f,
     val viewfinderSize: Size = Size(1280, 960),
     val stillImageSize: Size = Size(4080, 3072),
 ) {
-    fun stillCaptureArray(): Rect =
-        if (supportsUltraHighRes) sensorMaxResArray else sensorActiveArray
-
+    /** Focal length in pixels of an output image that covers the whole active array. */
     fun resolveOutputFocalPx(
-        isMaxResStill: Boolean,
-        cropWidthPx: Float,
         outputWidthPx: Float,
         latestFocalLengthMm: Float,
         latestFocalPx: Float,
     ): Float {
-        val baseArray = if (isMaxResStill) sensorMaxResArray else sensorActiveArray
-        val activeW = baseArray.width().coerceAtLeast(2).toFloat()
+        val activeW = sensorActiveArray.width().coerceAtLeast(2).toFloat()
         val fullFx =
             when {
-                isMaxResStill && intrinsicFxMaxRes > 10f -> intrinsicFxMaxRes
-                !isMaxResStill && intrinsicFxBinned > 10f -> intrinsicFxBinned
+                intrinsicFx > 10f -> intrinsicFx
                 sensorPhysicalWidthMm > 0f ->
                     (latestFocalLengthMm / sensorPhysicalWidthMm) * activeW
                 else -> latestFocalPx
             }
-        val cropW = cropWidthPx.coerceAtLeast(2f)
-        val outW = outputWidthPx.coerceAtLeast(2f)
-        return fullFx * (outW / cropW)
+        return fullFx * (outputWidthPx.coerceAtLeast(2f) / activeW)
     }
 
     companion object {
         fun fromCharacteristics(chars: CameraCharacteristics): CameraSensorProfile {
-            val caps =
-                chars.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
-            val supportsUltra =
-                caps.contains(
-                    CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_ULTRA_HIGH_RESOLUTION_SENSOR
-                )
             val baseActive =
                 chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
                     ?: Rect(0, 0, 4080, 3072)
-            val maxResArray =
-                if (supportsUltra) {
-                    chars.get(
-                        CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE_MAXIMUM_RESOLUTION
-                    ) ?: baseActive
-                } else {
-                    baseActive
-                }
             val physicalWidthMm =
                 chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.width ?: 7.0f
             val focalLengths = chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
@@ -81,45 +55,27 @@ internal data class CameraSensorProfile(
             val highResSizes =
                 (map?.getHighResolutionOutputSizes(ImageFormat.YUV_420_888) ?: emptyArray())
                     .toList()
-            val activeRect = if (supportsUltra) maxResArray else baseActive
 
             return CameraSensorProfile(
-                supportsUltraHighRes = supportsUltra,
                 sensorActiveArray = baseActive,
-                sensorMaxResArray = maxResArray,
                 sensorPhysicalWidthMm = physicalWidthMm,
                 defaultFocalLengthMm = focalMm,
                 defaultFocalPx = focalPx,
-                intrinsicFxBinned = readFirstIntrinsic(chars, isMaxRes = false),
-                intrinsicFxMaxRes = readFirstIntrinsic(chars, isMaxRes = true),
+                intrinsicFx =
+                    chars.get(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)?.firstOrNull()
+                        ?: 0f,
                 viewfinderSize = pickPreviewAnalysisSize(yuvSizes),
-                stillImageSize = resolveStillSize(yuvSizes, highResSizes, activeRect),
+                stillImageSize =
+                    pickLargestSize(yuvSizes + highResSizes)
+                        ?: Size(baseActive.width(), baseActive.height()),
             )
         }
     }
 }
 
-private fun readFirstIntrinsic(chars: CameraCharacteristics, isMaxRes: Boolean): Float {
-    val key =
-        if (isMaxRes) {
-            CameraCharacteristics.LENS_INTRINSIC_CALIBRATION_MAXIMUM_RESOLUTION
-        } else {
-            CameraCharacteristics.LENS_INTRINSIC_CALIBRATION
-        }
-    return chars.get(key)?.firstOrNull() ?: 0f
-}
-
-private fun resolveStillSize(
-    yuvSizes: List<Size>,
-    highResSizes: List<Size>,
-    activeRect: Rect,
-): Size {
-    val targetRoi =
-        PixelCameraController.computeCenter15xRoi(activeRect.width(), activeRect.height())
-    val combined = (highResSizes + yuvSizes).distinct()
-    return PixelCameraController.pickStillRoiSize(combined, targetRoi)
-        ?: yuvSizes.maxByOrNull { it.width.toLong() * it.height.toLong() }
-        ?: Size(targetRoi.width, targetRoi.height)
+/** The largest size keeps the full field of view, and Rust decides on the center crop. */
+internal fun pickLargestSize(sizes: List<Size>): Size? = sizes.maxByOrNull {
+    it.width.toLong() * it.height.toLong()
 }
 
 internal fun selectBackCameraId(mgr: CameraManager): String? {

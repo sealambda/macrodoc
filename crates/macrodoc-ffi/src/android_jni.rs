@@ -121,14 +121,10 @@ pub mod android_exports {
     }
 
     struct AhbFrameParams {
-        crop_x: jint,
-        crop_y: jint,
-        crop_w: jint,
-        crop_h: jint,
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        working_dist_mm: jfloat,
+        af_settled: jboolean,
     }
 
     fn acquire_external_frame(
@@ -136,7 +132,7 @@ pub mod android_exports {
         hw_buffer: &JObject<'_>,
         p: AhbFrameParams,
     ) -> Result<(MacrodocExternalFrame, AhbAcquireGuard), jint> {
-        if hw_buffer.is_null() || p.crop_x < 0 || p.crop_y < 0 || p.crop_w < 0 || p.crop_h < 0 {
+        if hw_buffer.is_null() {
             return Err(-2);
         }
         // SAFETY: `env` and non-null `hw_buffer` are valid JNI handles for this call frame.
@@ -152,11 +148,9 @@ pub mod android_exports {
         unsafe { AHardwareBuffer_acquire(ahb) };
         let rotation_deg = if desc.width > desc.height { 90 } else { 0 };
         let mut flags = 0;
-        // The shell reports a non-negative focus distance once autofocus has settled.
-        if p.working_dist_mm >= 0.0 {
+        if p.af_settled {
             flags |= FRAME_FLAG_AF_SETTLED;
         }
-        // Applies only when the shell passes a zero crop size.
         if macrodoc_engine::fov_uses_15x_roi(desc.width, desc.height) {
             flags |= FRAME_FLAG_USE_15X_ROI;
         }
@@ -164,10 +158,10 @@ pub mod android_exports {
             os_buffer_ptr: ahb.cast::<c_void>().cast_const(),
             width: desc.width,
             height: desc.height,
-            crop_x: p.crop_x as u32,
-            crop_y: p.crop_y as u32,
-            crop_w: p.crop_w as u32,
-            crop_h: p.crop_h as u32,
+            crop_x: 0,
+            crop_y: 0,
+            crop_w: 0,
+            crop_h: 0,
             format: validated_fmt,
             timestamp_ns: p.timestamp_ns as u64,
             focal_length_px: p.focal_px,
@@ -302,15 +296,11 @@ pub mod android_exports {
         _class: JClass<'caller>,
         engine_ptr: jlong,
         hw_buffer: JObject<'caller>,
-        crop_x: jint,
-        crop_y: jint,
-        crop_w: jint,
-        crop_h: jint,
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        _exposure_s: jfloat,
-        working_dist_mm: jfloat,
+        af_settled: jboolean,
+        capture_ready: jboolean,
         out_hud_scalars: JFloatArray<'caller>,
         out_hud_flags: JBooleanArray<'caller>,
         out_mesh_uv: JFloatArray<'caller>,
@@ -324,20 +314,18 @@ pub mod android_exports {
                     env,
                     &hw_buffer,
                     AhbFrameParams {
-                        crop_x,
-                        crop_y,
-                        crop_w,
-                        crop_h,
                         pixel_format,
                         timestamp_ns,
                         focal_px,
-                        working_dist_mm,
+                        af_settled,
                     },
                 ) {
                     Ok(pair) => pair,
                     Err(code) => return Ok(code),
                 };
-                frame.flags |= FRAME_FLAG_CAPTURE_READY;
+                if capture_ready {
+                    frame.flags |= FRAME_FLAG_CAPTURE_READY;
+                }
 
                 // SAFETY: `MacrodocHudTelemetry` is a C POD struct of scalars, bools, and float arrays.
                 let mut hud: MacrodocHudTelemetry = unsafe { std::mem::zeroed() };
@@ -372,15 +360,10 @@ pub mod android_exports {
         engine_ptr: jlong,
         batch_session_id: jlong,
         hw_buffer: JObject<'caller>,
-        crop_x: jint,
-        crop_y: jint,
-        crop_w: jint,
-        crop_h: jint,
         pixel_format: jint,
         timestamp_ns: jlong,
         focal_px: jfloat,
-        _exposure_s: jfloat,
-        working_dist_mm: jfloat,
+        af_settled: jboolean,
     ) -> jlong {
         match unowned_env
             .with_env(|env| -> jni::errors::Result<jlong> {
@@ -391,14 +374,10 @@ pub mod android_exports {
                     env,
                     &hw_buffer,
                     AhbFrameParams {
-                        crop_x,
-                        crop_y,
-                        crop_w,
-                        crop_h,
                         pixel_format,
                         timestamp_ns,
                         focal_px,
-                        working_dist_mm,
+                        af_settled,
                     },
                 ) {
                     Ok(pair) => pair,
