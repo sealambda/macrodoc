@@ -20,19 +20,36 @@ typedef enum {
         1, // 8-bit 4:2:0 bi-planar (IOSurface / YUV_420_888 AHardwareBuffer)
 } MacrodocPixelFormat;
 
+// Bitflags for MacrodocExternalFrame.flags
+enum {
+    MDOC_FRAME_FLAG_AF_SETTLED = 1u << 0,
+    MDOC_FRAME_FLAG_HAS_EXTERNAL_QUAD = 1u << 1,
+    MDOC_FRAME_FLAG_USE_15X_ROI = 1u << 2,
+};
+
+// Bitflags returned by macrodoc_frame_plane_get_page_flags
+enum {
+    MDOC_PAGE_FLAG_GLARE_OCCLUDED = 1u << 0,
+    MDOC_PAGE_FLAG_GEOMETRY_FALLBACK = 1u << 1,
+    MDOC_PAGE_FLAG_AUTO_FORENSIC = 1u << 2,
+};
+
 typedef struct {
     const void* os_buffer_ptr; // IOSurfaceRef (iOS) or AHardwareBuffer* (Android, acquired)
     uint32_t width;
     uint32_t height;
-    uint32_t crop_x; // e.g. 1.5x center ROI origin
+    uint32_t crop_x; // 0 = let Rust apply single-owner center ROI per MDOC_FRAME_FLAG_USE_15X_ROI
     uint32_t crop_y;
-    uint32_t crop_w;            // 5376 (iPhone 48MP 1.5x) or 5440 (Pixel 50MP 1.5x)
-    uint32_t crop_h;            // 4032 or 4096
+    uint32_t crop_w;
+    uint32_t crop_h;
     MacrodocPixelFormat format; // read as uint32_t; unknown values and surface mismatches return -2
     uint64_t timestamp_ns;
     float focal_length_px;
-    float exposure_time_s;
-    float working_distance_mm; // RANSAC dToF LiDAR (iOS) or LDAF/diopter (Pixel), 0.0 if unknown
+    uint32_t rotation_deg; // Clockwise degrees to upright display space: 0, 90, 180, or 270
+    uint32_t flags;        // Bitmask of MDOC_FRAME_FLAG_*
+    float
+        external_quad_uv[8]; // Display-upright [TL, TR, BL, BR] in [0, 1]^2 when HAS_EXTERNAL_QUAD
+    float external_doc_confidence; // [0, 1] when HAS_EXTERNAL_QUAD is set
 } MacrodocExternalFrame;
 
 typedef struct {
@@ -55,6 +72,9 @@ typedef struct {
 MacrodocEngineHandle* macrodoc_engine_create(const char* spool_root_cstr);
 void macrodoc_engine_destroy(MacrodocEngineHandle* engine);
 
+// Single-owner sensor-aware FOV policy: returns 1.5 for 48-50 MP sensors, 1.0 for 12 MP sensors.
+float macrodoc_frame_plane_recommended_roi_scale(uint32_t max_still_w, uint32_t max_still_h);
+
 // 200-400 Hz Lock-Free IMU Ring & 60fps Zero-Copy Viewfinder Gating
 void macrodoc_frame_plane_push_imu_sample(MacrodocEngineHandle* engine, uint64_t timestamp_ns,
                                           const float gyro_xyz_rad_s[3],
@@ -76,9 +96,13 @@ int32_t macrodoc_frame_plane_clear_batch(MacrodocEngineHandle* engine, uint64_t 
 int32_t macrodoc_frame_plane_reorder_pages(MacrodocEngineHandle* engine, uint64_t batch_session_id,
                                            const uint64_t* ordered_page_handles, size_t count);
 
-// Query still-capture quality flags for `page_handle`: bit 0 = glare_occluded, bit 1 = margin_thumb_warning.
+// Query still-capture quality flags for `page_handle` (bitmask of MDOC_PAGE_FLAG_*).
 int32_t macrodoc_frame_plane_get_page_flags(MacrodocEngineHandle* engine, uint64_t page_handle,
                                             uint32_t* out_flags);
+
+// Query current display-upright 4-corner quad [TL, TR, BL, BR] for interactive crop editor.
+int32_t macrodoc_frame_plane_get_page_quad_uv(MacrodocEngineHandle* engine, uint64_t page_handle,
+                                              float out_quad_display_uv_8[8], bool* out_is_cropped);
 
 // Attach an OS-detected barcode ROI hint (normalized top-left [x0, y0, x1, y1] in camera ROI space)
 // so output-raster barcode verification crops that ROI instead of scanning the full page.
@@ -88,7 +112,7 @@ int32_t macrodoc_frame_plane_set_page_barcode_hint(MacrodocEngineHandle* engine,
                                                    bool has_mandatory_checksum,
                                                    const float bbox_norm_4[4]);
 
-// Non-Destructive Interactive Re-Dewarp & Zero-Copy Thumbnail Access
+// Non-Destructive Profile Toggle (vertex_count == 0) & 4-Corner Display-UV Re-Crop (vertex_count == 4)
 int32_t macrodoc_frame_plane_redewarp_page(MacrodocEngineHandle* engine, uint64_t page_handle,
                                            const float* user_control_override_uv,
                                            size_t vertex_count, uint32_t profile_mode);
@@ -101,6 +125,15 @@ int32_t macrodoc_frame_plane_map_page_thumbnail_rgba8(MacrodocEngineHandle* engi
 int32_t macrodoc_frame_plane_release_page_thumbnail(MacrodocEngineHandle* engine,
                                                     uint64_t page_handle);
 
+// Upright uncropped source proxy RGBA8 for interactive 4-corner Batch Review crop editor
+int32_t macrodoc_frame_plane_map_page_source_proxy_rgba8(MacrodocEngineHandle* engine,
+                                                         uint64_t page_handle,
+                                                         const uint8_t** out_rgba_ptr,
+                                                         uint32_t* out_w, uint32_t* out_h);
+
+int32_t macrodoc_frame_plane_release_page_source_proxy(MacrodocEngineHandle* engine,
+                                                       uint64_t page_handle);
+
 // Pre-Save Pixel-Aligned Hold-to-Compare (Before/After sampled through the page's grid)
 int32_t macrodoc_frame_plane_map_page_compare_rgba8(MacrodocEngineHandle* engine,
                                                     uint64_t page_handle, bool show_original,
@@ -110,11 +143,15 @@ int32_t macrodoc_frame_plane_map_page_compare_rgba8(MacrodocEngineHandle* engine
 int32_t macrodoc_frame_plane_release_page_compare(MacrodocEngineHandle* engine,
                                                   uint64_t page_handle);
 
-// In-App Image Import (EXIF-stripped OS-decoded RGBA8 -> active capture batch for review/dewarp)
+// In-App Image Import (EXIF-stripped OS-decoded upright RGBA8 -> active capture batch for
+// review/dewarp). `external_quad_display_uv_8` is an optional detector quad [TL, TR, BL, BR]
+// in [0, 1]^2, or NULL to let Rust detect or fall back to the full frame.
 int32_t macrodoc_frame_plane_ingest_imported_rgba8(MacrodocEngineHandle* engine,
                                                    uint64_t batch_session_id,
                                                    const uint8_t* rgba8_ptr, uint32_t width,
-                                                   uint32_t height, uint64_t* out_page_handle);
+                                                   uint32_t height,
+                                                   const float* external_quad_display_uv_8,
+                                                   uint64_t* out_page_handle);
 
 // Zero-Copy POSIX FD Import / Active-Batch Export (HPKE Ingress & Active Batch PDF/A-3u Export)
 int32_t macrodoc_frame_plane_seal_import_fd_hpke(int32_t source_fd, const uint8_t pk_ingress_32[32],

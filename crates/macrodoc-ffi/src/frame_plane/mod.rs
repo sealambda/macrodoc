@@ -34,8 +34,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::lock_unpoisoned;
 
-use macrodoc_engine::MemoryGovernor;
 use macrodoc_engine::page_pipeline::PageSource;
+use macrodoc_engine::{MemoryGovernor, RotationDeg};
 use macrodoc_imaging::arap_solver::{
     ArapConfig, ArapInputMesh, ArapSolveResult, solve_piecewise_arap,
 };
@@ -53,13 +53,15 @@ pub use c_abi::{
     macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
     macrodoc_frame_plane_get_page_flags, macrodoc_frame_plane_map_page_thumbnail_rgba8,
     macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
-    macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_thumbnail,
-    macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
-    macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
+    macrodoc_frame_plane_recommended_roi_scale, macrodoc_frame_plane_redewarp_page,
+    macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_reorder_pages,
+    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_set_page_barcode_hint,
+    macrodoc_frame_plane_submit_still_capture,
 };
 pub use compare_import::{
-    macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
-    macrodoc_frame_plane_release_page_compare,
+    macrodoc_frame_plane_get_page_quad_uv, macrodoc_frame_plane_ingest_imported_rgba8,
+    macrodoc_frame_plane_map_page_compare_rgba8, macrodoc_frame_plane_map_page_source_proxy_rgba8,
+    macrodoc_frame_plane_release_page_compare, macrodoc_frame_plane_release_page_source_proxy,
 };
 pub use vault_io::{
     MacrodocBytesSink, macrodoc_vault_read_page_preview_webp, macrodoc_vault_read_pdf_bytes,
@@ -79,7 +81,11 @@ pub(crate) use vault_io::read_while_unlocked;
 pub(crate) use vault_io::{read_unlocked_vault_pdf_bytes, read_unlocked_vault_preview_webp};
 
 const MACRODOC_ERR_INVALID_ARG: i32 = -2;
-const MACRODOC_ERR_INK_OVERLAP: i32 = -8;
+pub(crate) const FRAME_FLAG_HAS_EXTERNAL_QUAD: u32 = 1 << 1;
+pub(crate) const FRAME_FLAG_USE_15X_ROI: u32 = 1 << 2;
+pub(crate) const PAGE_FLAG_GLARE_OCCLUDED: u32 = 1 << 0;
+pub(crate) const PAGE_FLAG_GEOMETRY_FALLBACK: u32 = 1 << 1;
+pub(crate) const PAGE_FLAG_AUTO_FORENSIC: u32 = 1 << 2;
 const THUMB_MAX_DIM: u32 = 240;
 const VF_W: u32 = 320;
 const VF_H: u32 = 240;
@@ -123,8 +129,14 @@ pub struct MacrodocExternalFrame {
     pub format: u32,
     pub timestamp_ns: u64,
     pub focal_length_px: f32,
-    pub exposure_time_s: f32,
-    pub working_distance_mm: f32,
+    /// Clockwise degrees to upright display orientation (`0`, `90`, `180`, or `270`).
+    pub rotation_deg: u32,
+    /// Bitmask of `FRAME_FLAG_*` (`AF_SETTLED`, `HAS_EXTERNAL_QUAD`, `USE_15X_ROI`).
+    pub flags: u32,
+    /// Display-upright `[TL, TR, BL, BR]` normalized quad in `[0, 1]^2` when `HAS_EXTERNAL_QUAD`.
+    pub external_quad_uv: [f32; 8],
+    /// Detector confidence `[0, 1]` when `HAS_EXTERNAL_QUAD` is set.
+    pub external_doc_confidence: f32,
 }
 
 #[repr(C)]
@@ -188,6 +200,10 @@ struct StoredPage {
     doc_w: u32,
     doc_h: u32,
     focal_length_px: f32,
+    rotation_deg: RotationDeg,
+    quad_display_uv: [[f32; 2]; 4],
+    geometry_fallback: bool,
+    profile_auto_forensic: bool,
     source_barcode: Option<DecodedBarcode>,
     barcode_hint_bbox_norm: Option<[f32; 4]>,
     source: PageSource,
@@ -201,10 +217,10 @@ struct StoredPage {
     boundary_simple: bool,
     profile: CaptureProfile,
     glare_occluded: bool,
-    margin_thumb_warning: bool,
     thumbnail_rgba: Option<Arc<Vec<u8>>>,
     thumb_w: u32,
     thumb_h: u32,
+    source_proxy_rgba: Option<(Arc<Vec<u8>>, u32, u32)>,
     compare_cache: Option<CompareCacheEntry>,
 }
 
@@ -243,6 +259,8 @@ pub struct MacrodocEngineHandle {
     /// Keeps mapped thumbnail buffers pinned alive across concurrent `clear_batch`/`redewarp_page`
     /// calls until the caller explicitly invokes `macrodoc_frame_plane_release_page_thumbnail`.
     mapped_thumbnails: Mutex<HashMap<u64, Arc<Vec<u8>>>>,
+    /// Keeps mapped upright source proxy buffers pinned alive until `release_page_source_proxy`.
+    mapped_source_proxies: Mutex<HashMap<u64, Arc<Vec<u8>>>>,
     /// Keeps mapped Hold-to-Compare Before/After buffers pinned alive until `release_page_compare`.
     mapped_compare: Mutex<HashMap<u64, ComparePair>>,
     active_batch_session_id: Mutex<Option<u64>>,
@@ -285,6 +303,7 @@ impl MacrodocEngineHandle {
             imu_ring: Mutex::new(Vec::with_capacity(64)),
             pages: Mutex::new(HashMap::new()),
             mapped_thumbnails: Mutex::new(HashMap::new()),
+            mapped_source_proxies: Mutex::new(HashMap::new()),
             mapped_compare: Mutex::new(HashMap::new()),
             active_batch_session_id: Mutex::new(None),
             next_page_id: Mutex::new(1),
@@ -383,6 +402,13 @@ impl MacrodocEngineHandle {
         lock_unpoisoned(&self.pages)
             .get(&page_handle)
             .map(|p| (p.min_det_j, p.boundary_simple, p.profile))
+    }
+
+    #[cfg(test)]
+    pub fn page_has_barcode_hint(&self, page_handle: u64) -> Option<bool> {
+        lock_unpoisoned(&self.pages)
+            .get(&page_handle)
+            .map(|p| p.barcode_hint_bbox_norm.is_some())
     }
 
     pub fn page_is_glare_occluded(&self, page_handle: u64) -> Option<bool> {

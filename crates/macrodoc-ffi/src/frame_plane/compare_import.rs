@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use macrodoc_engine::page_pipeline::render_aligned_compare_pair_rgba8;
+use macrodoc_engine::rotate_rgb8_to_display_rgba8;
 
 use crate::lock_unpoisoned;
 
@@ -155,6 +156,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_ingest_imported_rgba8(
     rgba8_ptr: *const u8,
     width: u32,
     height: u32,
+    external_quad_display_uv_8: *const f32,
     out_page_handle: *mut u64,
 ) -> i32 {
     catch_ffi_i32(|| {
@@ -177,12 +179,160 @@ pub unsafe extern "C" fn macrodoc_frame_plane_ingest_imported_rgba8(
         };
         // SAFETY: Header contracts `rgba8_ptr` points to `width * height * 4` readable bytes.
         let rgba8 = unsafe { std::slice::from_raw_parts(rgba8_ptr, byte_len) };
-        match ingest_imported_rgba8_page(eng, batch_session_id, rgba8, width, height) {
+        let external_quad = if !external_quad_display_uv_8.is_null() {
+            // SAFETY: Header contracts `external_quad_display_uv_8` points to 8 readable floats when non-null.
+            let q = unsafe { std::slice::from_raw_parts(external_quad_display_uv_8, 8) };
+            Some([[q[0], q[1]], [q[2], q[3]], [q[4], q[5]], [q[6], q[7]]])
+        } else {
+            None
+        };
+        match ingest_imported_rgba8_page(eng, batch_session_id, rgba8, width, height, external_quad)
+        {
             Ok(page_id) => {
                 *out_handle = page_id;
                 0
             }
             Err(code) => code,
+        }
+    })
+}
+
+/// Queries the current display-upright 4-corner quad `[TL, TR, BL, BR]` and whether the page
+/// is cropped (false when captured via uncropped fallback).
+///
+/// # Safety
+/// `engine`, `out_quad_display_uv_8`, and `out_is_cropped` must be valid non-null pointers.
+#[expect(
+    unsafe_code,
+    reason = "Exported C ABI entry point with catch_ffi_i32 panic barrier"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn macrodoc_frame_plane_get_page_quad_uv(
+    engine: *mut MacrodocEngineHandle,
+    page_handle: u64,
+    out_quad_display_uv_8: *mut f32,
+    out_is_cropped: *mut bool,
+) -> i32 {
+    catch_ffi_i32(|| {
+        // SAFETY: Caller passes null or a valid live engine handle.
+        let Some(eng) = (unsafe { engine.as_ref() }) else {
+            return -1;
+        };
+        if out_quad_display_uv_8.is_null() {
+            return -1;
+        }
+        // SAFETY: Caller passes null or a valid writable `bool` output slot.
+        let Some(cropped_slot) = (unsafe { out_is_cropped.as_mut() }) else {
+            return -1;
+        };
+        let pages = lock_unpoisoned(&eng.pages);
+        let Some(page) = pages.get(&page_handle) else {
+            return -4;
+        };
+        let [tl, tr, bl, br] = page.quad_display_uv;
+        let flat = [tl[0], tl[1], tr[0], tr[1], bl[0], bl[1], br[0], br[1]];
+        // SAFETY: Header contracts `out_quad_display_uv_8` points to 8 writable floats.
+        let dst = unsafe { std::slice::from_raw_parts_mut(out_quad_display_uv_8, 8) };
+        dst.copy_from_slice(&flat);
+        *cropped_slot = !page.geometry_fallback;
+        0
+    })
+}
+
+/// Maps the upright uncropped source proxy `RGBA8` for the interactive 4-corner Batch Review editor.
+///
+/// # Safety
+/// Output pointers must be non-null; the mapped pointer stays pinned until
+/// `macrodoc_frame_plane_release_page_source_proxy` is called.
+#[expect(
+    unsafe_code,
+    reason = "Exported C ABI entry point with catch_ffi_i32 panic barrier"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn macrodoc_frame_plane_map_page_source_proxy_rgba8(
+    engine: *mut MacrodocEngineHandle,
+    page_handle: u64,
+    out_rgba_ptr: *mut *const u8,
+    out_w: *mut u32,
+    out_h: *mut u32,
+) -> i32 {
+    catch_ffi_i32(|| {
+        // SAFETY: Caller passes null or a valid live engine handle.
+        let Some(eng) = (unsafe { engine.as_ref() }) else {
+            return -1;
+        };
+        // SAFETY: Caller passes null or a valid writable pointer output slot.
+        let Some(ptr_slot) = (unsafe { out_rgba_ptr.as_mut() }) else {
+            return -1;
+        };
+        // SAFETY: Caller passes null or a valid writable width output slot.
+        let Some(w_slot) = (unsafe { out_w.as_mut() }) else {
+            return -1;
+        };
+        // SAFETY: Caller passes null or a valid writable height output slot.
+        let Some(h_slot) = (unsafe { out_h.as_mut() }) else {
+            return -1;
+        };
+        let (pinned, pw, ph) = {
+            let mut pages = lock_unpoisoned(&eng.pages);
+            let Some(page) = pages.get_mut(&page_handle) else {
+                return -2;
+            };
+            if let Some((ref arc, w, h)) = page.source_proxy_rgba {
+                (Arc::clone(arc), w, h)
+            } else {
+                let (rgba, w, h) = rotate_rgb8_to_display_rgba8(
+                    &page.proxy_rgb8,
+                    page.proxy_w,
+                    page.proxy_h,
+                    page.rotation_deg,
+                );
+                if w == 0 || h == 0 {
+                    return -4;
+                }
+                let arc = Arc::new(rgba);
+                page.source_proxy_rgba = Some((Arc::clone(&arc), w, h));
+                (arc, w, h)
+            }
+        };
+        let raw_ptr = pinned.as_ptr();
+        lock_unpoisoned(&eng.mapped_source_proxies).insert(page_handle, pinned);
+        *ptr_slot = raw_ptr;
+        *w_slot = pw;
+        *h_slot = ph;
+        0
+    })
+}
+
+/// Releases a pinned upright source proxy buffer for `page_handle`.
+///
+/// # Safety
+/// `engine` must be valid or null.
+#[expect(
+    unsafe_code,
+    reason = "Exported C ABI entry point with catch_ffi_i32 panic barrier"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn macrodoc_frame_plane_release_page_source_proxy(
+    engine: *mut MacrodocEngineHandle,
+    page_handle: u64,
+) -> i32 {
+    catch_ffi_i32(|| {
+        // SAFETY: Caller passes null or a valid live engine handle.
+        let Some(eng) = (unsafe { engine.as_ref() }) else {
+            return -1;
+        };
+        let was_mapped = lock_unpoisoned(&eng.mapped_source_proxies)
+            .remove(&page_handle)
+            .is_some();
+        let mut pages = lock_unpoisoned(&eng.pages);
+        if let Some(page) = pages.get_mut(&page_handle) {
+            page.source_proxy_rgba = None;
+            0
+        } else if was_mapped {
+            0
+        } else {
+            -2
         }
     })
 }

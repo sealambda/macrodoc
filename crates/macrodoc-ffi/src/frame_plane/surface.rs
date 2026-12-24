@@ -8,9 +8,9 @@ use std::ptr;
 
 use macrodoc_imaging::tile_pipeline::yuv_bt601_to_srgb_u8;
 
+use super::{FRAME_FLAG_USE_15X_ROI, MacrodocExternalFrame, MacrodocPixelFormat};
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]
 use super::{HOST_TEST_PLANE_MAGIC, HostTestPlaneBuffer};
-use super::{MacrodocExternalFrame, MacrodocPixelFormat};
 
 #[derive(Clone, Copy)]
 pub(crate) enum LockedPixelLayout {
@@ -570,20 +570,16 @@ impl LockedHardwareFrame {
         &self,
         frame: &MacrodocExternalFrame,
     ) -> Result<(u32, u32, u32, u32), i32> {
-        let crop_x = frame.crop_x.min(self.width.saturating_sub(1));
-        let crop_y = frame.crop_y.min(self.height.saturating_sub(1));
-        let req_w = if frame.crop_w > 0 {
-            frame.crop_w
+        let (crop_x, crop_y, crop_w, crop_h) = if frame.crop_w == 0 || frame.crop_h == 0 {
+            let use_15x = (frame.flags & FRAME_FLAG_USE_15X_ROI) != 0;
+            macrodoc_engine::resolve_center_roi(self.width, self.height, use_15x)
         } else {
-            self.width
+            let cx = frame.crop_x.min(self.width.saturating_sub(1));
+            let cy = frame.crop_y.min(self.height.saturating_sub(1));
+            let cw = frame.crop_w.min(self.width.saturating_sub(cx));
+            let ch = frame.crop_h.min(self.height.saturating_sub(cy));
+            (cx, cy, cw, ch)
         };
-        let req_h = if frame.crop_h > 0 {
-            frame.crop_h
-        } else {
-            self.height
-        };
-        let crop_w = req_w.min(self.width.saturating_sub(crop_x));
-        let crop_h = req_h.min(self.height.saturating_sub(crop_y));
         if crop_w < 8 || crop_h < 8 {
             return Err(-2);
         }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use macrodoc_engine::{RotationDeg, rotate_rgb8_to_display_rgba8};
 use macrodoc_ml::{DocSegOutput, build_docseg_ycrcb_hp};
 
 use super::docseg_quad::apply_docseg_to_telemetry;
@@ -243,7 +244,18 @@ fn preview_telemetry_no_false_positive_on_warm_paper_wood_desk_or_room() {
 }
 
 #[test]
-fn glare_clipped_ratio_counts_only_fully_clipped_pixels() {
+fn rotate_rgb8_to_display_90_cw_and_glare_ratio_work_cleanly() {
+    let (src_w, src_h) = (64u32, 48u32);
+    let mut sensor = vec![10u8; (src_w * src_h * 3) as usize];
+    // Bottom-left in landscape sensor (x=0, y=47) maps to top-left (dx=0, dy=0) in 90-deg CW portrait.
+    let off = (47 * src_w) as usize * 3;
+    sensor[off..off + 3].copy_from_slice(&[250, 20, 30]);
+
+    let (portrait, pw, ph) =
+        rotate_rgb8_to_display_rgba8(&sensor, src_w, src_h, RotationDeg::Deg90);
+    assert_eq!((pw, ph), (src_h, src_w));
+    assert_eq!(&portrait[0..4], &[250, 20, 30, 255]);
+
     let bright = vec![255u8; (VF_W * VF_H * 3) as usize];
     assert!((compute_glare_clipped_ratio(&bright, VF_W, VF_H) - 1.0).abs() < 1e-6);
     let dim = vec![180u8; (VF_W * VF_H * 3) as usize];
