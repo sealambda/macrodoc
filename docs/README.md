@@ -31,7 +31,7 @@
 
 ## Architecture Decision Records (`MADR 4.0`)
 
-- [Decision Index](decisions/README.md): All 12 active architectural decisions ([ADR-0001](decisions/0001-native-shells-and-two-plane-rust-ffi.md) through [ADR-0012](decisions/0012-hermetic-nix-direnv-isolation-and-unified-python-tooling.md)) and the [MADR 4.0 template](decisions/template.md).
+- [Decision Index](decisions/README.md): All active architectural decisions and the [MADR 4.0 template](decisions/template.md).
 
 ## Crate Guides
 
