@@ -349,6 +349,9 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(profile = profile)
                 batchCoordinator.redewarpActiveBatch(profile)
             },
+            onMoveBatchPage = batchCoordinator::moveBatchPage,
+            onLoadPageThumbnail = batchCoordinator::loadPageThumbnail,
+            onLoadPageCompare = batchCoordinator::loadPageCompare,
             onSaveBatch = {
                 vaultCoordinator.saveCurrentBatch(enginePtr, batchCoordinator::onBatchCommitted)
             },

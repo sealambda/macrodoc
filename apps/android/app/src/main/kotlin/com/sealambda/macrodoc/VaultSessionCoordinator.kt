@@ -262,6 +262,7 @@ internal class VaultSessionCoordinator(
         updateState {
             it.copy(
                 batchPageCount = 0,
+                activeBatchPages = emptyList(),
                 activeBatchOrigin = FfiDocumentOrigin.SCAN,
                 needsReviewCount = 0,
                 batchTitle = "",

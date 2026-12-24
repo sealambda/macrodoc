@@ -33,10 +33,18 @@ data class SyncTargetDraft(
     val gitAuthHeader: String = "",
 )
 
+data class BatchPageItem(
+    val pageHandle: Long,
+    val glareOccluded: Boolean = false,
+    val marginThumbWarning: Boolean = false,
+)
+
 data class ScannerUiState(
     val autoShutterEnabled: Boolean = true,
     val batchPageCount: Int = 0,
+    val activeBatchPages: List<BatchPageItem> = emptyList(),
     val activeBatchOrigin: FfiDocumentOrigin = FfiDocumentOrigin.SCAN,
+    val batchPreviewVersion: Int = 0,
     val profile: FfiCaptureProfile = FfiCaptureProfile.PROFILE_A_MRC,
     val mrzDetectedAutoProfileB: Boolean = false,
     val needsReviewCount: Int = 0,

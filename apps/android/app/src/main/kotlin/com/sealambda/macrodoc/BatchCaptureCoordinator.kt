@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.sealambda.macrodoc
 
+import android.graphics.Bitmap
 import com.sealambda.macrodoc.camera.PixelCameraController
+import com.sealambda.macrodoc.ui.BatchPageItem
 import com.sealambda.macrodoc.ui.ScannerUiState
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -31,13 +33,36 @@ internal class BatchCaptureCoordinator(
         )
     }
 
+    suspend fun loadPageThumbnail(pageHandle: Long): Bitmap? =
+        withContext(Dispatchers.IO) {
+            NativeFrameBridge.copyThumbnailBitmap(enginePtr, pageHandle)
+        }
+
+    suspend fun loadPageCompare(pageHandle: Long, showOriginal: Boolean): Bitmap? =
+        withContext(Dispatchers.IO) {
+            NativeFrameBridge.copyCompareBitmap(enginePtr, pageHandle, showOriginal)
+        }
+
     fun handleCapturedPageResult(res: Result<Long>) {
         res.onSuccess { pageHandle ->
+                val rawFlags =
+                    if (enginePtr != 0L) NativeFrameBridge.getPageFlags(enginePtr, pageHandle)
+                    else 0
+                val hud = readState().hud
+                val glareOccluded =
+                    (rawFlags >= 0 &&
+                        (rawFlags and NativeFrameBridge.PAGE_FLAG_GLARE_OCCLUDED) != 0) ||
+                        hud.glareClippedRatio > 0.10f
+                val marginThumb =
+                    (rawFlags >= 0 &&
+                        (rawFlags and NativeFrameBridge.PAGE_FLAG_MARGIN_THUMB_WARNING) != 0) ||
+                        hud.marginThumbWarning
+                val item = BatchPageItem(pageHandle, glareOccluded, marginThumb)
                 synchronized(activePageHandles) { activePageHandles.add(pageHandle) }
-                val glareOccluded = readState().hud.glareClippedRatio > 0.10f
                 updateState { st ->
                     st.copy(
                         batchPageCount = st.batchPageCount + 1,
+                        activeBatchPages = st.activeBatchPages + item,
                         needsReviewCount = st.needsReviewCount + if (glareOccluded) 1 else 0,
                         statusMessage =
                             if (glareOccluded) {
@@ -57,6 +82,36 @@ internal class BatchCaptureCoordinator(
             }
     }
 
+    fun moveBatchPage(fromIndex: Int, toIndex: Int) {
+        val current = readState().activeBatchPages
+        if (
+            fromIndex !in current.indices ||
+                toIndex !in current.indices ||
+                fromIndex == toIndex ||
+                enginePtr == 0L
+        ) {
+            return
+        }
+        val reordered = current.toMutableList()
+        val moved = reordered.removeAt(fromIndex)
+        reordered.add(toIndex, moved)
+        val orderedHandles = LongArray(reordered.size) { idx -> reordered[idx].pageHandle }
+        synchronized(activePageHandles) {
+            activePageHandles.clear()
+            for (h in orderedHandles) activePageHandles.add(h)
+        }
+        updateState { it.copy(activeBatchPages = reordered) }
+        val sessionId = batchSessionCounter.get()
+        scope.launch(Dispatchers.IO) {
+            val rc = NativeFrameBridge.reorderPages(enginePtr, sessionId, orderedHandles)
+            if (rc != 0) {
+                withContext(Dispatchers.Main) {
+                    setStatus("Page reorder failed (rc=$rc).", isError = true)
+                }
+            }
+        }
+    }
+
     fun redewarpActiveBatch(profile: FfiCaptureProfile) {
         val handles = synchronized(activePageHandles) { activePageHandles.toList() }
         if (handles.isEmpty() || enginePtr == 0L) return
@@ -74,6 +129,7 @@ internal class BatchCaptureCoordinator(
                 }
             }
             withContext(Dispatchers.Main) {
+                updateState { it.copy(batchPreviewVersion = it.batchPreviewVersion + 1) }
                 if (errors == 0) {
                     setStatus(
                         "Re-dewarped ${handles.size} page(s) for ${profile.name}.",
