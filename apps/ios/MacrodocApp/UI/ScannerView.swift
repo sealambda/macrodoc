@@ -14,6 +14,7 @@ public struct ScannerView: View {
     @State private var showVaultSheet = false
     @State private var showSyncSheet = false
     @State private var showDocumentImporter = false
+    @State private var openBatchReviewAfterVault = false
 
     private var hasActiveOverlay: Bool {
         showBatchReview || showVaultSheet || showSyncSheet
@@ -124,8 +125,24 @@ public struct ScannerView: View {
         .sheet(isPresented: $showBatchReview) {
             BatchReviewSheet(camera: camera, keystore: keystore, syncScheduler: syncScheduler)
         }
-        .sheet(isPresented: $showVaultSheet) {
-            VaultSearchView(keystore: keystore, camera: camera)
+        .sheet(
+            isPresented: $showVaultSheet,
+            onDismiss: {
+                if openBatchReviewAfterVault {
+                    openBatchReviewAfterVault = false
+                    showBatchReview = true
+                }
+            }
+        ) {
+            VaultGalleryView(
+                keystore: keystore,
+                camera: camera,
+                syncScheduler: syncScheduler,
+                onOpenBatchReview: {
+                    openBatchReviewAfterVault = true
+                    showVaultSheet = false
+                }
+            )
         }
         .sheet(isPresented: $showSyncSheet) {
             SyncSettingsView(keystore: keystore, camera: camera, syncScheduler: syncScheduler)
