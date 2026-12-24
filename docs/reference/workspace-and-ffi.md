@@ -28,7 +28,7 @@ flowchart TD
 
 ### Control Plane (`UniFFI 0.33.0`)
 
-- Strictly `< 10 Hz` and `< 4 KiB` per call: vault open/lock/recovery, document search hits, batch persistence (`save_batch`), `HPKE` ingress draining, `Paperless-ngx` / `Git` target configuration, outbox scheduling, and model-pack pairing/verification (`macrodoc_control_set_models_root`, `macrodoc_control_verify_model_pack`).
+- Strictly `< 10 Hz` and `<= 64 KiB` per paginated call. It covers vault open/lock/recovery, gallery queries, document detail and curation, and batch persistence (`save_batch`). It also covers `HPKE` ingress draining, `Paperless-ngx` / `Git` target configuration, outbox scheduling, and model-pack pairing/verification (`macrodoc_control_set_models_root`, `macrodoc_control_verify_model_pack`).
 - Zero pixel planes, neural tensors, displacement lattices, or PDF byte arrays ever cross `RustBuffer` or Kotlin `ByteArray`.
 - Bindings regenerate offline using `macrodoc_bindgen_uniffi` (`just bindgen-uniffi`).
 

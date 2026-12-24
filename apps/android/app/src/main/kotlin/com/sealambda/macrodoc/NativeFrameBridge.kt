@@ -9,7 +9,8 @@ import android.os.ParcelFileDescriptor
  * - Direct Rust JNI exports inside `libmacrodoc_ffi.so`
  *   (`Java_com_sealambda_macrodoc_NativeFrameBridge_*`).
  * - Bulk frames and PDFs cross strictly via `HardwareBuffer` or POSIX `int fd`.
- * - Control-plane calls (< 10 Hz, < 4 KiB) invoke `uniffi.macrodoc_ffi.macrodocControl*` directly.
+ * - Control-plane calls (< 10 Hz, <= 64 KiB) invoke `uniffi.macrodoc_ffi.macrodocControl*`
+ *   directly.
  */
 object NativeFrameBridge {
     const val PIXFMT_NV12_FULLRANGE: Int = 1

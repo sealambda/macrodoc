@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use crate::{
-    FfiControlError, FfiSaveBatchSpec, FfiSyncTargetKind, MODELS_ROOT_TEST_MUTEX,
-    macrodoc_control_create_paperless_tag_approved, macrodoc_control_drain_hpke_ingress,
+    FfiControlError, FfiDocumentQueryFilter, FfiSaveBatchSpec, FfiSyncJobState, FfiSyncTargetKind,
+    MODELS_ROOT_TEST_MUTEX, macrodoc_control_create_paperless_tag_approved,
+    macrodoc_control_delete_document, macrodoc_control_drain_hpke_ingress,
     macrodoc_control_drain_hpke_ingress_dir, macrodoc_control_export_recovery_backup,
     macrodoc_control_export_vault_pdf, macrodoc_control_flush_outbox,
-    macrodoc_control_ingress_public_key, macrodoc_control_lock_vault,
-    macrodoc_control_preview_git_inbox_relpath, macrodoc_control_restore_recovery_backup,
-    macrodoc_control_save_batch, macrodoc_control_search_vault, macrodoc_control_sweep_orphans,
+    macrodoc_control_ingress_public_key, macrodoc_control_list_outbox_jobs,
+    macrodoc_control_lock_vault, macrodoc_control_preview_git_inbox_relpath,
+    macrodoc_control_query_documents, macrodoc_control_restore_recovery_backup,
+    macrodoc_control_save_batch, macrodoc_control_sweep_orphans,
     macrodoc_control_sync_capabilities,
 };
 
@@ -151,9 +153,16 @@ fn exercise_recovery_backup_roundtrip(
     assert!(restored.cas_blob_count >= 3);
     assert_eq!(restored.k_vault_bytes, k_vault_raw.to_vec());
 
-    let post_hits =
-        macrodoc_control_search_vault(env.vault_root_str.clone(), "Acme".to_owned(), 10).unwrap();
-    assert_eq!(post_hits.len(), 1);
+    let post_hits = macrodoc_control_query_documents(
+        env.vault_root_str.clone(),
+        FfiDocumentQueryFilter {
+            query: "Acme".to_owned(),
+            limit: 10,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(post_hits.items.len(), 1);
 }
 
 #[test]
@@ -219,10 +228,17 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
     assert_eq!(retried.pdf_sha256, committed.pdf_sha256);
     drop(eng);
 
-    let hits =
-        macrodoc_control_search_vault(env.vault_root_str.clone(), "Acme".to_owned(), 10).unwrap();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].doc_id, committed.doc_id);
+    let hits = macrodoc_control_query_documents(
+        env.vault_root_str.clone(),
+        FfiDocumentQueryFilter {
+            query: "Acme".to_owned(),
+            limit: 10,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(hits.items.len(), 1);
+    assert_eq!(hits.items[0].doc_id, committed.doc_id);
 
     exercise_paperless_mock_flush(
         &env.vault_root_str,
@@ -386,13 +402,19 @@ fn drain_hpke_ingress_dir_export_vault_pdf_and_sweep_orphans() {
     );
     assert_eq!(
         macrodoc_control_drain_hpke_ingress_dir(
-            env.vault_root_str,
-            env.outbox_root_str,
+            env.vault_root_str.clone(),
+            env.outbox_root_str.clone(),
             app_group_ingress.to_string_lossy().into_owned(),
         )
         .unwrap(),
         1
     );
+
+    let sync_jobs = || macrodoc_control_list_outbox_jobs(env.outbox_root_str.clone()).unwrap();
+    assert_eq!(sync_jobs()[0].state, FfiSyncJobState::ReadyForSync);
+    let deleted = macrodoc_control_delete_document(env.vault_root_str.clone(), committed.doc_id);
+    assert!(deleted.unwrap().deleted);
+    assert_eq!(sync_jobs()[0].state, FfiSyncJobState::Cancelled);
 }
 
 #[test]

@@ -30,6 +30,26 @@ fn vault_sessions() -> &'static Mutex<HashMap<PathBuf, VaultSessionKeyring>> {
     VAULT_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(crate) fn copy_unlocked_db_key(root: &Path) -> Option<[u8; 32]> {
+    let sessions = lock_unpoisoned(vault_sessions());
+    let keyring = sessions.get(root)?;
+    if !keyring.is_unlocked() {
+        return None;
+    }
+    keyring.k_db().ok().copied()
+}
+
+pub(crate) fn copy_unlocked_db_cas_keys(root: &Path) -> Option<([u8; 32], [u8; 32])> {
+    let sessions = lock_unpoisoned(vault_sessions());
+    let keyring = sessions.get(root)?;
+    if !keyring.is_unlocked() {
+        return None;
+    }
+    let k_db = *keyring.k_db().ok()?;
+    let k_cas = *keyring.k_cas().ok()?;
+    Some((k_db, k_cas))
+}
+
 fn map_ffi_target_kind(kind: FfiSyncTargetKind) -> TargetKind {
     match kind {
         FfiSyncTargetKind::PaperlessNgx => TargetKind::PaperlessNgx,
@@ -332,13 +352,7 @@ pub(crate) fn sweep_orphans(
 ) -> Result<FfiSweepSummary, FfiControlError> {
     let v_root = normalize_root_path(&vault_root)?;
     let o_root = normalize_root_path(&outbox_root)?;
-    let mut k_db_opt: Option<[u8; 32]> = {
-        let sessions = lock_unpoisoned(vault_sessions());
-        sessions
-            .get(&v_root)
-            .filter(|ring| ring.is_unlocked())
-            .and_then(|ring| ring.k_db().ok().copied())
-    };
+    let mut k_db_opt = copy_unlocked_db_key(&v_root);
     let res = vault_ops::sweep_orphans(&v_root, &o_root, k_db_opt.as_ref(), min_age_secs)
         .map(Into::into)
         .map_err(Into::into);
