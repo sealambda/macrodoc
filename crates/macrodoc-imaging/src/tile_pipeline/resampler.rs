@@ -57,6 +57,27 @@ pub(super) static LINEAR_TO_SRGB_U8_LUT: LazyLock<[u8; LINEAR_TO_SRGB_LUT_LEN + 
         })
     });
 
+/// Shared Profile A ("Scan") monotone flatbed white/black tone curve folded directly into sRGB
+/// quantization (`bp = 0.12, wp = 0.965, gamma = 1.30`, zero unsharp ringing). Shared identically
+/// by Compare previews, Thumbnails, and 400 DPI PDF/A-3u export.
+pub(super) static PROFILE_A_FLATBED_SRGB_LUT: LazyLock<[u8; LINEAR_TO_SRGB_LUT_LEN + 1]> =
+    LazyLock::new(|| {
+        const BLACK_PT: f32 = 0.12;
+        const WHITE_PT: f32 = 0.965;
+        const GAMMA: f32 = 1.30;
+        std::array::from_fn(|i| {
+            let c = (i as f32) / (LINEAR_TO_SRGB_LUT_LEN as f32);
+            let s = if c <= 0.0031308 {
+                c * 12.92
+            } else {
+                1.055 * c.powf(1.0 / 2.4) - 0.055
+            };
+            let t = ((s - BLACK_PT) / (WHITE_PT - BLACK_PT)).clamp(0.0, 1.0);
+            let mapped = t.powf(GAMMA);
+            (mapped * 255.0).round().clamp(0.0, 255.0) as u8
+        })
+    });
+
 pub(super) const LANCZOS_LUT_STEPS: usize = 1024;
 pub(super) static LANCZOS3_LUT: LazyLock<[f32; LANCZOS_LUT_STEPS + 1]> = LazyLock::new(|| {
     std::array::from_fn(|i| {
@@ -148,7 +169,7 @@ pub(super) fn compute_tile_source_bounds_with_origin(
     if grid.width < 2 || grid.height < 2 {
         return (0, 0, src_w.max(1), src_h.max(1));
     }
-    let eff_halo = rect.halo_px.min(12);
+    let eff_halo = rect.halo_px.min(crate::TILE_HALO_PX);
     let x0 = rect.x.saturating_sub(eff_halo);
     let x1 = (rect.x + rect.width + eff_halo).min(grid.output_doc_width);
     let y0 = rect.y.saturating_sub(eff_halo);

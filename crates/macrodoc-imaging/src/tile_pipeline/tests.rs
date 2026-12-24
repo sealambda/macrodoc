@@ -270,6 +270,81 @@ fn document_space_illumination_ignores_dark_table_outside_warped_page() {
 }
 
 #[test]
+fn flatbed_photometry_removes_cast_shadow_and_keeps_solid_logo_in_jbig2_mask() {
+    let w = 256u32;
+    let h = 256u32;
+    let mut img = vec![0u8; (w * h * 3) as usize];
+    for y in 0..h {
+        // Left half lit paper (225), right half under a smooth cast shadow (150).
+        for x in 0..w {
+            let t = ((x as f32 - 118.0) / 20.0).clamp(0.0, 1.0);
+            let paper = (225.0 * (1.0 - t) + 150.0 * t).round() as u8;
+            let off = ((y * w + x) * 3) as usize;
+            img[off] = paper;
+            img[off + 1] = paper;
+            img[off + 2] = paper.saturating_sub(6);
+        }
+    }
+    // Solid black logo block (50x50) in the lit region
+    for y in 40..90 {
+        for x in 40..90 {
+            let off = ((y * w + x) * 3) as usize;
+            img[off] = 18;
+            img[off + 1] = 18;
+            img[off + 2] = 18;
+        }
+    }
+
+    let src = RawImageView {
+        width: w,
+        height: h,
+        channels: 3,
+        data: &img,
+    };
+    let grid = BackwardDisplacementGrid::identity(16, 16, w, h).unwrap();
+    let illum = build_illumination_grid(src, 128, 128);
+    let params = EnhancementParams::default();
+    let rect = TileRect {
+        x: 0,
+        y: 0,
+        width: w,
+        height: h,
+        halo_px: 0,
+    };
+    let out = process_document_tile(src, &grid, &illum, &params, rect, &TilePassAux::default());
+
+    // Both lit paper (20, 200) and shadowed paper (220, 200) must normalize to pure flatbed white.
+    let lit_off = ((200 * w + 20) * 3) as usize;
+    let sh_off = ((200 * w + 220) * 3) as usize;
+    assert!(
+        out.strip_rgb8[lit_off] >= 250 && out.strip_rgb8[lit_off + 2] >= 250,
+        "lit paper must reach flatbed white, got {:?}",
+        &out.strip_rgb8[lit_off..lit_off + 3]
+    );
+    assert!(
+        out.strip_rgb8[sh_off] >= 248 && out.strip_rgb8[sh_off + 2] >= 248,
+        "shadowed paper must reach flatbed white, got {:?}",
+        &out.strip_rgb8[sh_off..sh_off + 3]
+    );
+
+    // Interior of the solid black logo must remain solid in Layer 1 mask (no hollow center).
+    let mut logo_mask_hits = 0usize;
+    let mut logo_total = 0usize;
+    for y in 44..86 {
+        for x in 44..86 {
+            logo_total += 1;
+            if out.strip_mrc_mask[(y * w + x) as usize] == 1 {
+                logo_mask_hits += 1;
+            }
+        }
+    }
+    assert!(
+        logo_mask_hits * 100 >= logo_total * 95,
+        "solid black logo interior must stay in Layer 1 mask ({logo_mask_hits}/{logo_total})"
+    );
+}
+
+#[test]
 #[ignore = "microbenchmark"]
 fn bench_20_tile_50mp_cpu_throughput() {
     use std::time::Instant;
