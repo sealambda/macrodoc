@@ -102,6 +102,15 @@ pub fn downsample_rgb8_nearest(
     out
 }
 
+/// Page size of a `width x height` image: shrunk by one factor, which keeps the aspect ratio, until
+/// the short side is at most 2480 and the long side at most 3508 (A4 at 300 DPI).
+#[must_use]
+pub fn fit_page_dims(width: u32, height: u32) -> [u32; 2] {
+    let short_factor = 2480.0 / f64::from(width.min(height));
+    let factor = (3508.0 / f64::from(width.max(height))).min(short_factor);
+    [width, height].map(|side| ((f64::from(side) * factor.min(1.0)).round() as u32).max(1))
+}
+
 #[inline]
 /// Spools `raw_rgb8` into `256`-row encrypted chunks via `VolatileSpool::write_encrypted`.
 pub fn spool_rgb8_strips(

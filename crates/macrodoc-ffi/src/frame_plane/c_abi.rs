@@ -592,6 +592,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_redewarp_page(
         page.thumbnail_rgba = Some(Arc::new(thumb_rgba));
         page.thumb_w = thumb_w;
         page.thumb_h = thumb_h;
+        page.compare_cache = None;
         0
     })
 }

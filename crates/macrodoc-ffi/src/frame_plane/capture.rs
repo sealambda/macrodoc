@@ -10,7 +10,7 @@ use crate::lock_unpoisoned;
 
 use macrodoc_engine::page_pipeline::{
     ILLUM_H, ILLUM_W, PageSource, RESIDENT_BATCH_SOURCE_CAP_BYTES, SPOOL_STRIP_ROWS,
-    SpooledSourceStrip, build_page_illumination,
+    SpooledSourceStrip, build_page_illumination, fit_page_dims,
 };
 use macrodoc_imaging::CaptureProfile;
 use macrodoc_imaging::arap_solver::{ArapConfig, estimate_page_aspect_and_dims};
@@ -322,6 +322,7 @@ pub(super) fn finalize_still_capture_page(
             thumbnail_rgba: Some(Arc::new(thumb_rgba)),
             thumb_w,
             thumb_h,
+            compare_cache: None,
         },
     );
     *lock_unpoisoned(&eng.active_batch_session_id) = Some(batch_session_id);
@@ -408,4 +409,196 @@ pub(super) fn apply_user_control_override_to_page(
         }
     }
     Ok(())
+}
+
+fn downsample_rgb8_bilinear_fast(
+    src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Vec<u8> {
+    let mut out = vec![0u8; (dst_w as usize) * (dst_h as usize) * 3];
+    for y in 0..dst_h {
+        let sy = (((y as u64) * (src_h as u64)) / (dst_h.max(1) as u64))
+            .min(u64::from(src_h.saturating_sub(1))) as usize;
+        for x in 0..dst_w {
+            let sx = (((x as u64) * (src_w as u64)) / (dst_w.max(1) as u64))
+                .min(u64::from(src_w.saturating_sub(1))) as usize;
+            let s = (sy * (src_w as usize) + sx) * 3;
+            let d = ((y as usize) * (dst_w as usize) + (x as usize)) * 3;
+            out[d..d + 3].copy_from_slice(&src[s..s + 3]);
+        }
+    }
+    out
+}
+
+fn capture_rgb8_page_source(
+    eng: &MacrodocEngineHandle,
+    rgb8: Vec<u8>,
+    width: u32,
+    height: u32,
+    strip_guard: &mut SpoolHandlesGuard<'_>,
+) -> Result<PageSource, i32> {
+    let existing_resident_bytes: usize = lock_unpoisoned(&eng.pages)
+        .values()
+        .map(|p| p.source.resident_bytes())
+        .sum();
+    if existing_resident_bytes.saturating_add(rgb8.len()) <= RESIDENT_BATCH_SOURCE_CAP_BYTES {
+        return Ok(PageSource::ResidentRgb8(Arc::new(rgb8)));
+    }
+    let mut strips = Vec::new();
+    let row_bytes = (width as usize) * 3;
+    let mut y_off = 0u32;
+    while y_off < height {
+        let rows = (height - y_off).min(SPOOL_STRIP_ROWS);
+        let start = (y_off as usize) * row_bytes;
+        let end = ((y_off + rows) as usize) * row_bytes;
+        let Ok(spool_handle) = eng
+            .spool
+            .write_encrypted(&format!("import_y{y_off}"), &rgb8[start..end])
+        else {
+            return Err(-4);
+        };
+        strip_guard.handles.push(spool_handle);
+        strips.push(SpooledSourceStrip {
+            spool_handle,
+            y_start: y_off,
+            rows,
+        });
+        y_off += rows;
+    }
+    Ok(PageSource::SpooledRgb8Strips(strips))
+}
+
+/// Ingests an EXIF-stripped OS-decoded `RGBA8` image into the active batch session so it flows
+/// through DocSeg/UVDoc dewarp, interactive Batch Review, and Hold-to-Compare just like a scan.
+pub(super) fn ingest_imported_rgba8_page(
+    eng: &MacrodocEngineHandle,
+    batch_session_id: u64,
+    rgba8: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<u64, i32> {
+    if width < 32 || height < 32 || width > 8192 || height > 8192 {
+        return Err(-2);
+    }
+    let expected = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or(-2)?;
+    if rgba8.len() != expected {
+        return Err(-2);
+    }
+    let mut rgb8 = Vec::with_capacity((width as usize) * (height as usize) * 3);
+    for px in rgba8.as_chunks::<4>().0 {
+        rgb8.push(px[0]);
+        rgb8.push(px[1]);
+        rgb8.push(px[2]);
+    }
+    let (proxy_w, proxy_h) = if width > height {
+        (ILLUM_W.min(width).max(32), ILLUM_H.min(height).max(32))
+    } else {
+        (ILLUM_H.min(width).max(32), ILLUM_W.min(height).max(32))
+    };
+    let proxy_rgb8 = downsample_rgb8_bilinear_fast(&rgb8, width, height, proxy_w, proxy_h);
+    let proxy_luma: Vec<u8> = proxy_rgb8
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|px| ((px[0] as u32 * 54 + px[1] as u32 * 183 + px[2] as u32 * 19) >> 8) as u8)
+        .collect();
+    let source_barcode =
+        decode_barcodes_with_consensus(&proxy_luma, proxy_w as usize, proxy_h as usize, None);
+
+    let PreviewTelemetry {
+        mut doc_confidence,
+        glare_clipped_ratio,
+        mut thumb_touches_ink_moat,
+        mut margin_thumb_warning,
+        mut quad_uv,
+        ..
+    } = compute_preview_telemetry(&proxy_rgb8, proxy_w, proxy_h);
+    let vf_rgb = downsample_rgb8_bilinear_fast(&proxy_rgb8, proxy_w, proxy_h, VF_W, VF_H);
+    let nn_buf = build_docseg_ycrcb_hp(&vf_rgb, VF_W, VF_H);
+    if let Ok(Some(ds_out)) = eng.run_cached_docseg(&nn_buf) {
+        apply_docseg_to_telemetry(
+            &ds_out,
+            &mut doc_confidence,
+            &mut thumb_touches_ink_moat,
+            &mut margin_thumb_warning,
+            &mut quad_uv,
+        );
+    }
+    let _ = (doc_confidence, thumb_touches_ink_moat, margin_thumb_warning);
+
+    let mut strip_guard = SpoolHandlesGuard::new(&eng.spool);
+    let page_source = capture_rgb8_page_source(eng, rgb8, width, height, &mut strip_guard)?;
+    let est_doc_dims = fit_page_dims(width, height);
+    let (mesh, solved) = eng.solve_mesh_with_optional_uvdoc(
+        &proxy_rgb8,
+        [proxy_w, proxy_h],
+        est_doc_dims,
+        [width, height],
+        quad_uv,
+    )?;
+    let [doc_w, doc_h] = est_doc_dims;
+    let (grid_w, grid_h) = if doc_h >= doc_w {
+        (384, 512)
+    } else {
+        (512, 384)
+    };
+    let (grid, stats) = rasterize_displacement_grid(
+        &solved,
+        &mesh,
+        [grid_w, grid_h],
+        [doc_w, doc_h],
+        ArapConfig::default().min_det_j,
+    );
+    let min_det_j = solved.min_det_j.min(stats.min_dense_det_j);
+    let boundary_simple = solved.boundary_simple && stats.dense_boundary_simple;
+    let illum = build_page_illumination(&proxy_rgb8, proxy_w, proxy_h, width, height, &grid);
+    let (thumb_rgba, thumb_w, thumb_h) = render_dewarped_thumbnail_rgba8(
+        &proxy_rgb8,
+        [proxy_w, proxy_h],
+        [width, height],
+        &grid,
+        &illum,
+        CaptureProfile::ProfileAMrc,
+    );
+
+    let page_id = eng.alloc_page_id();
+    strip_guard.handles.clear();
+    lock_unpoisoned(&eng.pages).insert(
+        page_id,
+        StoredPage {
+            batch_session_id,
+            order_index: page_id,
+            src_w: width,
+            src_h: height,
+            doc_w,
+            doc_h,
+            focal_length_px: 0.0,
+            source_barcode,
+            barcode_hint_bbox_norm: None,
+            source: page_source,
+            proxy_rgb8,
+            proxy_w,
+            proxy_h,
+            mesh,
+            grid: Arc::new(grid),
+            illum: Arc::new(illum),
+            min_det_j,
+            boundary_simple,
+            profile: CaptureProfile::ProfileAMrc,
+            glare_occluded: glare_clipped_ratio > 0.10,
+            margin_thumb_warning: false,
+            thumbnail_rgba: Some(Arc::new(thumb_rgba)),
+            thumb_w,
+            thumb_h,
+            compare_cache: None,
+        },
+    );
+    *lock_unpoisoned(&eng.active_batch_session_id) = Some(batch_session_id);
+    Ok(page_id)
 }

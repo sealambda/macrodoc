@@ -30,6 +30,14 @@ fn make_mesh(rows: usize, cols: usize, w: u32, h: u32) -> ArapInputMesh {
 }
 
 #[test]
+fn page_dims_shrink_both_sides_by_one_factor() {
+    assert_eq!(fit_page_dims(640, 480), [640, 480]);
+    assert_eq!(fit_page_dims(3000, 4000), [2480, 3307]);
+    assert_eq!(fit_page_dims(4000, 3000), [3307, 2480]);
+    assert_eq!(fit_page_dims(1754, 7016), [877, 3508]);
+}
+
+#[test]
 fn end_to_end_multi_tile_cpu_pipeline_and_xor_zero() {
     let dir = std::env::temp_dir().join(format!("macrodoc_eng_test_{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();

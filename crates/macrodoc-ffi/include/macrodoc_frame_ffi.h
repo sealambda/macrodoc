@@ -101,6 +101,21 @@ int32_t macrodoc_frame_plane_map_page_thumbnail_rgba8(MacrodocEngineHandle* engi
 int32_t macrodoc_frame_plane_release_page_thumbnail(MacrodocEngineHandle* engine,
                                                     uint64_t page_handle);
 
+// Pre-Save Pixel-Aligned Hold-to-Compare (Before/After sampled through the page's grid)
+int32_t macrodoc_frame_plane_map_page_compare_rgba8(MacrodocEngineHandle* engine,
+                                                    uint64_t page_handle, bool show_original,
+                                                    const uint8_t** out_rgba_ptr, uint32_t* out_w,
+                                                    uint32_t* out_h);
+
+int32_t macrodoc_frame_plane_release_page_compare(MacrodocEngineHandle* engine,
+                                                  uint64_t page_handle);
+
+// In-App Image Import (EXIF-stripped OS-decoded RGBA8 -> active capture batch for review/dewarp)
+int32_t macrodoc_frame_plane_ingest_imported_rgba8(MacrodocEngineHandle* engine,
+                                                   uint64_t batch_session_id,
+                                                   const uint8_t* rgba8_ptr, uint32_t width,
+                                                   uint32_t height, uint64_t* out_page_handle);
+
 // Zero-Copy POSIX FD Import / Active-Batch Export (HPKE Ingress & Active Batch PDF/A-3u Export)
 int32_t macrodoc_frame_plane_seal_import_fd_hpke(int32_t source_fd, const uint8_t pk_ingress_32[32],
                                                  int32_t dest_hpke_fd);

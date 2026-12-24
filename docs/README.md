@@ -18,7 +18,7 @@
 ## Reference (Technical Specifications)
 
 - [CLI and Command Reference](reference/cli-and-commands.md): Complete catalog of `m-*` wrappers, `macrodoc-dev` Python subcommands, `macrodoc-tools` Rust CLIs, `just` aliases, and `.direnv/` isolation paths.
-- [Workspace and FFI Reference](reference/workspace-and-ffi.md): Six-crate dependency DAG, `UniFFI` control plane, 15-function `extern "C"` data plane, and direct Rust Android `JNI` exports.
+- [Workspace and FFI Reference](reference/workspace-and-ffi.md): Six-crate dependency DAG, `UniFFI` control plane, `extern "C"` data plane, and direct Rust Android `JNI` exports.
 - [Cryptography and Storage Formats](reference/cryptography-and-storage-formats.md): `MDOCSTR2`, `MDOCHPK1`, `MDOCBAK1`, `HKDF` key tree, `SQLCipher` v3 schema, `Paperless-ngx` v10/v9 rules, and `Git Packfile v2` wire framing.
 - [Clean-Room Provenance and Budgets](reference/cleanroom-provenance-and-budgets.md): License allowlists, banned dependencies and datasets, model tensor contracts, and latency/RSS/size gates.
 - [Hardware Benchmarks](reference/hardware-benchmarks.md): Dated physical `iPhone 16 Pro Max` (`A18 Pro`, `iOS 27.2.1`) `4096×5120` performance, `XCTMemoryMetric`, and binary size progression.
