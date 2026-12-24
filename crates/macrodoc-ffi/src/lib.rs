@@ -382,16 +382,18 @@ pub struct FfiSaveBatchSpec {
     pub batch_uuid: String,
     pub title: String,
     pub doc_date_iso: String,
-    pub target_id: String,
-    pub target_kind: FfiSyncTargetKind,
+    pub sync_target: Option<FfiSyncTargetRef>,
+    pub locale_currency: Option<String>,
+    pub locale_hint_dmy: Option<bool>,
+    pub origin: Option<FfiDocumentOrigin>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiCommitSummary {
     pub doc_id: String,
     pub pdf_sha256: String,
-    pub job_id: String,
-    pub deterministic_filename: String,
+    pub job_id: Option<String>,
+    pub deterministic_filename: Option<String>,
     pub plaintext_bytes: u64,
     pub staging_wiped: bool,
 }
@@ -663,7 +665,7 @@ pub fn macrodoc_control_remove_model_pack(
 pub fn macrodoc_control_save_batch(
     engine_handle: u64,
     vault_root: String,
-    outbox_root: String,
+    outbox_root: Option<String>,
     spec: FfiSaveBatchSpec,
 ) -> Result<FfiCommitSummary, FfiControlError> {
     control_vault::save_batch(engine_handle, vault_root, outbox_root, spec)

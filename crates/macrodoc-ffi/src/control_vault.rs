@@ -7,16 +7,18 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use macrodoc_engine::vault_ops::SaveSyncTarget;
 use macrodoc_engine::{
     CommitSummary, OCR_PENDING_TAG, OCR_REVIEW_NEEDED_TAG, RestoredBackupMeta, SweepSummary,
     TargetKind, vault_ops,
 };
 use macrodoc_vault::rusqlite::{OptionalExtension, params};
 use macrodoc_vault::{
-    CasStore, VaultSessionKeyring, hybrid_search_rrf, open_vault_db, random_bytes_32,
-    volatile_zeroize_and_verify,
+    CasStore, DocumentOrigin, VaultSessionKeyring, hybrid_search_rrf, open_vault_db,
+    random_bytes_32, volatile_zeroize_and_verify,
 };
 
+use crate::control_curation::map_origin_to_domain;
 use crate::control_outbox::outbox_keys;
 use crate::{
     FfiCommitSummary, FfiControlError, FfiRestoredBackupMeta, FfiSaveBatchSpec, FfiSearchHit,
@@ -63,13 +65,23 @@ fn map_ffi_target_kind(kind: FfiSyncTargetKind) -> TargetKind {
     }
 }
 
+fn parse_locale_currency(raw: Option<&str>) -> Option<[u8; 3]> {
+    let s = raw?.trim();
+    if s.len() != 3 || !s.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let up = s.to_ascii_uppercase();
+    let b = up.as_bytes();
+    Some([b[0], b[1], b[2]])
+}
+
 impl From<CommitSummary> for FfiCommitSummary {
     fn from(s: CommitSummary) -> Self {
         Self {
             doc_id: s.doc_id,
             pdf_sha256: s.pdf_sha256,
-            job_id: s.job_id.unwrap_or_default(),
-            deterministic_filename: s.deterministic_filename.unwrap_or_default(),
+            job_id: s.job_id,
+            deterministic_filename: s.deterministic_filename,
             plaintext_bytes: s.plaintext_bytes,
             staging_wiped: s.staging_wiped,
         }
@@ -302,61 +314,80 @@ pub(crate) fn search_vault(
 pub(crate) fn save_batch(
     engine_handle: u64,
     vault_root: String,
-    outbox_root: String,
+    outbox_root: Option<String>,
     spec: FfiSaveBatchSpec,
 ) -> Result<FfiCommitSummary, FfiControlError> {
     let v_root = normalize_root_path(&vault_root)?;
-    let o_root = normalize_root_path(&outbox_root)?;
-
-    let (mut k_db, mut k_cas) = {
-        let sessions = lock_unpoisoned(vault_sessions());
-        let Some(keyring) = sessions.get(&v_root) else {
-            return Err(FfiControlError::VaultLocked);
-        };
-        if !keyring.is_unlocked() {
-            return Err(FfiControlError::VaultLocked);
-        }
-        let db = *keyring.k_db().map_err(|_| FfiControlError::VaultLocked)?;
-        let cas = *keyring.k_cas().map_err(|_| FfiControlError::VaultLocked)?;
-        (db, cas)
+    let o_root = match outbox_root.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => Some(normalize_root_path(raw)?),
+        _ => None,
     };
 
-    let mut kek_outbox = {
+    let (mut k_db, mut k_cas) =
+        copy_unlocked_db_cas_keys(&v_root).ok_or(FfiControlError::VaultLocked)?;
+
+    let sync_target = spec.sync_target.map(|t| SaveSyncTarget {
+        target_id: t.target_id,
+        target_kind: map_ffi_target_kind(t.target_kind),
+    });
+    let mut kek_outbox_opt: Option<[u8; 32]> = if sync_target.is_some() {
+        let Some(ref o_path) = o_root else {
+            let _ = volatile_zeroize_and_verify(&mut k_db);
+            let _ = volatile_zeroize_and_verify(&mut k_cas);
+            return Err(FfiControlError::InvalidConfig(
+                "outbox_root is required when sync_target is set".to_owned(),
+            ));
+        };
         let keys = lock_unpoisoned(outbox_keys());
-        let Some(mlocked) = keys.get(&o_root) else {
+        let Some(mlocked) = keys.get(o_path) else {
             let _ = volatile_zeroize_and_verify(&mut k_db);
             let _ = volatile_zeroize_and_verify(&mut k_cas);
             return Err(FfiControlError::Unavailable(
                 "outbox key not registered; call macrodoc_control_open_outbox first".to_owned(),
             ));
         };
-        *mlocked.as_bytes()
+        Some(*mlocked.as_bytes())
+    } else {
+        None
     };
+
+    let locale_currency = parse_locale_currency(spec.locale_currency.as_deref());
+    let locale_hint_dmy = spec.locale_hint_dmy;
+    let origin = spec
+        .origin
+        .map(map_origin_to_domain)
+        .unwrap_or(DocumentOrigin::Scan);
 
     let res = vault_ops::save_batch(
         vault_ops::SaveBatchArgs {
             vault_root: &v_root,
-            outbox_root: Some(&o_root),
+            outbox_root: o_root.as_deref(),
             k_db: &k_db,
             k_cas: &k_cas,
-            kek_outbox: Some(&kek_outbox),
+            kek_outbox: kek_outbox_opt.as_ref(),
             batch_uuid: &spec.batch_uuid,
             title: &spec.title,
             doc_date_iso: &spec.doc_date_iso,
-            sync_target: Some(vault_ops::SaveSyncTarget {
-                target_id: spec.target_id.clone(),
-                target_kind: map_ffi_target_kind(spec.target_kind),
-            }),
-            origin: macrodoc_vault::DocumentOrigin::Scan,
+            sync_target,
+            origin,
         },
-        |title| frame_plane::export_active_batch_pipeline_output(engine_handle, title),
+        |title| {
+            frame_plane::export_active_batch_pipeline_output(
+                engine_handle,
+                title,
+                locale_currency,
+                locale_hint_dmy,
+            )
+        },
         || frame_plane::clear_engine_active_batch(engine_handle),
     )
     .map(Into::into)
     .map_err(Into::into);
     let _ = volatile_zeroize_and_verify(&mut k_db);
     let _ = volatile_zeroize_and_verify(&mut k_cas);
-    let _ = volatile_zeroize_and_verify(&mut kek_outbox);
+    if let Some(ref mut k) = kek_outbox_opt {
+        let _ = volatile_zeroize_and_verify(k);
+    }
     res
 }
 
