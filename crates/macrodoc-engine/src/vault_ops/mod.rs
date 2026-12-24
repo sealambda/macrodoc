@@ -15,6 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use thiserror::Error;
 
 pub use backup::{export_recovery_backup, restore_recovery_backup};
+pub(crate) use batch::collect_extracted_fields_and_barcodes;
 pub use batch::{
     SaveBatchArgs, SaveSyncTarget, cancel_document_sync_jobs,
     cancel_legacy_placeholder_outbox_jobs, enqueue_document_sync, export_vault_pdf,

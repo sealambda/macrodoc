@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use std::fs::File;
 use std::path::Path;
 
+use macrodoc_vault::hpke_ingress::seal_fd_hpke;
 use macrodoc_vault::{
-    ArtifactKind, CasStore, DocumentOrigin, RecoveryKey, VAULT_SCHEMA_VERSION, VaultSessionKeyring,
-    export_encrypted_backup_from_paths, open_vault_db,
+    ArtifactKind, CasStore, DocumentOrigin, HpkeKeypair, RecoveryKey, VAULT_SCHEMA_VERSION,
+    VaultSessionKeyring, export_encrypted_backup_from_paths, open_vault_db,
 };
 use zeroize::Zeroizing;
 
+use crate::image_import::{IMPORT_IMAGE_MAGIC, parse_import_image_blob};
 use crate::page_pipeline::PipelineOutput;
 use crate::sync_paperless::PaperlessError;
 use crate::{OutboxJobState, OutboxManager, TargetKind};
@@ -235,6 +238,68 @@ fn backup_holds_only_used_blobs_and_fails_when_one_is_missing() {
 
     std::fs::remove_file(cas.blob_path_for_hex(&saved.pdf_sha256)).unwrap();
     export_recovery_backup(&vault_root, &keyring, &recovery_hex, &backup).unwrap_err();
+    std::fs::remove_dir_all(&tmp).ok();
+}
+
+fn image_blob(width: u32, height: u32) -> Vec<u8> {
+    let mut blob = IMPORT_IMAGE_MAGIC.to_vec();
+    blob.extend_from_slice(&width.to_le_bytes());
+    blob.extend_from_slice(&height.to_le_bytes());
+    blob.resize(16 + (width * height * 3) as usize, 0xf0);
+    blob
+}
+
+#[test]
+fn image_blob_parser_checks_magic_size_and_length() {
+    let blob = image_blob(16, 20);
+    let (width, height, rgb8) = parse_import_image_blob(&blob).unwrap();
+    assert_eq!((width, height, rgb8.len()), (16, 20, 960));
+
+    parse_import_image_blob(&blob[..blob.len() - 1]).unwrap_err();
+    parse_import_image_blob(&blob[..15]).unwrap_err();
+    parse_import_image_blob(&image_blob(15, 20)).unwrap_err();
+    let mut wrong_magic = blob.clone();
+    wrong_magic[7] = b'2';
+    parse_import_image_blob(&wrong_magic).unwrap_err();
+    let mut too_many_pixels = blob;
+    too_many_pixels[8..12].copy_from_slice(&8192u32.to_le_bytes());
+    too_many_pixels[12..16].copy_from_slice(&8192u32.to_le_bytes());
+    parse_import_image_blob(&too_many_pixels).unwrap_err();
+}
+
+#[test]
+fn drain_goes_on_after_a_failed_import_and_quarantines_bad_images() {
+    let tmp = std::env::temp_dir().join(format!("macrodoc_drain_{}", std::process::id()));
+    std::fs::remove_dir_all(&tmp).ok();
+    let (vault_root, outbox_root) = (tmp.join("vault"), tmp.join("outbox"));
+    std::fs::create_dir_all(vault_root.join("db")).unwrap();
+    let seed = [0x33; 32];
+    let public_key = HpkeKeypair::from_seed_ikm(&seed).public_key_bytes();
+    let seal = |root: &Path, blob: &[u8]| {
+        let sealed_path = root.join("staged_ingress/import_img_1.hpke");
+        std::fs::create_dir_all(sealed_path.parent().unwrap()).unwrap();
+        let plain = tmp.join("plain");
+        std::fs::write(&plain, blob).unwrap();
+        let mut sealed = File::create(&sealed_path).unwrap();
+        seal_fd_hpke(&mut File::open(&plain).unwrap(), &public_key, &mut sealed).unwrap();
+        sealed_path
+    };
+    // The drain reads the vault directory first, so the good image fails before the bad one.
+    let good = seal(&vault_root, &image_blob(64, 80));
+    let bad = seal(&outbox_root, &image_blob(64, 80)[..99]);
+    let spool_blocker = vault_root.join("staging");
+    std::fs::write(&spool_blocker, b"").unwrap();
+
+    let keyring = unlocked_keyring();
+    let (k_db, k_cas) = (keyring.k_db().unwrap(), keyring.k_cas().unwrap());
+    let drain = || drain_hpke_ingress(&vault_root, &outbox_root, k_db, k_cas, &seed);
+    drain().unwrap_err();
+    assert!(good.exists());
+    assert!(!bad.exists() && bad.with_extension("hpke.quarantined").exists());
+
+    std::fs::remove_file(&spool_blocker).unwrap();
+    assert_eq!(drain().unwrap(), 1);
+    assert!(!good.exists());
     std::fs::remove_dir_all(&tmp).ok();
 }
 

@@ -16,6 +16,7 @@ use macrodoc_vault::{
 use zeroize::Zeroizing;
 
 use crate::OCR_PENDING_TAG;
+use crate::image_import::{ingest_rgb8_image_to_vault, parse_import_image_blob};
 use crate::pdf_import::{
     DangerousActionMode, MAX_IMPORT_PDF_BYTES, inspect_and_render_first_page_preview,
 };
@@ -180,6 +181,50 @@ fn ingest_single_hpke_pdf(
     Ok(true)
 }
 
+fn ingest_single_hpke_image(
+    vault_root: &Path,
+    path: &Path,
+    kp: &HpkeKeypair,
+    k_db: &[u8; 32],
+    k_cas: &[u8; 32],
+) -> Result<bool, VaultOpError> {
+    let Ok(mut src) = File::open(path) else {
+        quarantine_sealed_import(path);
+        return Ok(false);
+    };
+    let mut bytes = Zeroizing::new(Vec::new());
+    let dec_res = kp.open_stream_hpke(&mut src, &mut *bytes, MAX_IMPORT_PDF_BYTES as u64);
+    drop(src);
+    if dec_res.is_err() {
+        quarantine_sealed_import(path);
+        return Ok(false);
+    }
+    let Ok((w, h, rgb)) = parse_import_image_blob(&bytes) else {
+        quarantine_sealed_import(path);
+        return Ok(false);
+    };
+    let now_ms = now_unix_ms();
+    let doc_date = utc_date_iso(now_ms / 1000);
+    let title = format!("Imported Image ({doc_date})");
+    let ingested = ingest_rgb8_image_to_vault(crate::image_import::ImageIngestArgs {
+        vault_root,
+        k_db,
+        k_cas,
+        rgb8: rgb,
+        dims: [w, h],
+        title: &title,
+        doc_date: &doc_date,
+        now_ms,
+    });
+    if matches!(ingested, Err(VaultOpError::InvalidConfig(_))) {
+        quarantine_sealed_import(path);
+        return Ok(false);
+    }
+    ingested?;
+    std::fs::remove_file(path).ok();
+    Ok(true)
+}
+
 fn drain_hpke_ingress_dirs(
     vault_root: &Path,
     candidate_dirs: &[PathBuf],
@@ -202,20 +247,30 @@ fn drain_hpke_ingress_dirs(
     }
 
     let mut total_drained = 0u32;
+    // An error that is not the fault of the file keeps it for the next drain. It must not hold up
+    // the other files, so it is reported only after all of them had their turn.
+    let mut first_error = None;
     for dir in unique_dirs {
         let entries = std::fs::read_dir(&dir)
             .map_err(|e| VaultOpError::Unavailable(format!("read staged_ingress: {e}")))?;
         for entry in entries.flatten() {
             let path = entry.path();
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            if name.starts_with("import_")
-                && name.ends_with(".hpke")
-                && path.is_file()
-                && ingest_single_hpke_pdf(vault_root, &path, &kp, k_db, k_cas)?
-            {
-                total_drained += 1;
+            if !path.is_file() || !name.ends_with(".hpke") {
+                continue;
+            }
+            let ingested = if name.starts_with("import_img_") {
+                ingest_single_hpke_image(vault_root, &path, &kp, k_db, k_cas)
+            } else if name.starts_with("import_") {
+                ingest_single_hpke_pdf(vault_root, &path, &kp, k_db, k_cas)
+            } else {
+                continue;
+            };
+            match ingested {
+                Ok(drained) => total_drained += u32::from(drained),
+                Err(e) => first_error = first_error.or(Some(e)),
             }
         }
     }
-    Ok(total_drained)
+    first_error.map_or(Ok(total_drained), Err)
 }

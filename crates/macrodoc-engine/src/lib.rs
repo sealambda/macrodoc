@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Core application orchestration across eleven modules:
+//! Core application orchestration across twelve modules:
 //! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline & Hold-to-Compare.
 //! - [`document_record`]: canonical `macrodoc.record.v1` JSON payload embedded as `/AF` `macrodoc.json`.
 //! - [`pdf_scrub`]: lossless `PDF/A-3u -> PDF/A-2u` clean-share metadata scrubber for Macrodoc scans.
+//! - [`image_import`]: EXIF-stripped image import (`fileImporter` / `OpenDocument` / ShareExt `MDOCIMG1`).
 //! - [`memory_governor`]: OS-pressure memory and thermal backpressure state machine.
 //! - [`model_packs`]: signed out-of-Git model-pack verification, LAN mirror fetch, and atomic install.
 //! - [`outbox`]: persistent after-first-unlock (`AFU`) upload queue with forward-secure payload shredding.
@@ -15,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 pub mod document_record;
+pub mod image_import;
 pub mod memory_governor;
 pub mod model_packs;
 pub mod outbox;
@@ -30,6 +32,10 @@ pub use document_record::{
     BarcodeRecordV1, CaptureProvenanceV1, DOCUMENT_RECORD_SCHEMA_V1, DocumentRecordBuildInput,
     DocumentRecordV1, MACRODOC_RECORD_DESCRIPTION, MACRODOC_RECORD_FILENAME, MACRODOC_RECORD_MIME,
     PageRecordV1, ReviewHazardV1, VerifiedExtractionV1, round4,
+};
+pub use image_import::{
+    IMPORT_IMAGE_MAGIC, MAX_IMPORT_IMAGE_EDGE_PX, MAX_IMPORT_IMAGE_PIXELS,
+    ingest_rgb8_image_to_vault, parse_import_image_blob,
 };
 pub use memory_governor::{
     GovernorError, MemoryGovernor, PHASE3_DIRTY_RSS_CEILING_BYTES, PipelinePhase,

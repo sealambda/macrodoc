@@ -316,7 +316,7 @@ fn build_batch_page_records(
     Ok(page_records)
 }
 
-fn collect_extracted_fields_and_barcodes(
+pub(crate) fn collect_extracted_fields_and_barcodes(
     out: &PipelineOutput,
 ) -> (Vec<NewExtractedField>, Vec<NewBarcodeRecord>) {
     let mut fields = Vec::with_capacity(out.extractions.len());
