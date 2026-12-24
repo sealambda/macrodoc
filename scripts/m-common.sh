@@ -282,6 +282,10 @@ assert_android_ffi_jni_exports() {
     Java_com_sealambda_macrodoc_NativeFrameBridge_copyPageThumbnailRgba8 \
     Java_com_sealambda_macrodoc_NativeFrameBridge_copyPageCompareRgba8 \
     Java_com_sealambda_macrodoc_NativeFrameBridge_ingestImportedRgba8 \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_openVaultPdfMemfd \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_streamVaultPdfToFd \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_readVaultPagePreviewWebp \
+    Java_com_sealambda_macrodoc_NativeFrameBridge_storeVaultPagePreviewRgba8 \
     Java_com_sealambda_macrodoc_NativeFrameBridge_sealImportFdHpke \
     Java_com_sealambda_macrodoc_NativeFrameBridge_notifySystemPressure; do
     if ! printf '%s\n' "$dyn_syms" | grep -q " $jni_sym$"; then

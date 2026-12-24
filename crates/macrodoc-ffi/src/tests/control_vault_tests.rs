@@ -1,19 +1,46 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use std::ffi::CString;
+use std::os::fd::AsRawFd;
+
+use crate::frame_plane::{macrodoc_vault_stream_pdf_to_fd, read_while_unlocked};
 use crate::{
     FfiControlError, FfiDocumentQueryFilter, FfiSaveBatchSpec, FfiSyncJobState, FfiSyncTargetKind,
     MODELS_ROOT_TEST_MUTEX, macrodoc_control_create_paperless_tag_approved,
     macrodoc_control_delete_document, macrodoc_control_drain_hpke_ingress,
     macrodoc_control_drain_hpke_ingress_dir, macrodoc_control_export_recovery_backup,
-    macrodoc_control_export_vault_pdf, macrodoc_control_flush_outbox,
-    macrodoc_control_ingress_public_key, macrodoc_control_list_outbox_jobs,
-    macrodoc_control_lock_vault, macrodoc_control_preview_git_inbox_relpath,
-    macrodoc_control_query_documents, macrodoc_control_restore_recovery_backup,
-    macrodoc_control_save_batch, macrodoc_control_sweep_orphans,
-    macrodoc_control_sync_capabilities,
+    macrodoc_control_flush_outbox, macrodoc_control_ingress_public_key,
+    macrodoc_control_list_outbox_jobs, macrodoc_control_lock_vault,
+    macrodoc_control_preview_git_inbox_relpath, macrodoc_control_query_documents,
+    macrodoc_control_restore_recovery_backup, macrodoc_control_save_batch,
+    macrodoc_control_sweep_orphans, macrodoc_control_sync_capabilities,
 };
 
-use super::{TempTestDir, TestVaultEnv, capture_single_barcode_page, init_test_vault_and_outbox};
+#[expect(
+    unsafe_code,
+    reason = "Test helper invokes exported C ABI macrodoc_vault_stream_pdf_to_fd"
+)]
+fn stream_vault_pdf_to_path(
+    vault_root: &str,
+    doc_id: &str,
+    out_path: &std::path::Path,
+    scrub: u32,
+) -> usize {
+    let f = std::fs::File::create(out_path).unwrap();
+    let root_c = CString::new(vault_root).unwrap();
+    let id_c = CString::new(doc_id).unwrap();
+    // SAFETY: `root_c` and `id_c` are NUL-terminated UTF-8 and `f` is a writable open FD.
+    let rc = unsafe {
+        macrodoc_vault_stream_pdf_to_fd(root_c.as_ptr(), id_c.as_ptr(), f.as_raw_fd(), scrub)
+    };
+    assert_eq!(rc, 0, "macrodoc_vault_stream_pdf_to_fd failed with {rc}");
+    std::fs::metadata(out_path).unwrap().len() as usize
+}
+
+use super::{
+    TempTestDir, TestVaultEnv, capture_single_barcode_page, init_test_vault_and_outbox,
+    read_vault_bytes,
+};
 
 fn exercise_paperless_mock_flush(
     vault_root_str: &str,
@@ -246,12 +273,12 @@ fn exercises_wired_phase1_control_plane_commit_flush_hpke_and_recovery_backup() 
         &committed.deterministic_filename,
     );
 
-    let sample_pdf = macrodoc_control_export_vault_pdf(
-        env.vault_root_str.clone(),
-        committed.doc_id.clone(),
-        tmp.join("export_check.pdf").to_string_lossy().into_owned(),
-    )
-    .unwrap();
+    let sample_pdf = stream_vault_pdf_to_path(
+        &env.vault_root_str,
+        &committed.doc_id,
+        &tmp.join("export_check.pdf"),
+        0,
+    );
     assert!(sample_pdf > 0);
     let import_hpke = env.outbox_root.join("staged_ingress/import_01TEST.hpke");
     std::fs::create_dir_all(import_hpke.parent().unwrap()).unwrap();
@@ -328,6 +355,28 @@ fn read_verified_preview_and_pdf(env: &TestVaultEnv, doc_id: &str) -> Vec<u8> {
 }
 
 #[test]
+fn lock_during_a_vault_read_withholds_the_bytes() {
+    let tmp = TempTestDir::new("macrodoc_ffi_lock_during_read");
+    let env = init_test_vault_and_outbox(
+        tmp.path(),
+        "0195a3b0111170008000abcdef012347",
+        [0x57u8; 32],
+        [0x67u8; 32],
+    );
+    let read = |lock: bool| {
+        read_while_unlocked(&env.vault_root_str, |_, _, _| {
+            if lock {
+                macrodoc_control_lock_vault(env.vault_root_str.clone()).unwrap();
+            }
+            Ok("plaintext")
+        })
+    };
+    assert_eq!(read(false), Ok("plaintext"));
+    assert_eq!(read(true), Err(-5));
+    assert_eq!(read_vault_bytes(&env.vault_root_str, "doc", None), Err(-5));
+}
+
+#[test]
 fn drain_hpke_ingress_dir_export_vault_pdf_and_sweep_orphans() {
     let tmp = TempTestDir::new("macrodoc_ffi_ingress_exp");
     let container_root = tmp.join("container");
@@ -362,14 +411,14 @@ fn drain_hpke_ingress_dir_export_vault_pdf_and_sweep_orphans() {
 
     let sample_pdf = read_verified_preview_and_pdf(&env, &committed.doc_id);
     let exported_path = tmp.join("exported_from_vault.pdf");
-    let n_bytes = macrodoc_control_export_vault_pdf(
-        env.vault_root_str.clone(),
-        committed.doc_id.clone(),
-        exported_path.to_string_lossy().into_owned(),
-    )
-    .unwrap();
-    assert_eq!(n_bytes as usize, sample_pdf.len());
+    let n_bytes =
+        stream_vault_pdf_to_path(&env.vault_root_str, &committed.doc_id, &exported_path, 0);
+    assert_eq!(n_bytes, sample_pdf.len());
     assert_eq!(std::fs::read(&exported_path).unwrap(), sample_pdf);
+    let read = |page| read_vault_bytes(&env.vault_root_str, &committed.doc_id, page);
+    assert_eq!(read(None).unwrap(), sample_pdf);
+    assert!(read(Some(1)).unwrap().starts_with(b"RIFF"));
+    assert_eq!(read(Some(2)), Err(-3));
 
     std::fs::write(env.vault_root.join("staging/orphan_chk.part"), b"partial").unwrap();
     let sweep =

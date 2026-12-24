@@ -20,6 +20,7 @@ mod surface;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+mod vault_io;
 
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -63,6 +64,10 @@ pub use compare_import::{
     macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
     macrodoc_frame_plane_release_page_compare,
 };
+pub use vault_io::{
+    MacrodocBytesSink, macrodoc_vault_read_page_preview_webp, macrodoc_vault_read_pdf_bytes,
+    macrodoc_vault_store_page_preview_rgba8, macrodoc_vault_stream_pdf_to_fd,
+};
 
 pub(crate) use export::{clear_engine_active_batch, export_active_batch_pipeline_output};
 #[cfg(test)]
@@ -71,6 +76,10 @@ pub(crate) use geometry::build_arap_mesh_from_quad;
 pub(crate) use surface::android_ahb;
 #[cfg(test)]
 pub(crate) use surface::yuv_to_rgb8;
+#[cfg(test)]
+pub(crate) use vault_io::read_while_unlocked;
+#[cfg(target_os = "android")]
+pub(crate) use vault_io::{read_unlocked_vault_pdf_bytes, read_unlocked_vault_preview_webp};
 
 const MACRODOC_ERR_INVALID_ARG: i32 = -2;
 const MACRODOC_ERR_INK_OVERLAP: i32 = -8;

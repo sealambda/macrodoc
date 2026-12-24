@@ -44,6 +44,7 @@ The C11 / C++20 header exports `extern "C"` functions compiled cleanly under `-s
 | Interactive Review & Thumbnails (3) | `macrodoc_frame_plane_redewarp_page`, `macrodoc_frame_plane_map_page_thumbnail_rgba8`, `macrodoc_frame_plane_release_page_thumbnail` |
 | Hold-to-Compare & Image Import (3) | `macrodoc_frame_plane_map_page_compare_rgba8`, `macrodoc_frame_plane_release_page_compare`, `macrodoc_frame_plane_ingest_imported_rgba8` |
 | POSIX FD Import / Export (2) | `macrodoc_frame_plane_seal_import_fd_hpke`, `macrodoc_frame_plane_export_active_batch_pdf_to_fd` |
+| Vault Viewing & Sharing (4) | `macrodoc_vault_read_pdf_bytes`, `macrodoc_vault_read_page_preview_webp`, `macrodoc_vault_stream_pdf_to_fd`, `macrodoc_vault_store_page_preview_rgba8` |
 | OS Pressure (1) | `macrodoc_frame_plane_notify_system_pressure` |
 
 ### Direct Rust Android `JNI` (`crates/macrodoc-ffi/src/android_jni.rs`)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// Two-plane Zero-Copy Hardware Frame & POSIX FD ABI (15 exported C functions)
-// Strict separation: zero pixels, neural tensors, grids, or PDFs ever cross UniFFI RustBuffer or Kotlin ByteArray.
+// Two-plane Zero-Copy Hardware Frame, Vault Data-Plane & POSIX FD ABI
+// Strict separation: zero pixels, neural tensors, grids, or PDFs ever cross UniFFI RustBuffer.
 
 #ifndef MACRODOC_FRAME_FFI_H
 #define MACRODOC_FRAME_FFI_H
@@ -123,6 +123,29 @@ int32_t macrodoc_frame_plane_seal_import_fd_hpke(int32_t source_fd, const uint8_
 int32_t macrodoc_frame_plane_export_active_batch_pdf_to_fd(MacrodocEngineHandle* engine,
                                                            const char* doc_ulid_cstr,
                                                            int32_t dest_fd);
+
+// Vault Data-Plane: RAM-First Viewing, Lossless 3u->2u Clean Share & WebP Previews
+// Returns 0, -2 (invalid argument), -3 (not found or not cached), -4 (I/O or crypto), -5 (locked).
+//
+// The read calls decrypt into memory, call `sink` at most once on the same thread, and wipe the
+// bytes before they return. `bytes` is valid only during the call, so `sink` must copy them.
+typedef void (*MacrodocBytesSink)(void* context, const uint8_t* bytes, size_t len);
+
+int32_t macrodoc_vault_read_pdf_bytes(const char* vault_root_cstr, const char* doc_id_cstr,
+                                      void* context, MacrodocBytesSink sink);
+
+int32_t macrodoc_vault_read_page_preview_webp(const char* vault_root_cstr, const char* doc_id_cstr,
+                                              uint32_t page_num, void* context,
+                                              MacrodocBytesSink sink);
+
+// `scrub_mode`: 0 = OriginalVerbatim, 1 = CleanShare2u (Macrodoc scans scrubbed; imported PDFs verbatim).
+int32_t macrodoc_vault_stream_pdf_to_fd(const char* vault_root_cstr, const char* doc_id_cstr,
+                                        int32_t dest_fd, uint32_t scrub_mode);
+
+int32_t macrodoc_vault_store_page_preview_rgba8(const char* vault_root_cstr,
+                                                const char* doc_id_cstr, uint32_t page_num,
+                                                const uint8_t* rgba8_ptr, uint32_t width,
+                                                uint32_t height);
 
 // OS Memory/Thermal Pressure
 void macrodoc_frame_plane_notify_system_pressure(MacrodocEngineHandle* engine,

@@ -18,14 +18,16 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use crate::frame_plane::{
-    MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, MacrodocPixelFormat,
-    macrodoc_engine_create, macrodoc_engine_destroy, macrodoc_frame_plane_analyze_viewfinder,
-    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
-    macrodoc_frame_plane_ingest_imported_rgba8, macrodoc_frame_plane_map_page_compare_rgba8,
-    macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
-    macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
-    macrodoc_frame_plane_release_page_compare, macrodoc_frame_plane_release_page_thumbnail,
-    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_submit_still_capture,
+    MacrodocBytesSink, MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry,
+    MacrodocPixelFormat, macrodoc_engine_create, macrodoc_engine_destroy,
+    macrodoc_frame_plane_analyze_viewfinder, macrodoc_frame_plane_clear_batch,
+    macrodoc_frame_plane_export_active_batch_pdf_to_fd, macrodoc_frame_plane_ingest_imported_rgba8,
+    macrodoc_frame_plane_map_page_compare_rgba8, macrodoc_frame_plane_map_page_thumbnail_rgba8,
+    macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
+    macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_compare,
+    macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_seal_import_fd_hpke,
+    macrodoc_frame_plane_submit_still_capture, macrodoc_vault_read_page_preview_webp,
+    macrodoc_vault_read_pdf_bytes,
 };
 
 struct TempTestDir(PathBuf);
@@ -51,6 +53,39 @@ impl Drop for TempTestDir {
     fn drop(&mut self) {
         std::fs::remove_dir_all(&self.0).ok();
     }
+}
+
+/// Copies the stored PDF, or the preview of `preview_page`, out of the C ABI sink.
+#[expect(
+    unsafe_code,
+    reason = "Test helper invokes the exported C ABI vault read functions"
+)]
+fn read_vault_bytes(
+    vault_root: &str,
+    doc_id: &str,
+    preview_page: Option<u32>,
+) -> Result<Vec<u8>, i32> {
+    unsafe extern "C" fn copy_to_vec(context: *mut c_void, bytes: *const u8, len: usize) {
+        // SAFETY: `context` is the live `Vec` below.
+        let out = unsafe { &mut *context.cast::<Vec<u8>>() };
+        // SAFETY: `bytes` holds `len` readable bytes during this call.
+        out.extend_from_slice(unsafe { std::slice::from_raw_parts(bytes, len) });
+    }
+    let root_c = CString::new(vault_root).unwrap();
+    let id_c = CString::new(doc_id).unwrap();
+    let mut out = Vec::<u8>::new();
+    let context = (&raw mut out).cast::<c_void>();
+    let (root, id) = (root_c.as_ptr(), id_c.as_ptr());
+    let sink = Some(copy_to_vec as MacrodocBytesSink);
+    let rc = match preview_page {
+        // SAFETY: The strings are NUL-terminated and `context` is the `Vec` that the sink expects.
+        None => unsafe { macrodoc_vault_read_pdf_bytes(root, id, context, sink) },
+        // SAFETY: The same holds here.
+        Some(page) => unsafe {
+            macrodoc_vault_read_page_preview_webp(root, id, page, context, sink)
+        },
+    };
+    if rc == 0 { Ok(out) } else { Err(rc) }
 }
 
 struct TestFrameEngine(NonNull<MacrodocEngineHandle>);
