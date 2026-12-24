@@ -3,8 +3,12 @@ package com.sealambda.macrodoc.ui
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.view.Surface
 import uniffi.macrodoc_ffi.FfiCaptureProfile
+import uniffi.macrodoc_ffi.FfiDocumentDetail
+import uniffi.macrodoc_ffi.FfiFieldReviewAction
+import uniffi.macrodoc_ffi.FfiMetadataUpdateRequest
 import uniffi.macrodoc_ffi.FfiSearchHit
 
 data class ScannerCaptureActions(
@@ -38,6 +42,26 @@ data class VaultSyncActions(
     val onRefreshOutbox: () -> Unit,
     val onFlushOutboxNow: () -> Unit,
     val onTriggerSyncNow: () -> Unit,
+)
+
+data class VaultCurationActions(
+    val onUpdateGalleryFilter: (GalleryFilterState) -> Unit,
+    val onRefreshGallery: () -> Unit,
+    val onLoadMoreGallery: () -> Unit,
+    val onImportDocumentOrImage: () -> Unit,
+    val onOpenDocument: (docId: String) -> Unit,
+    val onCloseDocument: () -> Unit,
+    val onReadPagePreviewWebp: suspend (docId: String, pageNum: Int) -> ByteArray?,
+    val onOpenVaultPdfParcelFd: (docId: String) -> ParcelFileDescriptor?,
+    val onStorePagePreviewRgba8:
+        suspend (docId: String, pageNum: Int, rgba: ByteArray, width: Int, height: Int) -> Unit,
+    val onUpdateDocumentMetadata: (docId: String, request: FfiMetadataUpdateRequest) -> Unit,
+    val onReviewExtractedField:
+        (docId: String, fieldId: Long, action: FfiFieldReviewAction) -> Unit,
+    val onDeleteDocument: (docId: String) -> Unit,
+    val onEnqueueDocumentSync: (docId: String) -> Unit,
+    val onShareDocumentClean: (detail: FfiDocumentDetail, stripMetadata: Boolean) -> Unit,
+    val onSaveDocumentCopySaf: (detail: FfiDocumentDetail, stripMetadata: Boolean) -> Unit,
 )
 
 data class ModelPackActions(
