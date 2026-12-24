@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -43,14 +42,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.CancellationException
 import uniffi.macrodoc_ffi.FfiCaptureProfile
 import uniffi.macrodoc_ffi.FfiSearchHit
-import uniffi.macrodoc_ffi.FfiSyncTargetKind
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -206,13 +203,8 @@ private fun ScannerRouteContent(
             ReviewBatchPane(
                 modifier = modifier,
                 uiState = uiState,
-                onToggleProfile = captureActions.onToggleProfile,
-                onUpdateBatchMeta = vaultActions.onUpdateBatchMeta,
-                onUpdateTargetDraft = vaultActions.onUpdateTargetDraft,
-                onSaveTargetConfig = vaultActions.onSaveTargetConfig,
-                onNewTagNameChange = vaultActions.onNewTagNameChange,
-                onConfirmCreateServerTag = vaultActions.onConfirmCreateServerTag,
-                onSaveBatch = captureActions.onSaveBatch,
+                captureActions = captureActions,
+                vaultActions = vaultActions,
                 onBack = { onNavigate(ScannerRoute.SCANNER) },
             )
         ScannerRoute.VAULT_SEARCH ->
@@ -336,164 +328,6 @@ private fun TopTelemetryBar(
                 Text(label)
             },
         )
-    }
-}
-
-@Composable
-private fun ReviewBatchPane(
-    modifier: Modifier,
-    uiState: ScannerUiState,
-    onToggleProfile: (FfiCaptureProfile) -> Unit,
-    onUpdateBatchMeta: (title: String, dateIso: String) -> Unit,
-    onUpdateTargetDraft: (SyncTargetDraft) -> Unit,
-    onSaveTargetConfig: (SyncTargetDraft) -> Unit,
-    onNewTagNameChange: (String) -> Unit,
-    onConfirmCreateServerTag: (String) -> Unit,
-    onSaveBatch: () -> Unit,
-    onBack: () -> Unit,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Batch Review, Re-Dewarp & Target", style = MaterialTheme.typography.titleLarge)
-        Text(
-            text =
-                "Active K_spool pages: ${uiState.batchPageCount} · NEEDS_REVIEW=${uiState.needsReviewCount}. Switching profile runs non-destructive re-dewarp.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = uiState.profile == FfiCaptureProfile.PROFILE_A_MRC,
-                onClick = { onToggleProfile(FfiCaptureProfile.PROFILE_A_MRC) },
-                label = { Text("Profile A (MRC)") },
-            )
-            FilterChip(
-                selected = uiState.profile == FfiCaptureProfile.PROFILE_B_FORENSIC,
-                onClick = { onToggleProfile(FfiCaptureProfile.PROFILE_B_FORENSIC) },
-                label = { Text("Profile B (Forensic)") },
-            )
-        }
-
-        OutlinedTextField(
-            value = uiState.batchTitle,
-            onValueChange = { onUpdateBatchMeta(it, uiState.batchDateIso) },
-            label = { Text("Document Title") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        OutlinedTextField(
-            value = uiState.batchDateIso,
-            onValueChange = { onUpdateBatchMeta(uiState.batchTitle, it) },
-            label = { Text("Document Date (YYYY-MM-DD)") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-
-        Button(
-            onClick = onSaveBatch,
-            enabled = uiState.batchPageCount > 0,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Stream PDF/A-3u & Commit to Vault + Outbox")
-        }
-
-        Text(
-            "Sync Target Configuration (StrongBox AFU Sealed)",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        val draft = uiState.targetDraft
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = draft.kind == FfiSyncTargetKind.PAPERLESS_NGX,
-                onClick = {
-                    onUpdateTargetDraft(draft.copy(kind = FfiSyncTargetKind.PAPERLESS_NGX))
-                },
-                label = { Text("Paperless-ngx") },
-            )
-            FilterChip(
-                selected = draft.kind == FfiSyncTargetKind.GIT_INBOX,
-                onClick = { onUpdateTargetDraft(draft.copy(kind = FfiSyncTargetKind.GIT_INBOX)) },
-                label = { Text("Git Inbox") },
-            )
-        }
-        OutlinedTextField(
-            value = draft.targetId,
-            onValueChange = { onUpdateTargetDraft(draft.copy(targetId = it)) },
-            label = { Text("Target ID") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        if (draft.kind == FfiSyncTargetKind.PAPERLESS_NGX) {
-            OutlinedTextField(
-                value = draft.baseUrl,
-                onValueChange = { onUpdateTargetDraft(draft.copy(baseUrl = it)) },
-                label = { Text("Paperless Base URL (https://...)") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = draft.authToken,
-                onValueChange = { onUpdateTargetDraft(draft.copy(authToken = it)) },
-                label = { Text("Paperless API Token") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedTextField(
-                    value = uiState.newTagName,
-                    onValueChange = onNewTagNameChange,
-                    label = { Text("Approved Tag Name") },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                )
-                OutlinedButton(
-                    onClick = { onConfirmCreateServerTag(uiState.newTagName) },
-                    enabled = uiState.newTagName.isNotBlank() && draft.baseUrl.isNotBlank(),
-                ) {
-                    Text("+ Create Tag")
-                }
-            }
-        } else {
-            OutlinedTextField(
-                value = draft.repoUrl,
-                onValueChange = { onUpdateTargetDraft(draft.copy(repoUrl = it)) },
-                label = { Text("Git Smart-HTTP Repo URL (https://...)") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = draft.gitBranchRef,
-                onValueChange = { onUpdateTargetDraft(draft.copy(gitBranchRef = it)) },
-                label = { Text("Branch Ref (refs/heads/main)") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-            OutlinedTextField(
-                value = draft.gitAuthHeader,
-                onValueChange = { onUpdateTargetDraft(draft.copy(gitAuthHeader = it)) },
-                label = { Text("Authorization Header (optional)") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-            )
-        }
-
-        OutlinedButton(
-            onClick = { onSaveTargetConfig(draft) },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Save Sealed Target Config")
-        }
-
-        Button(onClick = onBack) {
-            Text("Back to Scanner")
-        }
     }
 }
 

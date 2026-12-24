@@ -38,11 +38,8 @@ import com.sealambda.macrodoc.ui.ScannerScreen
 import com.sealambda.macrodoc.ui.ScannerUiState
 import com.sealambda.macrodoc.ui.VaultSyncActions
 import java.io.File
-import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import uniffi.macrodoc_ffi.FfiCaptureProfile
 import uniffi.macrodoc_ffi.FfiSearchHit
 import uniffi.macrodoc_ffi.macrodocControlSetModelsRoot
 
@@ -101,15 +98,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var paths: AppStoragePaths
     private lateinit var cameraController: PixelCameraController
     private lateinit var strongBoxBridge: StrongBoxKeystoreBridge
+    private lateinit var batchCoordinator: BatchCaptureCoordinator
     private lateinit var vaultCoordinator: VaultSessionCoordinator
     private lateinit var backupCoordinator: VaultBackupCoordinator
     private lateinit var packCoordinator: ModelPackCoordinator
     private lateinit var pdfIngressHandler: PdfShareIngressHandler
 
-    private val batchSessionCounter = MacrodocEngineHolder.batchSessionCounter
-    private val activeBatchPageHandles = mutableListOf<Long>()
-
-    private var uiState by mutableStateOf(ScannerUiState(batchDateIso = LocalDate.now().toString()))
+    private var uiState by mutableStateOf(ScannerUiState())
     private var credentialScreenVisible: Boolean = false
     private var unlockedBackgroundedAtMs: Long = 0L
     private var pendingExportHit: FfiSearchHit? = null
@@ -244,26 +239,48 @@ class MainActivity : ComponentActivity() {
             Log.w(TAG, "Bundled pack hydration skipped: ${err.message}")
         }
 
+        val sessionCounter = MacrodocEngineHolder.batchSessionCounter
         enginePtr = MacrodocEngineHolder.get(spoolDir.absolutePath)
-        // The engine outlives this Activity; drop any uncommitted pages from a prior instance.
         if (enginePtr != 0L) {
-            NativeFrameBridge.clearBatch(enginePtr, batchSessionCounter.getAndIncrement())
+            NativeFrameBridge.clearBatch(enginePtr, sessionCounter.getAndIncrement())
         }
+        initializeCoordinators(sessionCounter)
 
-        cameraController =
-            PixelCameraController(this, enginePtr).apply {
-                setAutoShutterConfig(uiState.autoShutterEnabled, batchSessionCounter.get())
-                onHudUpdated = { hud -> mainHandler.post { uiState = uiState.copy(hud = hud) } }
-                onAutoShutterCaptured = { res ->
-                    mainHandler.post { handleCapturedPageResult(res) }
-                }
-            }
-        strongBoxBridge = StrongBoxKeystoreBridge(this)
+        val diagnostics = strongBoxBridge.readUpdateSecurityDiagnostics()
+        val savedPairing = strongBoxBridge.loadPackPairingConfig()
+        uiState =
+            uiState.copy(
+                diagnostics = diagnostics,
+                packCatalogUrl = savedPairing?.first.orEmpty(),
+                packPubkeyMinisign = savedPairing?.second.orEmpty(),
+                isUnmeteredWifi = MacrodocSyncWorker.isUnmeteredNetworkActive(this),
+            )
+    }
 
+    private fun initializeCoordinators(sessionCounter: java.util.concurrent.atomic.AtomicLong) {
         val readState: () -> ScannerUiState = { uiState }
         val updateState: ((ScannerUiState) -> ScannerUiState) -> Unit = { transform ->
             uiState = transform(uiState)
         }
+
+        cameraController =
+            PixelCameraController(this, enginePtr).apply {
+                setAutoShutterConfig(uiState.autoShutterEnabled, sessionCounter.get())
+                onHudUpdated = { hud -> mainHandler.post { uiState = uiState.copy(hud = hud) } }
+                onAutoShutterCaptured = { res ->
+                    mainHandler.post { batchCoordinator.handleCapturedPageResult(res) }
+                }
+            }
+        batchCoordinator =
+            BatchCaptureCoordinator(
+                enginePtr,
+                sessionCounter,
+                cameraController,
+                lifecycleScope,
+                readState,
+                updateState,
+            )
+        strongBoxBridge = StrongBoxKeystoreBridge(this)
         vaultCoordinator =
             VaultSessionCoordinator(
                 this,
@@ -299,16 +316,6 @@ class MainActivity : ComponentActivity() {
                 lifecycleScope,
                 updateState,
             )
-
-        val diagnostics = strongBoxBridge.readUpdateSecurityDiagnostics()
-        val savedPairing = strongBoxBridge.loadPackPairingConfig()
-        uiState =
-            uiState.copy(
-                diagnostics = diagnostics,
-                packCatalogUrl = savedPairing?.first.orEmpty(),
-                packPubkeyMinisign = savedPairing?.second.orEmpty(),
-                isUnmeteredWifi = MacrodocSyncWorker.isUnmeteredNetworkActive(this),
-            )
     }
 
     private fun registerSystemCallbacks() {
@@ -330,28 +337,20 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(autoShutterEnabled = enabled)
                 cameraController.setAutoShutterConfig(
                     enabled = enabled,
-                    batchSessionId = batchSessionCounter.get(),
+                    batchSessionId = batchCoordinator.currentSessionId(),
                 )
             },
             onManualShutter = {
-                val sessionId = batchSessionCounter.get()
-                cameraController.captureStill(sessionId) { res ->
-                    mainHandler.post { handleCapturedPageResult(res) }
+                cameraController.captureStill(batchCoordinator.currentSessionId()) { res ->
+                    mainHandler.post { batchCoordinator.handleCapturedPageResult(res) }
                 }
             },
             onToggleProfile = { profile ->
                 uiState = uiState.copy(profile = profile)
-                redewarpActiveBatch(profile)
+                batchCoordinator.redewarpActiveBatch(profile)
             },
             onSaveBatch = {
-                vaultCoordinator.saveActiveBatchToVaultAndOutbox(enginePtr) {
-                    synchronized(activeBatchPageHandles) { activeBatchPageHandles.clear() }
-                    val nextSession = batchSessionCounter.incrementAndGet()
-                    cameraController.setAutoShutterConfig(
-                        enabled = uiState.autoShutterEnabled,
-                        batchSessionId = nextSession,
-                    )
-                }
+                vaultCoordinator.saveCurrentBatch(enginePtr, batchCoordinator::onBatchCommitted)
             },
         )
 
@@ -462,60 +461,6 @@ class MainActivity : ComponentActivity() {
         pendingExportHit = null
         if (hit == null || destUri == null) return
         pdfIngressHandler.exportVaultPdfToSafUri(hit, destUri)
-    }
-
-    private fun handleCapturedPageResult(res: Result<Long>) {
-        res.onSuccess { pageHandle ->
-                synchronized(activeBatchPageHandles) { activeBatchPageHandles.add(pageHandle) }
-                val glareOverride = uiState.hud.glareClippedRatio > 0.10f
-                uiState =
-                    uiState.copy(
-                        batchPageCount = uiState.batchPageCount + 1,
-                        needsReviewCount = uiState.needsReviewCount + if (glareOverride) 1 else 0,
-                        statusMessage =
-                            if (glareOverride) {
-                                "Captured page #$pageHandle with glare override (tagged NEEDS_REVIEW)."
-                            } else {
-                                "Captured page #$pageHandle into encrypted K_spool."
-                            },
-                        isErrorStatus = false,
-                    )
-            }
-            .onFailure { err ->
-                setStatus(
-                    "Capture failed: ${err.message ?: err.javaClass.simpleName}",
-                    isError = true,
-                )
-            }
-    }
-
-    private fun redewarpActiveBatch(profile: FfiCaptureProfile) {
-        val handles = synchronized(activeBatchPageHandles) { activeBatchPageHandles.toList() }
-        if (handles.isEmpty() || enginePtr == 0L) return
-        val mode =
-            if (profile == FfiCaptureProfile.PROFILE_B_FORENSIC) {
-                NativeFrameBridge.PROFILE_B_FORENSIC
-            } else {
-                NativeFrameBridge.PROFILE_A_MRC
-            }
-        lifecycleScope.launch(Dispatchers.IO) {
-            var errors = 0
-            for (h in handles) {
-                if (NativeFrameBridge.redewarpPage(enginePtr, h, mode) != 0) {
-                    errors++
-                }
-            }
-            withContext(Dispatchers.Main) {
-                if (errors == 0) {
-                    setStatus(
-                        "Re-dewarped ${handles.size} page(s) for ${profile.name}.",
-                        isError = false,
-                    )
-                } else {
-                    setStatus("Re-dewarp reported $errors error(s).", isError = true)
-                }
-            }
-        }
     }
 
     private fun setStatus(msg: String, isError: Boolean) {

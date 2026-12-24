@@ -4,6 +4,7 @@ package com.sealambda.macrodoc.ui
 import com.sealambda.macrodoc.camera.PixelCameraController
 import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import uniffi.macrodoc_ffi.FfiCaptureProfile
+import uniffi.macrodoc_ffi.FfiDocumentOrigin
 import uniffi.macrodoc_ffi.FfiFlushSummary
 import uniffi.macrodoc_ffi.FfiLanPackCatalogEntry
 import uniffi.macrodoc_ffi.FfiModelPackStatus
@@ -35,6 +36,7 @@ data class SyncTargetDraft(
 data class ScannerUiState(
     val autoShutterEnabled: Boolean = true,
     val batchPageCount: Int = 0,
+    val activeBatchOrigin: FfiDocumentOrigin = FfiDocumentOrigin.SCAN,
     val profile: FfiCaptureProfile = FfiCaptureProfile.PROFILE_A_MRC,
     val mrzDetectedAutoProfileB: Boolean = false,
     val needsReviewCount: Int = 0,
@@ -55,7 +57,7 @@ data class ScannerUiState(
     val ingressFingerprint: String? = null,
     val targetDraft: SyncTargetDraft = SyncTargetDraft(),
     val batchTitle: String = "",
-    val batchDateIso: String = "2026-12-12",
+    val batchDateIso: String = "",
     val newTagName: String = "",
     val restoreRecoveryHex: String = "",
     val recoveryKeyHex: String? = null,
