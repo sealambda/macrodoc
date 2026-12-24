@@ -59,6 +59,7 @@ data class ScannerUiState(
     val searchQuery: String = "",
     val searchHits: List<FfiSearchHit> = emptyList(),
     val searchBusy: Boolean = false,
+    val navigateToRouteRequest: ScannerRoute? = null,
     val outboxJobs: List<FfiSyncJobSummary> = emptyList(),
     val outboxBusy: Boolean = false,
     val lastFlushSummary: FfiFlushSummary? = null,

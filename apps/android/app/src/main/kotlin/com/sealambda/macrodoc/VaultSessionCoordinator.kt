@@ -115,6 +115,7 @@ internal class VaultSessionCoordinator(
 
     suspend fun initializeOutboxAndIngress() {
         val initRes = runCatching {
+            sweepCleanShareCache(paths.cacheDir)
             sweepOrphansBestEffort()
             strongBoxBridge.ensureAndOpenOutbox(paths.outboxRoot)
             val fp =
@@ -321,6 +322,7 @@ internal class VaultSessionCoordinator(
     }
 
     fun lockVaultImmediately(reason: String) {
+        sweepCleanShareCache(paths.cacheDir)
         try {
             macrodocControlLockVault(paths.vaultRoot)
         } catch (err: Throwable) {
