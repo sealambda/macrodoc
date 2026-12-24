@@ -61,4 +61,4 @@ m-services packs-down
 
 - **iOS Files picker / USB-C:** Copy `.tar.zst`, `.manifest.json`, and the `.pub` key using `m-ios-deploy stage-packs` or import through **Settings -> Model Packs -> Import from Files**.
 - **Android SAF:** Select `.tar.zst` + `.manifest.json` + `.pub` through **Settings -> Model Packs -> Import through SAF** (streamed in `64 KiB` chunks into temporary storage deleted in `finally`).
-- **Opt-in bundled `core-cv` builds:** Pass `--bundle-core-cv` to `m-ios` or `m-android`; on launch, both apps atomically hydrate bundled `core-cv` files into `modelsRoot/core-cv` without overwriting an existing signed pack.
+- **Bundled packs:** `m-ios` and `m-ios-deploy` put `ppocrv5-base` inside the iOS app by default, and `m-android --bundle-core-cv` puts `core-cv` inside the Android app. On launch, the app copies a bundled pack into `modelsRoot` in one atomic step and never overwrites an installed signed pack. iOS detects pages with Apple Vision and does not need `core-cv`.

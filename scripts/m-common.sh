@@ -175,6 +175,37 @@ assert_host_runtime_no_openssl() {
   fi
 }
 
+stage_ppocrv5_base_bundle() {
+  local ocr_src="$REPO_ROOT/.direnv/models/installed/ppocrv5-base"
+  local required=(
+    ppocrv5_mobile_det.onnx
+    ppocrv5_mobile_rec.onnx
+    ppocrv5_keys.txt
+    pp_doclayout_s.onnx
+  )
+  local fname dest
+  for fname in "${required[@]}"; do
+    if [ ! -f "$ocr_src/$fname" ]; then
+      echo "FAIL: missing ppocrv5-base OCR asset '$ocr_src/$fname' (run 'm-models hydrate' and 'm-models pack', or pass --no-bundle-ocr)" >&2
+      exit 1
+    fi
+  done
+  for dest in "$@"; do
+    mkdir -p "$dest"
+    for fname in "${required[@]}"; do
+      cp -f "$ocr_src/$fname" "$dest/$fname"
+    done
+    (
+      cd "$dest" || exit 1
+      if command -v sha256sum > /dev/null 2>&1; then
+        sha256sum "${required[@]}" > ppocrv5-base-models.sha256
+      else
+        shasum -a 256 "${required[@]}" > ppocrv5-base-models.sha256
+      fi
+    )
+  done
+}
+
 stage_core_cv_bundle() {
   local core_cv_src="" dest
   if [ -f "$REPO_ROOT/.direnv/models/trained/core-cv/mobilenetv4_docseg_320.onnx" ] \

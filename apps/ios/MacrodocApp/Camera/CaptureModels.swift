@@ -25,8 +25,8 @@ public enum DocumentCaptureProfile: UInt32, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .profileAMrc: return "Profile A · MRC"
-        case .profileBForensic: return "Profile B · Forensic"
+        case .profileAMrc: return "Scan"
+        case .profileBForensic: return "Original"
         }
     }
 

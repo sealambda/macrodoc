@@ -21,10 +21,10 @@ W_scene(D) = D * (34.61 mm / f_eq),    H_scene(D) = D * (25.96 mm / f_eq)
 
 ## 2. Post-`OIS` Handheld Shutter Gating and Sensor Limits
 
-Normal human handheld tremor spans `0.02–0.07 rad/s` (`2–12 Hz`). Modeling the camera as rigidly attached to the chassis would deadlock handheld capture (`< 0.0078 rad/s`). Because 3D sensor-shift and voice-coil `OIS` attenuate `2–12 Hz` tremor by roughly `8×–11×` (`G_OIS ≈ 0.095`), post-`OIS` focal-plane blur stays below `0.35 px` under the gate enforced on both `CMMotionManager` and `TYPE_GYROSCOPE_UNCALIBRATED`:
+Normal human handheld tremor spans `0.02–0.07 rad/s` (`2–12 Hz`). Modeling the camera as rigidly attached to the chassis would deadlock handheld capture (`< 0.0078 rad/s`). Because 3D sensor-shift and voice-coil `OIS` attenuate `2–12 Hz` tremor by roughly `8×–11×` (`G_OIS ≈ 0.095`), the gate can accept normal tremor. The Rust `AutoShutterMachine` applies one gate to the gyroscope samples of both platforms:
 
 ```text
-||omega_xy(t)|| < 0.08 rad/s    AND    ||omega_dot_xy(t)|| < 1.5 rad/s^2
+RMS(||omega_xy||, 120 ms) <= 0.12 rad/s    for a 350 ms dwell
 ```
 
 `Macrodoc` explicitly rejects two common sensor myths:
@@ -36,9 +36,9 @@ Normal human handheld tremor spans `0.02–0.07 rad/s` (`2–12 Hz`). Modeling t
 
 The pipeline computes every rectified output pixel solely by backward `Lanczos-3` sampling over measured sensor data (`G = H + delta`):
 
-1. **Exact projective decomposition:** `macrodoc-imaging::arap_solver` solves an exact closed-form 8-DoF `homography` `H` (fast-pathing flat pages directly through planar `H`) plus crease-weighted Laplacian smoothing for `65×45` residual `delta`. Physical aspect snaps to ISO 216 or ANSI only within `±1.5%` when all four corners stay interior.
+1. **Exact planar geometry:** The engine solves an exact closed-form 8-DoF `homography` `H` from the four page corners. The residual `delta` stays zero until a model passes real-photo gates ([ADR-0016](../decisions/0016-flatbed-photometry-planar-geometry-and-rust-capture-contracts.md)). Physical aspect snaps to ISO 216 or ANSI only within `±1.5%` when all four corners stay interior.
 2. **Bounded-domain `Meisters-Olech` univalence:** Every mesh must preserve `det J_G / det J_H >= 0.15`, consistent orientation, and a simple boundary both before and after sampling so grids never fold inside-out.
-3. **Smooth linear-light envelope division:** Lighting normalizes through smooth linear-light photometric envelope division over a single ISP `NV12` capture (never `GAN`, diffusion, or pixel-synthesizing `U-Net` decoders). Glare (`glare_clipped_ratio > 0.10`) and margin-only thumbs emit non-blocking HUD warnings with `glare_occluded = true` (`NEEDS_REVIEW` + `macrodoc:ocr-review-needed`). The camera refuses capture only when a finger overlaps document ink, and the pipeline never paints in occluded regions.
+3. **Smooth linear-light envelope division:** Lighting normalizes through smooth linear-light photometric envelope division over a single ISP `NV12` capture (never `GAN`, diffusion, or pixel-synthesizing `U-Net` decoders). Glare (`glare_clipped_ratio > 0.10`) emits a non-blocking HUD warning and sets `glare_occluded = true` (`NEEDS_REVIEW` + `macrodoc:ocr-review-needed`). The camera never refuses a manual capture, and the pipeline never paints in occluded regions.
 
 ## 4. Lossless `Segment Type 39` `JBIG2` and `PDF/A-3u` `MRC`
 

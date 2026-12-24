@@ -61,6 +61,16 @@ public struct ScannerView: View {
                         }
                         .overlay(alignment: .bottom) {
                             VStack(spacing: 6) {
+                                if !camera.hasOcrPackInstalled {
+                                    Label(
+                                        "OCR pack missing — scans will save without searchable text",
+                                        systemImage: "text.magnifyingglass"
+                                    )
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .glassEffect(.regular, in: Capsule())
+                                }
                                 if let banner = camera.hud.guidance.bannerText {
                                     Label(banner, systemImage: camera.hud.guidance.symbolName)
                                         .font(.caption.weight(.semibold))
@@ -92,6 +102,7 @@ public struct ScannerView: View {
             }
         }
         .onAppear {
+            camera.refreshOcrAvailability(modelsRoot: keystore.roots.modelsRoot.path)
             if !hasActiveOverlay {
                 camera.resumeCaptureAfterOverlay()
             }
