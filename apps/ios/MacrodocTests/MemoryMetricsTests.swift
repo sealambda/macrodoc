@@ -98,7 +98,7 @@ final class MemoryMetricsTests: XCTestCase {
                     let fd = open(outPdf.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
                     XCTAssertGreaterThanOrEqual(fd, 0)
                     let rc = "MemoryGate".withCString { cstr in
-                        macrodoc_frame_plane_stream_decrypted_pdf_to_fd(eng, cstr, fd)
+                        macrodoc_frame_plane_export_active_batch_pdf_to_fd(eng, cstr, fd)
                     }
                     close(fd)
                     XCTAssertEqual(rc, 0)
@@ -165,7 +165,7 @@ final class MemoryMetricsTests: XCTestCase {
                     let fd = open(outPdf.path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)
                     XCTAssertGreaterThanOrEqual(fd, 0)
                     let rc = "Bench-\(tag)".withCString { cstr in
-                        macrodoc_frame_plane_stream_decrypted_pdf_to_fd(eng, cstr, fd)
+                        macrodoc_frame_plane_export_active_batch_pdf_to_fd(eng, cstr, fd)
                     }
                     close(fd)
                     let t2 = CFAbsoluteTimeGetCurrent()

@@ -51,12 +51,12 @@ use geometry::{
 
 pub use c_abi::{
     macrodoc_engine_create, macrodoc_engine_destroy, macrodoc_frame_plane_analyze_viewfinder,
-    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_get_page_flags,
-    macrodoc_frame_plane_map_page_thumbnail_rgba8, macrodoc_frame_plane_notify_system_pressure,
-    macrodoc_frame_plane_push_imu_sample, macrodoc_frame_plane_redewarp_page,
-    macrodoc_frame_plane_release_page_thumbnail, macrodoc_frame_plane_reorder_pages,
-    macrodoc_frame_plane_seal_import_fd_hpke, macrodoc_frame_plane_set_page_barcode_hint,
-    macrodoc_frame_plane_stream_decrypted_pdf_to_fd, macrodoc_frame_plane_submit_still_capture,
+    macrodoc_frame_plane_clear_batch, macrodoc_frame_plane_export_active_batch_pdf_to_fd,
+    macrodoc_frame_plane_get_page_flags, macrodoc_frame_plane_map_page_thumbnail_rgba8,
+    macrodoc_frame_plane_notify_system_pressure, macrodoc_frame_plane_push_imu_sample,
+    macrodoc_frame_plane_redewarp_page, macrodoc_frame_plane_release_page_thumbnail,
+    macrodoc_frame_plane_reorder_pages, macrodoc_frame_plane_seal_import_fd_hpke,
+    macrodoc_frame_plane_set_page_barcode_hint, macrodoc_frame_plane_submit_still_capture,
 };
 
 pub(crate) use export::{clear_engine_active_batch, export_active_batch_pipeline_output};

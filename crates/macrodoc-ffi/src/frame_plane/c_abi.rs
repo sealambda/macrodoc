@@ -743,7 +743,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_seal_import_fd_hpke(
     })
 }
 
-// Zero-copy POSIX FD PDF/A-3u streaming export.
+// Zero-copy POSIX FD active-batch PDF/A-3u streaming export.
 /// # Safety
 /// `engine` must be valid, `doc_ulid_cstr` NUL-terminated UTF-8, and `dest_fd` a valid writable file descriptor.
 #[expect(
@@ -751,7 +751,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_seal_import_fd_hpke(
     reason = "Exported C ABI entry point with catch_ffi_i32 panic barrier"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn macrodoc_frame_plane_stream_decrypted_pdf_to_fd(
+pub unsafe extern "C" fn macrodoc_frame_plane_export_active_batch_pdf_to_fd(
     engine: *mut MacrodocEngineHandle,
     doc_ulid_cstr: *const c_char,
     dest_fd: i32,

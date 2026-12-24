@@ -33,6 +33,8 @@ public final class CameraSessionController: NSObject, ObservableObject {
     let opticalLock = OSAllocatedUnfairLock(initialState: OpticalSensorSnapshot())
     /// Throttles viewfinder CV/telemetry inference to `<= 20 Hz` (`50 ms`) to save battery/thermals.
     let viewfinderLastNsLock = OSAllocatedUnfairLock(initialState: UInt64(0))
+    /// Tracks whether a modal overlay (Vault, Viewer, Batch Review, Settings) has paused capture + IMU.
+    let overlayPausedLock = OSAllocatedUnfairLock(initialState: false)
 
     // Published scanner UI state (shutter, profile, review flags)
     @Published public var isSessionRunning: Bool = false
@@ -79,6 +81,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
     // MARK: - Session Setup, LiDAR dToF & 1.5x ROI / f/2.8 Control
 
     public func startCameraIfAuthorized() {
+        guard !overlayPausedLock.withLock({ $0 }) else { return }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             configureAndStartSession()
@@ -86,6 +89,7 @@ public final class CameraSessionController: NSObject, ObservableObject {
             Task { @MainActor [weak self] in
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
                 guard let self else { return }
+                guard !self.overlayPausedLock.withLock({ $0 }) else { return }
                 if granted {
                     self.configureAndStartSession()
                 } else {
@@ -107,6 +111,26 @@ public final class CameraSessionController: NSObject, ObservableObject {
                 self?.isSessionRunning = false
             }
         }
+    }
+
+    /// Stops both `AVCaptureSession` and 200 Hz `CMMotionManager` updates whenever a modal overlay
+    /// (Vault, Viewer, Batch Review, Settings) covers the viewfinder.
+    public func pauseCaptureForOverlay() {
+        overlayPausedLock.withLock { $0 = true }
+        dwellStartTime = nil
+        if motionManager.isDeviceMotionActive {
+            motionManager.stopDeviceMotionUpdates()
+        }
+        stopCamera()
+    }
+
+    /// Resumes `CMMotionManager` and `AVCaptureSession` once all overlays dismiss.
+    public func resumeCaptureAfterOverlay() {
+        overlayPausedLock.withLock { $0 = false }
+        if !motionManager.isDeviceMotionActive {
+            configureGyroRing()
+        }
+        startCameraIfAuthorized()
     }
 
     private func configureAndStartSession() {
@@ -201,6 +225,16 @@ public final class CameraSessionController: NSObject, ObservableObject {
                 Task { @MainActor [weak self] in
                     self?.videoDevice = capturedDevice
                 }
+            }
+
+            guard !self.overlayPausedLock.withLock({ $0 }) else {
+                if session.isRunning {
+                    session.stopRunning()
+                }
+                Task { @MainActor [weak self] in
+                    self?.isSessionRunning = false
+                }
+                return
             }
 
             if !session.isRunning {

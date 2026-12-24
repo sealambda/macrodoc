@@ -15,6 +15,10 @@ public struct ScannerView: View {
     @State private var showSyncSheet = false
     @State private var showDocumentImporter = false
 
+    private var hasActiveOverlay: Bool {
+        showBatchReview || showVaultSheet || showSyncSheet
+    }
+
     public init(
         camera: CameraSessionController,
         keystore: IosKeystoreBridge,
@@ -103,7 +107,19 @@ public struct ScannerView: View {
             }
         }
         .onAppear {
-            camera.startCameraIfAuthorized()
+            if !hasActiveOverlay {
+                camera.resumeCaptureAfterOverlay()
+            }
+        }
+        .onDisappear {
+            camera.pauseCaptureForOverlay()
+        }
+        .onChange(of: hasActiveOverlay) { _, active in
+            if active {
+                camera.pauseCaptureForOverlay()
+            } else {
+                camera.resumeCaptureAfterOverlay()
+            }
         }
         .sheet(isPresented: $showBatchReview) {
             BatchReviewSheet(camera: camera, keystore: keystore, syncScheduler: syncScheduler)

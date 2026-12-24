@@ -42,7 +42,7 @@ The C11 / C++20 header exports 15 `extern "C"` functions compiled cleanly under 
 | Viewfinder & IMU (2) | `macrodoc_frame_plane_push_imu_sample`, `macrodoc_frame_plane_analyze_viewfinder` |
 | Still Capture & Batch (5) | `macrodoc_frame_plane_submit_still_capture`, `macrodoc_frame_plane_clear_batch`, `macrodoc_frame_plane_reorder_pages`, `macrodoc_frame_plane_get_page_flags`, `macrodoc_frame_plane_set_page_barcode_hint` |
 | Interactive Review & Thumbnails (3) | `macrodoc_frame_plane_redewarp_page`, `macrodoc_frame_plane_map_page_thumbnail_rgba8`, `macrodoc_frame_plane_release_page_thumbnail` |
-| POSIX FD Import / Export (2) | `macrodoc_frame_plane_seal_import_fd_hpke`, `macrodoc_frame_plane_stream_decrypted_pdf_to_fd` |
+| POSIX FD Import / Export (2) | `macrodoc_frame_plane_seal_import_fd_hpke`, `macrodoc_frame_plane_export_active_batch_pdf_to_fd` |
 | OS Pressure (1) | `macrodoc_frame_plane_notify_system_pressure` |
 
 ### Direct Rust Android `JNI` (`crates/macrodoc-ffi/src/android_jni.rs`)

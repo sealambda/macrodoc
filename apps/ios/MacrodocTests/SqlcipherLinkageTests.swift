@@ -237,7 +237,7 @@ final class SqlcipherLinkageTests: XCTestCase {
         let pdfURL = tmpRoot.appendingPathComponent("seg39.pdf")
         let fd = open(pdfURL.path, O_RDWR | O_CREAT | O_TRUNC, 0o600)
         XCTAssertGreaterThanOrEqual(fd, 0)
-        let streamRc = macrodoc_frame_plane_stream_decrypted_pdf_to_fd(eng, "PDFKit Seg39 Check", fd)
+        let streamRc = macrodoc_frame_plane_export_active_batch_pdf_to_fd(eng, "PDFKit Seg39 Check", fd)
         close(fd)
         XCTAssertEqual(streamRc, 0)
 
