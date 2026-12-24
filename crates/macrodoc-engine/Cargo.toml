@@ -28,6 +28,7 @@ hayro-syntax = { workspace = true }
 macrodoc-imaging = { workspace = true }
 macrodoc-ml = { workspace = true }
 macrodoc-vault = { workspace = true }
+pdf-writer = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
 rustls = { workspace = true }

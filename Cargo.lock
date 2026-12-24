@@ -2055,6 +2055,7 @@ dependencies = [
  "macrodoc-imaging",
  "macrodoc-ml",
  "macrodoc-vault",
+ "pdf-writer",
  "rcgen",
  "regex",
  "reqwest",

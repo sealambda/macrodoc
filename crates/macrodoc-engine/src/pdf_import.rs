@@ -14,8 +14,8 @@ use flate2::read::ZlibDecoder;
 use hayro::hayro_interpret::InterpreterSettings;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
-use hayro_syntax::Pdf;
 use hayro_syntax::object::{Array, Dict, MaybeRef, Name, Object, Stream, String as PdfString};
+use hayro_syntax::{LoadPdfError, Pdf};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -55,6 +55,8 @@ pub enum PdfImportError {
     },
     #[error("hostile PDF action key detected: /{0}")]
     DangerousActionRejected(String),
+    #[error("encrypted PDFs are not supported")]
+    EncryptedPdfNotSupported,
     #[error("malformed or unparsable PDF structure")]
     MalformedPdf,
 }
@@ -77,6 +79,75 @@ pub struct PdfImportAudit {
     pub page_count: usize,
     pub stripped_action_keys: Vec<String>,
     pub checked_streams: usize,
+    pub has_embedded_af: bool,
+    pub has_digital_sig: bool,
+}
+
+fn raw_trailer_contains_encrypt_key(pdf_bytes: &[u8]) -> bool {
+    let tail_start = pdf_bytes.len().saturating_sub(65_536);
+    let tail = &pdf_bytes[tail_start..];
+    // Scan backward for `trailer` keyword; any `/Encrypt` token between `trailer` and `startxref`
+    // indicates trailer-level encryption (including empty-user-password PDFs that `Pdf::new` accepts).
+    let Some(tr_rel) = tail.windows(7).rposition(|w| w == b"trailer") else {
+        return false;
+    };
+    let trailer_slice = &tail[tr_rel..];
+    let end_rel = trailer_slice
+        .windows(9)
+        .position(|w| w == b"startxref")
+        .unwrap_or(trailer_slice.len());
+    let dict_slice = &trailer_slice[..end_rel];
+    dict_slice.windows(8).any(|w| w == b"/Encrypt")
+}
+
+fn dict_indicates_encryption(dict: &Dict<'_>) -> bool {
+    if dict.contains_key(b"Encrypt") {
+        return true;
+    }
+    let is_standard_filter = dict
+        .get::<Name<'_>>(b"Filter")
+        .is_some_and(|n| n.as_ref() == b"Standard");
+    is_standard_filter
+        && dict.contains_key(b"O")
+        && dict.contains_key(b"U")
+        && dict.contains_key(b"P")
+}
+
+fn dict_indicates_signature(dict: &Dict<'_>) -> bool {
+    if dict.contains_key(b"ByteRange") {
+        return true;
+    }
+    if dict
+        .get::<Name<'_>>(b"FT")
+        .is_some_and(|n| n.as_ref() == b"Sig")
+    {
+        return true;
+    }
+    if dict
+        .get::<Name<'_>>(b"Type")
+        .is_some_and(|n| n.as_ref() == b"Sig")
+    {
+        return true;
+    }
+    dict.get::<i64>(b"SigFlags").is_some_and(|flags| flags > 0)
+}
+
+fn catalog_has_embedded_af(parsed: &Pdf) -> bool {
+    let root_id = parsed.xref().root_id();
+    let Some(Object::Dict(catalog)) = parsed.xref().get::<Object<'_>>(root_id) else {
+        return false;
+    };
+    if let Some(af_arr) = catalog.get::<Array<'_>>(b"AF")
+        && af_arr.raw_iter().next().is_some()
+    {
+        return true;
+    }
+    if let Some(names) = catalog.get::<Dict<'_>>(b"Names")
+        && names.contains_key(b"EmbeddedFiles")
+    {
+        return true;
+    }
+    false
 }
 
 fn parse_and_audit_pdf(
@@ -86,11 +157,19 @@ fn parse_and_audit_pdf(
     if pdf_bytes.len() > MAX_IMPORT_PDF_BYTES {
         return Err(PdfImportError::FileTooLarge(pdf_bytes.len()));
     }
+    let trailer_encrypted = raw_trailer_contains_encrypt_key(&pdf_bytes);
 
     let data = Arc::new(pdf_bytes);
-    let parsed = catch_unwind(AssertUnwindSafe(|| Pdf::new(Arc::clone(&data))))
-        .map_err(|_| PdfImportError::MalformedPdf)?
-        .map_err(|_| PdfImportError::MalformedPdf)?;
+    let parsed = match catch_unwind(AssertUnwindSafe(|| Pdf::new(Arc::clone(&data)))) {
+        Ok(Ok(pdf)) => pdf,
+        Ok(Err(LoadPdfError::Decryption(_))) => {
+            return Err(PdfImportError::EncryptedPdfNotSupported);
+        }
+        Ok(Err(LoadPdfError::Invalid)) | Err(_) => return Err(PdfImportError::MalformedPdf),
+    };
+    if trailer_encrypted {
+        return Err(PdfImportError::EncryptedPdfNotSupported);
+    }
 
     let page_count = parsed.pages().len();
     if page_count == 0 {
@@ -102,16 +181,25 @@ fn parse_and_audit_pdf(
 
     let mut stripped_action_keys = Vec::new();
     let mut checked_streams = 0usize;
+    let mut has_digital_sig = false;
 
     for obj in parsed.objects() {
         match obj {
             Object::Dict(dict) => {
+                if dict_indicates_encryption(&dict) {
+                    return Err(PdfImportError::EncryptedPdfNotSupported);
+                }
+                has_digital_sig |= dict_indicates_signature(&dict);
                 inspect_dict_actions(&dict, action_mode, &mut stripped_action_keys, 0)?;
             }
             Object::Array(arr) => {
                 inspect_array_actions(&arr, action_mode, &mut stripped_action_keys, 0)?;
             }
             Object::Stream(stream) => {
+                if dict_indicates_encryption(stream.dict()) {
+                    return Err(PdfImportError::EncryptedPdfNotSupported);
+                }
+                has_digital_sig |= dict_indicates_signature(stream.dict());
                 inspect_dict_actions(stream.dict(), action_mode, &mut stripped_action_keys, 0)?;
                 let raw_data = stream.raw_data();
                 let raw_len = raw_data.len();
@@ -148,15 +236,19 @@ fn parse_and_audit_pdf(
 
     // Also inspect per-page raw dicts recursively for page-level `/AA` / `/JS` / annotations.
     for page in parsed.pages().iter() {
+        has_digital_sig |= dict_indicates_signature(page.raw());
         inspect_dict_actions(page.raw(), action_mode, &mut stripped_action_keys, 0)?;
     }
 
+    let has_embedded_af = catalog_has_embedded_af(&parsed);
     Ok((
         parsed,
         PdfImportAudit {
             page_count,
             stripped_action_keys,
             checked_streams,
+            has_embedded_af,
+            has_digital_sig,
         },
     ))
 }
@@ -445,6 +537,15 @@ fn inspect_dict_actions(
     }
     for &key in DANGEROUS_ACTION_KEYS {
         if dict.contains_key(key) {
+            // Benign PDF destination arrays (`/OpenAction [page /Fit]`) are safe viewport hints;
+            // reject action dictionaries or indirect references cleanly.
+            if key == b"OpenAction"
+                && dict
+                    .get_raw::<Object<'_>>(b"OpenAction")
+                    .is_some_and(|v| matches!(v, MaybeRef::NotRef(Object::Array(_))))
+            {
+                continue;
+            }
             let name = String::from_utf8_lossy(key).into_owned();
             match mode {
                 DangerousActionMode::Reject => {

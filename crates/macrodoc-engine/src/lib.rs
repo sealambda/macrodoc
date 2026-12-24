@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Core application orchestration across ten modules:
+//! Core application orchestration across eleven modules:
 //! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline.
 //! - [`document_record`]: canonical `macrodoc.record.v1` JSON payload embedded as `/AF` `macrodoc.json`.
+//! - [`pdf_scrub`]: lossless `PDF/A-3u -> PDF/A-2u` clean-share metadata scrubber for Macrodoc scans.
 //! - [`memory_governor`]: OS-pressure memory and thermal backpressure state machine.
 //! - [`model_packs`]: signed out-of-Git model-pack verification, LAN mirror fetch, and atomic install.
 //! - [`outbox`]: persistent after-first-unlock (`AFU`) upload queue with forward-secure payload shredding.
@@ -19,6 +20,7 @@ pub mod model_packs;
 pub mod outbox;
 pub mod page_pipeline;
 pub mod pdf_import;
+pub mod pdf_scrub;
 pub mod sync_git;
 pub mod sync_paperless;
 pub mod transport_tls;
@@ -64,6 +66,7 @@ pub use pdf_import::{
     MAX_IMPORT_PDF_BYTES, MAX_IMPORT_STREAM_BYTES, PdfImportAudit, PdfImportError,
     extract_associated_file_bytes, inspect_and_audit_pdf, inspect_and_render_first_page_preview,
 };
+pub use pdf_scrub::{PdfScrubError, PdfScrubMode, scrub_macrodoc_pdf_to_2u};
 pub use transport_tls::{
     HomeServerTlsProfile, SsrfPolicy, SsrfSafeDnsResolver, TransportTlsError,
     build_hardened_reqwest_client, compute_cert_spki_pin_sha256, extract_x509_spki_der,
