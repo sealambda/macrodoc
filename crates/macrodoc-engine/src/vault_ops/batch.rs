@@ -5,8 +5,6 @@
 //! PDF/preview reads (with `3u -> 2u` scrubbing of PDFs that Macrodoc made), and off-UI orphan GC.
 
 use std::collections::HashSet;
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -931,60 +929,4 @@ pub fn sweep_orphans(
         outbox_part_files_removed,
         reclaimed_bytes: stats.reclaimed_bytes,
     })
-}
-
-pub fn export_vault_pdf(
-    vault_root: &Path,
-    k_db: &[u8; 32],
-    k_cas: &[u8; 32],
-    doc_id: &str,
-    out_path: &Path,
-) -> Result<u64, VaultOpError> {
-    let clean_doc_id = doc_id.trim();
-    if clean_doc_id.is_empty() {
-        return Err(VaultOpError::InvalidIdentifier(
-            "doc_id must be non-empty".to_owned(),
-        ));
-    }
-    let db_path = vault_root.join("db/macrodoc.sqlite");
-    let conn = open_vault_db(&db_path, k_db)
-        .map_err(|e| VaultOpError::Unavailable(format!("open vault db: {e}")))?;
-    let pdf_sha_opt: Option<String> = conn
-        .query_row(
-            "SELECT pdf_sha256 FROM documents WHERE doc_id = ?1",
-            params![clean_doc_id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| VaultOpError::Unavailable(format!("query document: {e}")))?;
-    let Some(pdf_sha_hex) = pdf_sha_opt else {
-        return Err(VaultOpError::InvalidIdentifier(format!(
-            "document not found in vault: {clean_doc_id}"
-        )));
-    };
-    let digest = Sha256Digest::from_hex(&pdf_sha_hex)
-        .map_err(|e| VaultOpError::Unavailable(format!("corrupt pdf_sha256: {e}")))?;
-    let cas = CasStore::new(vault_root)
-        .map_err(|e| VaultOpError::Unavailable(format!("open CAS store: {e}")))?;
-    let pdf_bytes = cas
-        .read_blob(&conn, k_cas, &digest)
-        .map_err(|e| VaultOpError::Unavailable(format!("read PDF from CAS: {e}")))?;
-
-    if let Some(parent) = out_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| VaultOpError::Unavailable(format!("create export dir: {e}")))?;
-    }
-    let mut f = OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .open(out_path)
-        .map_err(|e| VaultOpError::Unavailable(format!("create export PDF: {e}")))?;
-    f.write_all(&pdf_bytes)
-        .map_err(|e| VaultOpError::Unavailable(format!("write export PDF: {e}")))?;
-    f.sync_all()
-        .map_err(|e| VaultOpError::Unavailable(format!("sync export PDF: {e}")))?;
-    Ok(pdf_bytes.len() as u64)
 }

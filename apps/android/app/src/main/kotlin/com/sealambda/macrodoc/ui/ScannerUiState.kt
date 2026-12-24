@@ -10,7 +10,6 @@ import uniffi.macrodoc_ffi.FfiDocumentOrigin
 import uniffi.macrodoc_ffi.FfiFlushSummary
 import uniffi.macrodoc_ffi.FfiLanPackCatalogEntry
 import uniffi.macrodoc_ffi.FfiModelPackStatus
-import uniffi.macrodoc_ffi.FfiSearchHit
 import uniffi.macrodoc_ffi.FfiSyncJobSummary
 import uniffi.macrodoc_ffi.FfiSyncTargetKind
 import uniffi.macrodoc_ffi.FfiVaultStatus
@@ -18,7 +17,7 @@ import uniffi.macrodoc_ffi.FfiVaultStatus
 enum class ScannerRoute {
     SCANNER,
     REVIEW_SHEET,
-    VAULT_SEARCH,
+    VAULT_GALLERY,
     OUTBOX_JOBS,
     MODEL_PACKS,
     SECURITY_SETTINGS,
@@ -80,9 +79,6 @@ data class ScannerUiState(
     val selectedDocumentDetail: FfiDocumentDetail? = null,
     val detailBusy: Boolean = false,
     val previewCacheEpoch: Int = 0,
-    val searchQuery: String = "",
-    val searchHits: List<FfiSearchHit> = emptyList(),
-    val searchBusy: Boolean = false,
     val navigateToRouteRequest: ScannerRoute? = null,
     val outboxJobs: List<FfiSyncJobSummary> = emptyList(),
     val outboxBusy: Boolean = false,

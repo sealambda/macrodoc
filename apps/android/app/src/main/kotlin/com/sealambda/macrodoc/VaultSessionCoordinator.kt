@@ -35,7 +35,6 @@ import uniffi.macrodoc_ffi.macrodocControlListOutboxJobs
 import uniffi.macrodoc_ffi.macrodocControlLockVault
 import uniffi.macrodoc_ffi.macrodocControlNewBatchManifest
 import uniffi.macrodoc_ffi.macrodocControlSaveBatch
-import uniffi.macrodoc_ffi.macrodocControlSearchVault
 import uniffi.macrodoc_ffi.macrodocControlSweepOrphans
 import uniffi.macrodoc_ffi.macrodocControlVaultStatus
 
@@ -106,6 +105,7 @@ internal class VaultSessionCoordinator(
     private val scope: CoroutineScope,
     private val readState: () -> ScannerUiState,
     private val updateState: ((ScannerUiState) -> ScannerUiState) -> Unit,
+    private val onGalleryRefreshNeeded: () -> Unit,
 ) {
     private companion object {
         const val TAG = "VaultSessionCoordinator"
@@ -152,6 +152,9 @@ internal class VaultSessionCoordinator(
                             modelPacks = packs,
                             isUnmeteredWifi = MacrodocSyncWorker.isUnmeteredNetworkActive(activity),
                         )
+                    }
+                    if (vStatus.unlocked) {
+                        onGalleryRefreshNeeded()
                     }
                 }
                 .onFailure { err ->
@@ -276,6 +279,7 @@ internal class VaultSessionCoordinator(
                 isErrorStatus = false,
             )
         }
+        onGalleryRefreshNeeded()
     }
 
     fun unlockVaultFlow(onDone: (() -> Unit)? = null) {
@@ -313,6 +317,7 @@ internal class VaultSessionCoordinator(
                                 isErrorStatus = false,
                             )
                         }
+                        onGalleryRefreshNeeded()
                         onDone?.invoke()
                     }
                 }
@@ -332,6 +337,14 @@ internal class VaultSessionCoordinator(
             state.copy(
                 vaultUnlocked = false,
                 vaultStatus = state.vaultStatus?.copy(unlocked = false),
+                galleryItems = emptyList(),
+                galleryHasMore = false,
+                galleryNextCursorDate = null,
+                galleryNextCursorRowid = null,
+                vaultTags = emptyList(),
+                selectedDocId = null,
+                selectedDocumentDetail = null,
+                detailBusy = false,
                 statusMessage =
                     if (reason.contains("user")) "Vault locked." else state.statusMessage,
             )
@@ -385,45 +398,6 @@ internal class VaultSessionCoordinator(
                     }
                     .onFailure { err ->
                         setStatus("Tag creation failed: ${err.message}", isError = true)
-                    }
-            }
-        }
-    }
-
-    fun executeVaultSearch(query: String) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            updateState { it.copy(searchHits = emptyList()) }
-            return
-        }
-        updateState { it.copy(searchBusy = true) }
-        scope.launch(Dispatchers.IO) {
-            val res = runCatching {
-                val hits = macrodocControlSearchVault(paths.vaultRoot, trimmed, 25u)
-                val vStatus = macrodocControlVaultStatus(paths.vaultRoot)
-                hits to vStatus
-            }
-            withContext(Dispatchers.Main) {
-                res.onSuccess { (hits, vStatus) ->
-                        updateState {
-                            it.copy(
-                                searchBusy = false,
-                                searchHits = hits,
-                                vaultStatus = vStatus,
-                                statusMessage =
-                                    "Found ${hits.size} vault match(es) for '$trimmed'.",
-                                isErrorStatus = false,
-                            )
-                        }
-                    }
-                    .onFailure { err ->
-                        updateState {
-                            it.copy(
-                                searchBusy = false,
-                                statusMessage = "Vault search failed: ${err.message}",
-                                isErrorStatus = true,
-                            )
-                        }
                     }
             }
         }

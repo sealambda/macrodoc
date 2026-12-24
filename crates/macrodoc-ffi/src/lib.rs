@@ -301,17 +301,6 @@ pub struct FfiSyncTargetRef {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiSearchHit {
-    pub doc_id: String,
-    pub title: String,
-    pub doc_date: String,
-    pub snippet: String,
-    pub rrf_score: f64,
-    pub local_pdf_resident: bool,
-    pub needs_review: bool,
-}
-
-#[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiSyncJobSummary {
     pub job_id: String,
     pub doc_id: String,
@@ -550,15 +539,6 @@ pub fn macrodoc_control_cancel_legacy_placeholder_outbox_jobs(
 }
 
 #[uniffi::export]
-pub fn macrodoc_control_search_vault(
-    vault_root: String,
-    query: String,
-    limit: u32,
-) -> Result<Vec<FfiSearchHit>, FfiControlError> {
-    control_vault::search_vault(vault_root, query, limit)
-}
-
-#[uniffi::export]
 pub fn macrodoc_control_open_outbox(
     outbox_root: String,
     kek_outbox_db_key_bytes: Vec<u8>,
@@ -719,15 +699,6 @@ pub fn macrodoc_control_drain_hpke_ingress_dir(
     ingress_dir: String,
 ) -> Result<u32, FfiControlError> {
     control_vault::drain_hpke_ingress_dir(vault_root, outbox_root, ingress_dir)
-}
-
-#[uniffi::export]
-pub fn macrodoc_control_export_vault_pdf(
-    vault_root: String,
-    doc_id: String,
-    out_path: String,
-) -> Result<u64, FfiControlError> {
-    control_vault::export_vault_pdf(vault_root, doc_id, out_path)
 }
 
 #[uniffi::export]

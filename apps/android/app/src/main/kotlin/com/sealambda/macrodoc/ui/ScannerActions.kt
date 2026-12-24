@@ -9,7 +9,6 @@ import uniffi.macrodoc_ffi.FfiCaptureProfile
 import uniffi.macrodoc_ffi.FfiDocumentDetail
 import uniffi.macrodoc_ffi.FfiFieldReviewAction
 import uniffi.macrodoc_ffi.FfiMetadataUpdateRequest
-import uniffi.macrodoc_ffi.FfiSearchHit
 
 data class ScannerCaptureActions(
     val onSurfaceReady: (Surface) -> Unit,
@@ -36,9 +35,6 @@ data class VaultSyncActions(
     val onSaveTargetConfig: (SyncTargetDraft) -> Unit,
     val onNewTagNameChange: (String) -> Unit,
     val onConfirmCreateServerTag: (String) -> Unit,
-    val onSearchQueryChange: (String) -> Unit,
-    val onExecuteVaultSearch: (String) -> Unit,
-    val onExportVaultPdf: (FfiSearchHit) -> Unit,
     val onRefreshOutbox: () -> Unit,
     val onFlushOutboxNow: () -> Unit,
     val onTriggerSyncNow: () -> Unit,

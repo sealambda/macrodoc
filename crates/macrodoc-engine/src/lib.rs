@@ -83,7 +83,7 @@ pub use vault_ops::{
     CommitSummary, FlushSummary, RestoredBackupMeta, SaveBatchArgs, SaveSyncTarget, SweepSummary,
     VaultOpError, cancel_document_sync_jobs, cancel_legacy_placeholder_outbox_jobs,
     create_paperless_tag_approved, drain_hpke_ingress, drain_hpke_ingress_dir,
-    enqueue_document_sync, export_recovery_backup, export_vault_pdf, flush_outbox, parse_uuid_16,
+    enqueue_document_sync, export_recovery_backup, flush_outbox, parse_uuid_16,
     read_vault_page_preview_webp, read_vault_pdf_bytes, restore_recovery_backup, save_batch,
     sweep_orphans,
 };
