@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import com.sealambda.macrodoc.ui.ScannerUiState
+import com.sealambda.macrodoc.ui.countOf
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +53,7 @@ internal class PdfShareIngressHandler(
             val pkIngress = strongBoxBridge.readCachedIngressPublicKey(paths.vaultRoot)
             if (pkIngress == null || pkIngress.size != 32) {
                 setStatusOnMain(
-                    "Unlock vault once to provision HPKE ingress key before importing shared PDFs.",
+                    "Unlock the vault once before sharing PDFs to Macrodoc.",
                     isError = true,
                 )
                 return@launch
@@ -85,14 +86,14 @@ internal class PdfShareIngressHandler(
             }
             wipeAndDeleteFile(tmpPdf)
             withContext(Dispatchers.Main) {
-                res.onSuccess { bytes ->
+                res.onSuccess {
                         setStatus(
-                            "Exported ${hit.docId} ($bytes B PDF/A-2b) via SAF.",
+                            "PDF exported.",
                             isError = false,
                         )
                     }
                     .onFailure { err ->
-                        setStatus("Vault PDF export failed: ${err.message}", isError = true)
+                        setStatus("Could not export the PDF: ${err.message}", isError = true)
                     }
             }
         }
@@ -199,9 +200,9 @@ internal class PdfShareIngressHandler(
             if (sealedCount > 0) {
                 val statusMsg =
                     if (drained > 0u) {
-                        "Imported $drained shared PDF(s) into vault via HPKE ingress."
+                        "${countOf(drained.toLong(), "shared PDF")} imported."
                     } else {
-                        "Sealed $sealedCount shared PDF(s) into HPKE ingress (unlock vault to import)."
+                        "${countOf(sealedCount, "shared PDF")} received. Unlock the vault to import."
                     }
                 updateState { state ->
                     state.copy(
@@ -212,7 +213,7 @@ internal class PdfShareIngressHandler(
                 }
             } else {
                 setStatus(
-                    "Shared PDF import failed: ${firstError ?: "unknown error"}",
+                    "Could not import the shared PDF: ${firstError ?: "unknown error"}",
                     isError = true,
                 )
             }

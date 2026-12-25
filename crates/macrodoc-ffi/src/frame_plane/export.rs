@@ -100,7 +100,9 @@ pub(super) fn export_engine_batch(
         ..MlPipelineOptions::from_env()
     };
 
-    let mut governor = lock_unpoisoned(&eng.governor);
+    // A copy: holding the lock for a long save would block `notify_system_pressure`, which Android
+    // calls on the UI thread when the screen turns off, until the OS kills the app.
+    let mut governor = lock_unpoisoned(&eng.governor).clone();
     let mut tile_scheduler = lock_unpoisoned(&eng.tile_scheduler);
     let mut rt = PipelineRuntime {
         spool: &eng.spool,

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import com.sealambda.macrodoc.ui.ScannerUiState
+import com.sealambda.macrodoc.ui.countOf
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,7 @@ internal class VaultBackupCoordinator(
                                     vaultUnlocked = vStatus.unlocked,
                                     vaultStatus = vStatus,
                                     statusMessage =
-                                        "Choose where to save the encrypted MDOCBAK1 backup, then write down KEK_recovery.",
+                                        "Choose where to save the encrypted backup, then write down the recovery key.",
                                     isErrorStatus = false,
                                 )
                             }
@@ -62,7 +63,7 @@ internal class VaultBackupCoordinator(
                         }
                         .onFailure { err ->
                             backupCacheFile().delete()
-                            setStatus("Recovery export failed: ${err.message}", isError = true)
+                            setStatus("Could not create the backup: ${err.message}", isError = true)
                         }
                 }
             }
@@ -73,7 +74,7 @@ internal class VaultBackupCoordinator(
         } else {
             strongBoxBridge.promptBiometricUnlock(
                 activity = activity,
-                title = "Export Encrypted MDOCBAK1 Backup",
+                title = "Create encrypted backup",
                 onAuthenticated = exportAction,
                 onError = { err -> setStatus(err, isError = true) },
             )
@@ -84,7 +85,7 @@ internal class VaultBackupCoordinator(
         if (destUri == null) {
             backupCacheFile().delete()
             setStatus(
-                "Backup not saved. Rotate KEK_recovery again to export a new backup.",
+                "Backup not saved. Tap \"New recovery key and backup\" to try again.",
                 isError = true,
             )
             return
@@ -106,10 +107,10 @@ internal class VaultBackupCoordinator(
             }
             withContext(Dispatchers.Main) {
                 res.onSuccess {
-                        setStatus("Saved encrypted MDOCBAK1 backup via SAF.", isError = false)
+                        setStatus("Encrypted backup saved.", isError = false)
                     }
                     .onFailure { err ->
-                        setStatus("Backup save failed: ${err.message}", isError = true)
+                        setStatus("Could not save the backup: ${err.message}", isError = true)
                     }
             }
         }
@@ -120,7 +121,7 @@ internal class VaultBackupCoordinator(
         launchOpenDocument: () -> Unit,
     ) {
         if (kekRecoveryHex.trim().length != 64) {
-            setStatus("KEK_recovery must be 64 hex characters.", isError = true)
+            setStatus("The recovery key must have 64 characters (0-9, a-f).", isError = true)
             return
         }
         launchOpenDocument()
@@ -148,18 +149,18 @@ internal class VaultBackupCoordinator(
                             activity = activity,
                             vaultUuidHex = meta.vaultUuidHex,
                             kVaultBytes = meta.kVaultBytes,
-                            onSealed = { finishRestoredVaultRefresh(meta.casBlobCount) },
+                            onSealed = { finishRestoredVaultRefresh() },
                             onError = { err -> setStatus(err, isError = true) },
                         )
                     }
                     .onFailure { err ->
-                        setStatus("MDOCBAK1 restore failed: ${err.message}", isError = true)
+                        setStatus("Could not restore the backup: ${err.message}", isError = true)
                     }
             }
         }
     }
 
-    private fun finishRestoredVaultRefresh(casBlobCount: ULong) {
+    private fun finishRestoredVaultRefresh() {
         scope.launch(Dispatchers.IO) {
             strongBoxBridge.ensureAndOpenOutbox(paths.outboxRoot)
             val pk = strongBoxBridge.cacheIngressPublicKey(paths.vaultRoot)
@@ -173,7 +174,8 @@ internal class VaultBackupCoordinator(
                         recoveryKeyConfigured = true,
                         restoreRecoveryHex = "",
                         ingressFingerprint = fp,
-                        statusMessage = "Restored $casBlobCount CAS blob(s) from MDOCBAK1.",
+                        statusMessage =
+                            "Backup restored: ${countOf(vStatus.documentCount.toLong(), "document")}.",
                         isErrorStatus = false,
                     )
                 }

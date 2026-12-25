@@ -20,6 +20,7 @@ use macrodoc_vault::VolatileSpool;
 
 use super::geometry::{
     apply_docseg_to_telemetry, build_arap_mesh_from_quad, render_dewarped_thumbnail_rgba8,
+    upright_quad,
 };
 use super::surface::LockedHardwareFrame;
 use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
@@ -223,6 +224,7 @@ pub(super) fn finalize_still_capture_page(
         glare_occluded,
         margin_thumb_warning,
     } = analyze_still_capture_proxy(eng, locked, roi)?;
+    let quad_uv = upright_quad(quad_uv, active_w, active_h);
 
     let sx_max = active_w.saturating_sub(1).max(1) as f32;
     let sy_max = active_h.saturating_sub(1).max(1) as f32;

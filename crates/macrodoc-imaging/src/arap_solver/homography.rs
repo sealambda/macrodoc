@@ -453,16 +453,23 @@ pub fn estimate_page_aspect_and_dims(
     }
 
     // Set output pixel density so neither axis upsamples past resolved source pixels
-    // and clamping to `src_w x src_h` never distorts physical `aspect`.
+    // and clamping to the source size never distorts physical `aspect`. A page turned 90 degrees in
+    // the frame has its width along the sensor's height, so its limits swap.
+    let turned = (tr[1] - tl[1]).abs() > (tr[0] - tl[0]).abs();
+    let (max_w, max_h) = if turned {
+        (src_h.max(32), src_w.max(32))
+    } else {
+        (src_w.max(32), src_h.max(32))
+    };
     let w_px = top_px.max(bot_px).max(32.0);
     let h_px = left_px.max(right_px).max(32.0);
     let scale = (w_px / aspect)
         .min(h_px)
-        .min((src_w.max(32) as f64) / aspect)
-        .min(src_h.max(32) as f64)
+        .min(max_w as f64 / aspect)
+        .min(max_h as f64)
         .max(32.0);
-    let mut doc_w = ((scale * aspect).round() as u32).clamp(32, src_w.max(32));
-    let mut doc_h = (scale.round() as u32).clamp(32, src_h.max(32));
+    let mut doc_w = ((scale * aspect).round() as u32).clamp(32, max_w);
+    let mut doc_h = (scale.round() as u32).clamp(32, max_h);
     doc_w &= !1;
     doc_h &= !1;
     (aspect as f32, [doc_w.max(32), doc_h.max(32)])

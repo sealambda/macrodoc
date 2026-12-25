@@ -188,3 +188,17 @@ proptest! {
         );
     }
 }
+
+#[test]
+fn page_turned_in_the_frame_keeps_its_resolution() {
+    let (w, h) = (2560u32, 1920u32);
+    let (x1, y1) = (w as f32 - 1.0, h as f32 - 1.0);
+    let [tl, tr, bl, br] = [[0.0, 0.0], [x1, 0.0], [0.0, y1], [x1, y1]];
+    let (_, [flat_w, flat_h]) = estimate_page_aspect_and_dims([tl, tr, bl, br], w, h, 0.0, None);
+    let (_, turned) = estimate_page_aspect_and_dims([bl, tl, br, tr], w, h, 0.0, None);
+    assert!(flat_w > 2500 && flat_h > 1900);
+    assert!(
+        turned[0].abs_diff(flat_h) <= 2 && turned[1].abs_diff(flat_w) <= 2,
+        "{turned:?}"
+    );
+}

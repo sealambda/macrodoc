@@ -37,12 +37,13 @@ pub(crate) fn pack_hud_scalars(hud: &MacrodocHudTelemetry) -> [f32; 8] {
 }
 
 #[cfg(any(target_os = "android", test))]
-pub(crate) fn pack_hud_flags(hud: &MacrodocHudTelemetry) -> [bool; 4] {
+pub(crate) fn pack_hud_flags(hud: &MacrodocHudTelemetry, waiting_for_next_page: bool) -> [bool; 5] {
     [
         hud.auto_shutter_green,
         hud.two_page_book_detected,
         hud.thumb_touches_ink_moat,
         hud.margin_thumb_warning,
+        waiting_for_next_page,
     ]
 }
 
@@ -76,6 +77,7 @@ pub mod android_exports {
         AHardwareBuffer, AHardwareBuffer_acquire, AHardwareBuffer_describe,
         AHardwareBuffer_release, AHardwareBufferDesc,
     };
+    use crate::frame_plane::waiting_for_next_page;
     use crate::frame_plane::{
         MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, macrodoc_engine_create,
         macrodoc_frame_plane_analyze_viewfinder, macrodoc_frame_plane_clear_batch,
@@ -214,6 +216,7 @@ pub mod android_exports {
     fn write_hud_outputs<'caller>(
         env: &mut Env<'caller>,
         hud: &MacrodocHudTelemetry,
+        waiting_for_next_page: bool,
         out_hud_scalars: &JFloatArray<'caller>,
         out_hud_flags: &JBooleanArray<'caller>,
         out_mesh_uv: &JFloatArray<'caller>,
@@ -222,14 +225,9 @@ pub mod android_exports {
             let scalars = pack_hud_scalars(hud);
             out_hud_scalars.set_region(env, 0, &scalars)?;
         }
-        if !out_hud_flags.is_null() {
-            let flags = pack_hud_flags(hud);
-            let flags_len = out_hud_flags.len(env)?;
-            if flags_len >= 4 {
-                out_hud_flags.set_region(env, 0, &flags)?;
-            } else if flags_len >= 3 {
-                out_hud_flags.set_region(env, 0, &flags[..3])?;
-            }
+        if !out_hud_flags.is_null() && out_hud_flags.len(env)? >= 5 {
+            let flags = pack_hud_flags(hud, waiting_for_next_page);
+            out_hud_flags.set_region(env, 0, &flags)?;
         }
         if !out_mesh_uv.is_null() && out_mesh_uv.len(env)? >= hud.mesh_vertices_uv.len() {
             out_mesh_uv.set_region(env, 0, &hud.mesh_vertices_uv)?;
@@ -295,7 +293,14 @@ pub mod android_exports {
                 drop(guard);
 
                 if rc == 0 {
-                    write_hud_outputs(env, &hud, &out_hud_scalars, &out_hud_flags, &out_mesh_uv)?;
+                    write_hud_outputs(
+                        env,
+                        &hud,
+                        waiting_for_next_page(engine_ptr as u64),
+                        &out_hud_scalars,
+                        &out_hud_flags,
+                        &out_mesh_uv,
+                    )?;
                 }
                 Ok(rc)
             })
@@ -528,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn hud_packing_maps_all_eight_scalars_and_four_flags() {
+    fn hud_packing_maps_all_eight_scalars_and_five_flags() {
         let hud = MacrodocHudTelemetry {
             doc_confidence: 0.91,
             focus_mtf_center: 0.85,
@@ -547,7 +552,7 @@ mod tests {
         let s = pack_hud_scalars(&hud);
         assert_eq!(s[0], 0.91);
         assert_eq!(s[7], 1.5);
-        assert_eq!(pack_hud_flags(&hud), [true, false, false, true]);
+        assert_eq!(pack_hud_flags(&hud, true), [true, false, false, true, true]);
     }
 
     #[test]
