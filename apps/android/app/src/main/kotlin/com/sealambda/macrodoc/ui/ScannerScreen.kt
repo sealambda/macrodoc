@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 package com.sealambda.macrodoc.ui
 
+import android.content.res.Configuration
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -15,11 +16,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,6 +60,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -73,6 +79,12 @@ import uniffi.macrodoc_ffi.FfiSearchHit
 import uniffi.macrodoc_ffi.FfiSyncJobSummary
 import uniffi.macrodoc_ffi.FfiSyncTargetKind
 import uniffi.macrodoc_ffi.FfiVaultStatus
+
+private const val PREVIEW_WIDTH_PX = 1440
+private const val PREVIEW_HEIGHT_PX = 1080
+
+/** Mirrors the tilt limit of the Rust shutter gate. */
+private const val MAX_TILT_DEG = 22f
 
 enum class ScannerRoute {
     SCANNER,
@@ -92,11 +104,21 @@ data class SyncTargetDraft(
     val gitTransport: String = "smart_http",
     val gitBranchRef: String = "refs/heads/main",
     val gitAuthHeader: String = "",
-)
+) {
+    val hasServer: Boolean
+        get() = baseUrl.isNotBlank() || repoUrl.isNotBlank()
+}
+
+internal const val NO_SERVER_MESSAGE =
+    "No upload server set up. Documents are safe on this phone and wait here until you add one."
+
+internal fun countOf(n: Number, noun: String): String =
+    if (n.toLong() == 1L) "1 $noun" else "$n ${noun}s"
 
 data class ScannerUiState(
     val autoShutterEnabled: Boolean = true,
     val batchPageCount: Int = 0,
+    val saving: Boolean = false,
     val profile: FfiCaptureProfile = FfiCaptureProfile.PROFILE_A_MRC,
     val mrzDetectedAutoProfileB: Boolean = false,
     val needsReviewCount: Int = 0,
@@ -175,20 +197,23 @@ fun ScannerScreen(
                 },
             color = MaterialTheme.colorScheme.background,
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
                 TopTelemetryBar(
                     uiState = uiState,
                     activeRoute = activeRoute,
                     onSelectRoute = { activeRoute = it },
                 )
 
-                uiState.statusMessage?.let { msg ->
-                    StatusBannerCard(
-                        message = msg,
-                        isError = uiState.isErrorStatus,
-                        onDismiss = onDismissStatus,
-                    )
-                }
+                if (uiState.saving) {
+                    SavingBanner(uiState.batchPageCount)
+                } else
+                    uiState.statusMessage?.let { msg ->
+                        StatusBannerCard(
+                            message = msg,
+                            isError = uiState.isErrorStatus,
+                            onDismiss = onDismissStatus,
+                        )
+                    }
 
                 ScannerRouteContent(
                     modifier = Modifier.weight(1f),
@@ -259,6 +284,22 @@ private fun StatusBannerCard(
             )
             OutlinedButton(onClick = onDismiss) { Text("OK") }
         }
+    }
+}
+
+@Composable
+private fun SavingBanner(pageCount: Int) {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Saving ${countOf(pageCount, "page")}. Keep the app open.")
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -485,25 +526,32 @@ private fun ViewfinderCanvas(
             uiState.hud.autoShutterGreen -> Color(0xFF00C853)
             else -> MaterialTheme.colorScheme.outline
         }
-    Box(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(24.dp))
-                .border(2.dp, borderColor, RoundedCornerShape(24.dp))
-                .background(Color(0xFF101318), RoundedCornerShape(24.dp))
-    ) {
-        CameraPreviewSurface(
-            modifier = Modifier.fillMaxSize(),
-            onSurfaceReady = onSurfaceReady,
-            onSurfaceDestroyed = onSurfaceDestroyed,
-        )
-        ViewfinderMeshOverlay(modifier = Modifier.fillMaxSize(), hud = uiState.hud)
-        ViewfinderTelemetryOverlay(modifier = Modifier.align(Alignment.TopStart), uiState = uiState)
-        if (uiState.autoShutterEnabled && uiState.hud.autoShutterDwellProgress > 0f) {
-            LinearProgressIndicator(
-                progress = { uiState.hud.autoShutterDwellProgress },
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
+    // The 4:3 sensor stream is shown rotated in portrait; any other box shape stretches it.
+    val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Box(
+            modifier =
+                Modifier.aspectRatio(if (portrait) 3f / 4f else 4f / 3f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(2.dp, borderColor, RoundedCornerShape(24.dp))
+                    .background(Color(0xFF101318), RoundedCornerShape(24.dp))
+        ) {
+            CameraPreviewSurface(
+                modifier = Modifier.fillMaxSize(),
+                onSurfaceReady = onSurfaceReady,
+                onSurfaceDestroyed = onSurfaceDestroyed,
             )
+            ViewfinderMeshOverlay(modifier = Modifier.fillMaxSize(), hud = uiState.hud)
+            ViewfinderTelemetryOverlay(
+                modifier = Modifier.align(Alignment.TopStart),
+                uiState = uiState,
+            )
+            if (uiState.autoShutterEnabled && uiState.hud.autoShutterDwellProgress > 0f) {
+                LinearProgressIndicator(
+                    progress = { uiState.hud.autoShutterDwellProgress },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp),
+                )
+            }
         }
     }
 }
@@ -518,6 +566,7 @@ private fun CameraPreviewSurface(
         modifier = modifier,
         factory = { ctx ->
             SurfaceView(ctx).apply {
+                holder.setFixedSize(PREVIEW_WIDTH_PX, PREVIEW_HEIGHT_PX)
                 holder.addCallback(
                     object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) {
@@ -590,9 +639,13 @@ private fun ViewfinderTelemetryOverlay(
         Text(
             text =
                 if (hud.autoShutterGreen) {
-                    "POST-OIS GATE GREEN (${"%.2f".format(hud.focusMtfCenter)} cy/px · conf=${"%.2f".format(hud.docConfidence)})"
+                    "Ready, keep still"
+                } else if (uiState.autoShutterEnabled && hud.waitingForNextPage) {
+                    "Page captured. Move to the next page"
+                } else if (hud.tiltDeg > MAX_TILT_DEG) {
+                    "Hold the phone flat above the page (tilt ${"%.0f".format(hud.tiltDeg)}°, max ${MAX_TILT_DEG.toInt()}°)"
                 } else {
-                    "HOLD STEADY · omega=${"%.3f".format(hud.postOisOmegaRadS)} rad/s · tilt=${"%.1f".format(hud.tiltDeg)}°"
+                    "Hold steady"
                 },
             color = Color.White,
             style = MaterialTheme.typography.labelMedium,
@@ -607,12 +660,12 @@ private fun ViewfinderTelemetryOverlay(
         val warningBanner =
             when {
                 hud.thumbTouchesInkMoat ->
-                    "Finger overlaps text — move thumb off ink to capture" to Color(0xFFFFB300)
+                    "Your finger covers text. Move it to take the photo" to Color(0xFFFFB300)
                 hud.glareClippedRatio > 0.10f ->
-                    "Glare detected — tilt or tap shutter to capture anyway (NEEDS_REVIEW)" to
+                    "Glare on the page. Change the angle, or tap Capture anyway" to
                         Color(0xFFFFD54F)
                 hud.marginThumbWarning ->
-                    "Thumb on page margin — tap shutter to capture anyway" to Color(0xFFFFD54F)
+                    "Finger on the page edge. Tap Capture to take it anyway" to Color(0xFFFFD54F)
                 else -> null
             }
         warningBanner?.let { (text, color) ->
@@ -709,6 +762,7 @@ private fun BottomThumbDeck(
                 Switch(
                     checked = uiState.autoShutterEnabled,
                     onCheckedChange = onToggleAutoShutter,
+                    enabled = !uiState.saving,
                 )
             }
 
@@ -737,6 +791,7 @@ private fun BottomThumbDeck(
 
             Button(
                 onClick = onManualShutter,
+                enabled = !uiState.saving,
                 shape = CircleShape,
             ) {
                 Text("Capture")
@@ -744,7 +799,7 @@ private fun BottomThumbDeck(
 
             Button(
                 onClick = onSaveBatch,
-                enabled = uiState.batchPageCount > 0,
+                enabled = uiState.batchPageCount > 0 && !uiState.saving,
                 colors =
                     ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
             ) {
@@ -771,10 +826,10 @@ private fun ReviewBatchPane(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Batch Review, Re-Dewarp & Target", style = MaterialTheme.typography.titleLarge)
+        Text("Review pages", style = MaterialTheme.typography.titleLarge)
         Text(
             text =
-                "Active K_spool pages: ${uiState.batchPageCount} · NEEDS_REVIEW=${uiState.needsReviewCount}. Switching profile runs non-destructive re-dewarp.",
+                "${countOf(uiState.batchPageCount, "page")} not saved yet, ${uiState.needsReviewCount} to check. You can switch between A and B at any time.",
             style = MaterialTheme.typography.bodyMedium,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -807,14 +862,14 @@ private fun ReviewBatchPane(
 
         Button(
             onClick = onSaveBatch,
-            enabled = uiState.batchPageCount > 0,
+            enabled = uiState.batchPageCount > 0 && !uiState.saving,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Stream PDF/A-2b & Commit to Vault + Outbox")
+            Text("Save")
         }
 
         Text(
-            "Sync Target Configuration (StrongBox AFU Sealed)",
+            "Upload server (optional)",
             style = MaterialTheme.typography.titleMedium,
         )
         val draft = uiState.targetDraft
@@ -903,7 +958,7 @@ private fun ReviewBatchPane(
             onClick = { onSaveTargetConfig(draft) },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("Save Sealed Target Config")
+            Text("Save server settings")
         }
 
         Button(onClick = onBack) {
@@ -923,6 +978,9 @@ private fun VaultSearchPane(
     onExportVaultPdf: (FfiSearchHit) -> Unit,
     onBack: () -> Unit,
 ) {
+    LaunchedEffect(uiState.vaultUnlocked, uiState.vaultStatus?.documentCount) {
+        if (uiState.vaultUnlocked) onExecuteVaultSearch(uiState.searchQuery)
+    }
     Column(
         modifier = modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -932,18 +990,17 @@ private fun VaultSearchPane(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Encrypted Vault FTS5 Search", style = MaterialTheme.typography.titleLarge)
+            Text("Your documents", style = MaterialTheme.typography.titleLarge)
             if (uiState.vaultUnlocked) {
                 OutlinedButton(onClick = onLockVault) { Text("Lock") }
             } else {
-                Button(onClick = onUnlockVault) { Text("Unlock Vault") }
+                Button(onClick = onUnlockVault) { Text("Unlock") }
             }
         }
 
         uiState.vaultStatus?.let { st ->
             Text(
-                text =
-                    "Unlocked=${st.unlocked} · Docs=${st.documentCount} · Evicted=${st.evictedCount} · CAS=${st.residentBlobBytes} B",
+                text = countOf(st.documentCount.toLong(), "document"),
                 style = MaterialTheme.typography.labelMedium,
             )
         }
@@ -956,7 +1013,7 @@ private fun VaultSearchPane(
             OutlinedTextField(
                 value = uiState.searchQuery,
                 onValueChange = onSearchQueryChange,
-                label = { Text("FTS5 / Trigram Query") },
+                label = { Text("Search titles and text") },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
             )
@@ -971,11 +1028,11 @@ private fun VaultSearchPane(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AssistChip(
                 onClick = {
-                    onSearchQueryChange("scan")
-                    onExecuteVaultSearch("scan")
+                    onSearchQueryChange("")
+                    onExecuteVaultSearch("")
                 },
                 enabled = uiState.vaultUnlocked,
-                label = { Text("Recent Scans") },
+                label = { Text("Recent") },
             )
             AssistChip(
                 onClick = {
@@ -983,7 +1040,7 @@ private fun VaultSearchPane(
                     onExecuteVaultSearch("macrodoc:ocr-pending")
                 },
                 enabled = uiState.vaultUnlocked,
-                label = { Text("OCR Pending") },
+                label = { Text("No text yet") },
             )
         }
 
@@ -1001,14 +1058,13 @@ private fun VaultSearchPane(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text(hit.title, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                hit.title,
+                                modifier = Modifier.weight(1f),
+                                fontWeight = FontWeight.SemiBold,
+                            )
                             Text(hit.docDate, style = MaterialTheme.typography.labelMedium)
                         }
-                        Text(
-                            text =
-                                "ID=${hit.docId} · RRF=${"%.4f".format(hit.rrfScore)} · Resident=${hit.localPdfResident}",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
                         if (hit.snippet.isNotBlank()) {
                             Text(hit.snippet, style = MaterialTheme.typography.bodySmall)
                         }
@@ -1019,7 +1075,7 @@ private fun VaultSearchPane(
                         ) {
                             if (hit.needsReview) {
                                 Text(
-                                    text = "NEEDS_REVIEW",
+                                    text = "Needs review",
                                     color = Color(0xFFE65100),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -1056,7 +1112,10 @@ private fun OutboxJobsPane(
         modifier = modifier.fillMaxWidth().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("AFU Outbox Spool & UIDT Sync", style = MaterialTheme.typography.titleLarge)
+        Text("Uploads", style = MaterialTheme.typography.titleLarge)
+        if (!uiState.targetDraft.hasServer) {
+            Text(NO_SERVER_MESSAGE, style = MaterialTheme.typography.bodyMedium)
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1066,10 +1125,10 @@ private fun OutboxJobsPane(
                 onClick = onFlushOutboxNow,
                 enabled = !uiState.outboxBusy,
             ) {
-                Text(if (uiState.outboxBusy) "Flushing..." else "Flush Now")
+                Text(if (uiState.outboxBusy) "Uploading..." else "Upload now")
             }
             OutlinedButton(onClick = onScheduleBackgroundSync) {
-                Text("Schedule UIDT/WM")
+                Text("In background")
             }
             OutlinedButton(onClick = onRefreshOutbox) {
                 Text("Refresh")
@@ -1080,7 +1139,7 @@ private fun OutboxJobsPane(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text =
-                        "Last flush: attempted=${fs.attemptedCount}, succeeded=${fs.succeededCount}, deferred=${fs.deferredCount}, failed=${fs.failedCount}",
+                        "Last upload: ${fs.succeededCount} sent, ${fs.deferredCount} waiting, ${fs.failedCount} failed",
                     modifier = Modifier.padding(10.dp),
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -1097,23 +1156,10 @@ private fun OutboxJobsPane(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "${job.targetKind.name} · ${job.targetId}",
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = job.state.name,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
+                        Text(job.deterministicFilename, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text =
-                                "File: ${job.deterministicFilename} (attempts=${job.attemptCount})",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = job.state.name.lowercase().replace('_', ' '),
+                            style = MaterialTheme.typography.labelMedium,
                         )
                         job.lastError?.let { err ->
                             Text(
@@ -1147,37 +1193,34 @@ private fun SecurityShieldPane(
         modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Vault Shield & StrongBox Diagnostics", style = MaterialTheme.typography.titleLarge)
+        Text("Security", style = MaterialTheme.typography.titleLarge)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Strict Screen Shield (FLAG_SECURE vault-wide)")
+            Text("Block screenshots everywhere")
             Switch(
                 checked = uiState.strictScreenShield,
                 onCheckedChange = onToggleStrictScreenShield,
             )
         }
         Button(onClick = onUnlockVault) {
-            Text(
-                if (uiState.vaultUnlocked) "Re-verify & Drain HPKE Ingress"
-                else "Unlock / Provision StrongBox Vault"
-            )
+            Text(if (uiState.vaultUnlocked) "Import shared PDFs" else "Unlock vault")
         }
         Button(onClick = onGenerateRecoveryKey) {
             Text(
                 if (uiState.recoveryKeyConfigured) {
-                    "Rotate KEK_recovery & Export MDOCBAK1"
+                    "New recovery key and backup"
                 } else {
-                    "Generate KEK_recovery & Export MDOCBAK1"
+                    "Create recovery key and backup"
                 }
             )
         }
         OutlinedTextField(
             value = uiState.restoreRecoveryHex,
             onValueChange = onRestoreRecoveryKeyChange,
-            label = { Text("Restore KEK_recovery (64-char hex)") },
+            label = { Text("Recovery key (64 characters)") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
@@ -1186,15 +1229,15 @@ private fun SecurityShieldPane(
             onClick = { onRestoreRecoveryBackup(uiState.restoreRecoveryHex) },
             enabled = uiState.restoreRecoveryHex.trim().length == 64,
         ) {
-            Text("Restore Vault from MDOCBAK1 Backup")
+            Text("Restore from backup")
         }
         uiState.recoveryKeyHex?.let { hex ->
             Text(
-                "KEK_recovery (shown once, required to restore): $hex",
+                "Recovery key (shown once, needed to restore): $hex",
                 style = MaterialTheme.typography.labelMedium,
             )
             OutlinedButton(onClick = { onCopySensitiveValue(hex) }) {
-                Text("Copy KEK_recovery (60s Wipe)")
+                Text("Copy recovery key (cleared after 60 s)")
             }
         }
         OutlinedButton(

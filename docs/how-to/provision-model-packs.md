@@ -49,7 +49,8 @@ On the phone (connected to local Wi-Fi):
 
 1. Open **Settings -> Model Packs**.
 2. Scan the QR code or paste the `macrodoc-packs://` URI to pin the mirror URL and `minisign` public key.
-3. Install `core-cv` and `ppocrv5-base`. `macrodoc-engine::model_packs` streams each `.tar.zst` archive in `64 KiB` chunks into `<models_root>/.tmp/`, checks `SHA-256` and `Ed25519` (`pack=<id>`) before decompressing, and installs atomically with rollback on failure.
+3. On Android, allow **Nearby devices** when prompted. Android 17 blocks local network connections without it.
+4. Install `core-cv` and `ppocrv5-base`. `macrodoc-engine::model_packs` streams each `.tar.zst` archive in `64 KiB` chunks into `<models_root>/.tmp/`, checks `SHA-256` and `Ed25519` (`pack=<id>`) before decompressing, and installs atomically with rollback on failure.
 
 Stop the mirror when finished:
 

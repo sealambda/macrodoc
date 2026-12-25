@@ -3,7 +3,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::os::fd::AsRawFd;
 
-use crate::frame_plane::MacrodocExternalFrame;
+use crate::frame_plane::{MacrodocExternalFrame, waiting_for_next_page};
 
 use super::{
     TempTestDir, TestFrameEngine, TestHardwareSurface, copy_mapped_rgba, create_engine_raw,
@@ -14,7 +14,7 @@ use super::{
 fn exercise_redewarp_and_thumbnails(eng: &TestFrameEngine, page_id: u64) {
     let (rc, ptr_a, tw, th) = eng.map_thumbnail(page_id);
     assert_eq!(rc, 0);
-    assert!(!ptr_a.is_null() && tw == 240 && th == 180);
+    assert!(!ptr_a.is_null() && tw == 180 && th == 240);
     let thumb_a = copy_mapped_rgba(ptr_a, (tw * th * 4) as usize);
     assert!(
         thumb_a
@@ -143,6 +143,7 @@ fn frame_format_hint_is_validated_and_auto_shutter_latches_after_capture() {
     }
 
     let steady = [0.01f32, 0.01, 0.0];
+    let tremor = [0.12f32, 0.12, 0.0];
     let moving = [0.9f32, 0.9, 0.0];
     let grav = [0.0f32, 0.0, 9.81];
     eng.push_imu(1_000_000, &steady, &grav);
@@ -156,17 +157,105 @@ fn frame_format_hint_is_validated_and_auto_shutter_latches_after_capture() {
     let (rc, hud) = eng.analyze_viewfinder(&frame);
     assert_eq!(rc, 0);
     assert!(!hud.auto_shutter_green);
+    assert!(waiting_for_next_page(eng.raw_handle()));
+
+    // Hand tremor closes the gate but must not re-arm it for the same page.
+    eng.push_imu(7_000_000, &tremor, &grav);
+    assert!(!eng.analyze_viewfinder(&frame).1.auto_shutter_green);
+    eng.push_imu(8_000_000, &steady, &grav);
+    eng.push_imu(9_000_000, &steady, &grav);
+    let (rc, hud) = eng.analyze_viewfinder(&frame);
+    assert_eq!(rc, 0);
+    assert!(!hud.auto_shutter_green);
 
     // Moving away re-arms the gate, and the next steady framing fires again.
     eng.push_imu(11_000_000, &moving, &grav);
     let (rc, hud) = eng.analyze_viewfinder(&frame);
     assert_eq!(rc, 0);
     assert!(!hud.auto_shutter_green);
+    assert!(!waiting_for_next_page(eng.raw_handle()));
     eng.push_imu(16_000_000, &steady, &grav);
     eng.push_imu(21_000_000, &steady, &grav);
     let (rc, hud) = eng.analyze_viewfinder(&frame);
     assert_eq!(rc, 0);
     assert!(hud.auto_shutter_green);
+}
+
+#[test]
+fn landscape_sensor_frame_becomes_an_upright_portrait_page() {
+    let tmp = TempTestDir::new("macrodoc_ffi_upright");
+    let (w, h) = (1280u32, 960u32);
+    let mut y = vec![225u8; (w * h) as usize];
+    // Dark block near the sensor's top-left corner: the top-right of a portrait-held page.
+    for row in 140..300 {
+        y[row * w as usize + 180..][..200].fill(20);
+    }
+    let uv = vec![128u8; (w * h / 2) as usize];
+    let surf = TestHardwareSurface::new_nv12(w, h, &y, &uv);
+    let eng = TestFrameEngine::new(tmp.path());
+    let (rc, page) = eng.submit_still(1, &make_nv12_frame(surf.as_ptr(), w, h, 6_000_000));
+    assert_eq!(rc, 0);
+    let (rc, ptr, tw, th) = eng.map_thumbnail(page);
+    assert_eq!(rc, 0);
+    assert!(th > tw, "page must be portrait, got {tw}x{th}");
+    let rgba = copy_mapped_rgba(ptr, (tw * th * 4) as usize);
+    assert_eq!(eng.release_thumbnail(page), 0);
+    let mut dark = [0u32; 4]; // top-left, top-right, bottom-left, bottom-right
+    for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate() {
+        let (x, y) = (i as u32 % tw, i as u32 / tw);
+        dark[((y >= th / 2) as usize) * 2 + (x >= tw / 2) as usize] += u32::from(px[0] < 128);
+    }
+    let [tl, tr, bl, br] = dark;
+    assert!(
+        tr > 0 && tr > 4 * tl.max(bl).max(br),
+        "dark counts {dark:?}"
+    );
+}
+
+#[test]
+fn dark_noisy_frame_does_not_open_the_shutter_gate() {
+    let tmp = TempTestDir::new("macrodoc_ffi_dark_frame");
+    let (w, h) = (1280u32, 960u32);
+    let y: Vec<u8> = (0..w * h).map(|i| 20 + (i * 7919 % 31) as u8).collect();
+    let uv = vec![128u8; (w * h / 2) as usize];
+    let surf = TestHardwareSurface::new_nv12(w, h, &y, &uv);
+    let frame = make_nv12_frame(surf.as_ptr(), w, h, 6_000_000);
+    let (rc, hud) = TestFrameEngine::new(tmp.path()).analyze_viewfinder(&frame);
+    assert_eq!(rc, 0);
+    assert!(!hud.auto_shutter_green);
+}
+
+#[test]
+fn shutter_gate_tolerates_hand_tremor_but_not_settling_motion() {
+    let tmp = TempTestDir::new("macrodoc_ffi_tremor_gate");
+    let (w, h) = (1280u32, 960u32);
+    let (y, uv) = synthesize_document_nv12(w, h);
+    let surf = TestHardwareSurface::new_nv12(w, h, &y, &uv);
+    let frame = make_nv12_frame(surf.as_ptr(), w, h, 6_000_000);
+    let grav = [0.0f32, 0.0, 9.81];
+    let step_ns = 5_000_000u64;
+
+    // 9 Hz tremor of 0.04 rad/s peaks at 2.3 rad/s^2 between adjacent 200 Hz samples.
+    let eng = TestFrameEngine::new(tmp.path());
+    for i in 1..=120u64 {
+        let t_s = i as f32 * 0.005;
+        let gyro = [0.04 * (std::f32::consts::TAU * 9.0 * t_s).sin(), 0.0, 0.0];
+        eng.push_imu(i * step_ns, &gyro, &grav);
+        if i > 20 && i % 7 == 0 {
+            assert!(eng.analyze_viewfinder(&frame).1.auto_shutter_green, "i={i}");
+        }
+    }
+
+    // Slowing from 0.35 to 0.05 rad/s in 100 ms passes the rate limit but is still settling.
+    let eng = TestFrameEngine::new(tmp.path());
+    for i in 0..=20u64 {
+        let gyro = [0.35 - 0.015 * i as f32, 0.0, 0.0];
+        eng.push_imu((i + 1) * step_ns, &gyro, &grav);
+    }
+    let (rc, hud) = eng.analyze_viewfinder(&frame);
+    assert_eq!(rc, 0);
+    assert!(hud.post_ois_omega_rad_s < 0.08);
+    assert!(!hud.auto_shutter_green);
 }
 
 #[test]

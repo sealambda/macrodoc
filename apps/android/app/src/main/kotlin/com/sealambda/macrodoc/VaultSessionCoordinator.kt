@@ -5,8 +5,10 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import com.sealambda.macrodoc.sync.MacrodocSyncWorker
+import com.sealambda.macrodoc.ui.NO_SERVER_MESSAGE
 import com.sealambda.macrodoc.ui.ScannerUiState
 import com.sealambda.macrodoc.ui.SyncTargetDraft
+import com.sealambda.macrodoc.ui.countOf
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -92,12 +94,13 @@ internal class VaultSessionCoordinator(
         onBatchCommitted: () -> Unit,
     ) {
         if (enginePtr == 0L) {
-            setStatus("Native engine is not initialized.", isError = true)
+            setStatus("The scanner is still starting. Try again.", isError = true)
             return
         }
         val state = readState()
+        if (state.saving) return
         if (state.batchPageCount <= 0) {
-            setStatus("Capture at least one page before saving.", isError = true)
+            setStatus("Take a photo of at least one page first.", isError = true)
             return
         }
         if (!state.vaultUnlocked) {
@@ -111,6 +114,7 @@ internal class VaultSessionCoordinator(
         val dateIso = state.batchDateIso.trim().ifEmpty { LocalDate.now().toString() }
         val draft = state.targetDraft
         val existingUuid = currentBatchUuid
+        updateState { it.copy(saving = true) }
 
         scope.launch(Dispatchers.IO) {
             val result = runCatching {
@@ -141,6 +145,7 @@ internal class VaultSessionCoordinator(
             }
 
             withContext(Dispatchers.Main) {
+                updateState { it.copy(saving = false) }
                 result
                     .onSuccess { (summary, jobs, vStatus) ->
                         currentBatchUuid = null
@@ -161,15 +166,14 @@ internal class VaultSessionCoordinator(
                                 outboxJobs = jobs,
                                 outboxPendingCount = pending,
                                 vaultStatus = vStatus,
-                                statusMessage =
-                                    "Committed ${summary.docId} (${summary.plaintextBytes} B PDF/A-2b, stagingWiped=${summary.stagingWiped}).",
+                                statusMessage = "Saved: ${countOf(count.toLong(), "page")}.",
                                 isErrorStatus = false,
                             )
                         }
                     }
                     .onFailure { err ->
                         setStatus(
-                            "Save batch failed: ${err.message ?: err.javaClass.simpleName}",
+                            "Could not save: ${err.message ?: err.javaClass.simpleName}",
                             isError = true,
                         )
                     }
@@ -208,7 +212,11 @@ internal class VaultSessionCoordinator(
                                 recoveryKeyConfigured = refreshed.recoveryConfigured,
                                 ingressFingerprint = fp,
                                 statusMessage =
-                                    "Vault unlocked (${refreshed.documentCount} docs, drained $totalDrained HPKE ingress item(s)).",
+                                    if (totalDrained > 0u) {
+                                        "Vault unlocked. ${countOf(totalDrained.toLong(), "shared PDF")} imported."
+                                    } else {
+                                        "Vault unlocked."
+                                    },
                                 isErrorStatus = false,
                             )
                         }
@@ -229,6 +237,7 @@ internal class VaultSessionCoordinator(
         updateState { state ->
             state.copy(
                 vaultUnlocked = false,
+                searchHits = emptyList(),
                 vaultStatus = state.vaultStatus?.copy(unlocked = false),
                 statusMessage =
                     if (reason.contains("user")) "Vault locked." else state.statusMessage,
@@ -246,14 +255,16 @@ internal class VaultSessionCoordinator(
                         updateState {
                             it.copy(
                                 targetDraft = draft,
-                                statusMessage =
-                                    "Saved StrongBox AFU sealed target config '${draft.targetId}'.",
+                                statusMessage = "Server settings saved.",
                                 isErrorStatus = false,
                             )
                         }
                     }
                     .onFailure { err ->
-                        setStatus("Failed to seal target config: ${err.message}", isError = true)
+                        setStatus(
+                            "Could not save the server settings: ${err.message}",
+                            isError = true,
+                        )
                     }
             }
         }
@@ -262,7 +273,7 @@ internal class VaultSessionCoordinator(
     fun createApprovedPaperlessTag(tagName: String) {
         val cleanTag = tagName.trim()
         if (cleanTag.isEmpty()) {
-            setStatus("Tag name must not be empty.", isError = true)
+            setStatus("Type a tag name first.", isError = true)
             return
         }
         val draft = readState().targetDraft
@@ -271,18 +282,17 @@ internal class VaultSessionCoordinator(
                 macrodocControlCreatePaperlessTagApproved(buildTargetConfigsJson(draft), cleanTag)
             }
             withContext(Dispatchers.Main) {
-                res.onSuccess { tagId ->
+                res.onSuccess {
                         updateState {
                             it.copy(
                                 newTagName = "",
-                                statusMessage =
-                                    "Created approved Paperless tag '$cleanTag' (id=$tagId).",
+                                statusMessage = "Tag '$cleanTag' created.",
                                 isErrorStatus = false,
                             )
                         }
                     }
                     .onFailure { err ->
-                        setStatus("Tag creation failed: ${err.message}", isError = true)
+                        setStatus("Could not create the tag: ${err.message}", isError = true)
                     }
             }
         }
@@ -290,10 +300,6 @@ internal class VaultSessionCoordinator(
 
     fun executeVaultSearch(query: String) {
         val trimmed = query.trim()
-        if (trimmed.isEmpty()) {
-            updateState { it.copy(searchHits = emptyList()) }
-            return
-        }
         updateState { it.copy(searchBusy = true) }
         scope.launch(Dispatchers.IO) {
             val res = runCatching {
@@ -309,8 +315,12 @@ internal class VaultSessionCoordinator(
                                 searchHits = hits,
                                 vaultStatus = vStatus,
                                 statusMessage =
-                                    "Found ${hits.size} vault match(es) for '$trimmed'.",
-                                isErrorStatus = false,
+                                    if (trimmed.isEmpty()) {
+                                        it.statusMessage
+                                    } else {
+                                        "${countOf(hits.size, "document")} found."
+                                    },
+                                isErrorStatus = trimmed.isEmpty() && it.isErrorStatus,
                             )
                         }
                     }
@@ -318,7 +328,7 @@ internal class VaultSessionCoordinator(
                         updateState {
                             it.copy(
                                 searchBusy = false,
-                                statusMessage = "Vault search failed: ${err.message}",
+                                statusMessage = "Search failed: ${err.message}",
                                 isErrorStatus = true,
                             )
                         }
@@ -340,7 +350,7 @@ internal class VaultSessionCoordinator(
                         }
                     }
                     .onFailure { err ->
-                        setStatus("Outbox refresh failed: ${err.message}", isError = true)
+                        setStatus("Could not read the uploads: ${err.message}", isError = true)
                     }
             }
         }
@@ -352,7 +362,7 @@ internal class VaultSessionCoordinator(
         val vaultUnlocked = readState().vaultUnlocked
         scope.launch(Dispatchers.IO) {
             val res = runCatching {
-                if (draft.baseUrl.isNotBlank() || draft.repoUrl.isNotBlank()) {
+                if (draft.hasServer) {
                     strongBoxBridge.saveSealedTargetConfigsJson(buildTargetConfigsJson(draft))
                 }
                 val summary =
@@ -375,7 +385,11 @@ internal class VaultSessionCoordinator(
                                 outboxJobs = jobs,
                                 outboxPendingCount = countPendingJobs(jobs),
                                 statusMessage =
-                                    "Flush complete: ${summary.succeededCount} succeeded, ${summary.deferredCount} deferred, ${summary.failedCount} failed.",
+                                    if (draft.hasServer) {
+                                        "Upload finished: ${summary.succeededCount} sent, ${summary.deferredCount} waiting, ${summary.failedCount} failed."
+                                    } else {
+                                        NO_SERVER_MESSAGE
+                                    },
                                 isErrorStatus = summary.failedCount > 0u,
                             )
                         }
@@ -384,7 +398,7 @@ internal class VaultSessionCoordinator(
                         updateState {
                             it.copy(
                                 outboxBusy = false,
-                                statusMessage = "Outbox flush failed: ${err.message}",
+                                statusMessage = "Upload failed: ${err.message}",
                                 isErrorStatus = true,
                             )
                         }

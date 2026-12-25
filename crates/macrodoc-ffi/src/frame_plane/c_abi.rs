@@ -28,9 +28,9 @@ use super::geometry::{
 use super::surface::LockedHardwareFrame;
 use super::telemetry::{PreviewTelemetry, compute_preview_telemetry};
 use super::{
-    ImuSample, MACRODOC_ERR_INVALID_ARG, MacrodocEngineHandle, MacrodocExternalFrame,
-    MacrodocHudTelemetry, MacrodocPixelFormat, VF_H, VF_W, catch_ffi_i32, catch_ffi_ptr,
-    catch_ffi_unit, engine_registry,
+    ANGULAR_ACCEL_WINDOW_NS, AUTO_SHUTTER_REARM_OMEGA_RAD_S, ImuSample, MACRODOC_ERR_INVALID_ARG,
+    MacrodocEngineHandle, MacrodocExternalFrame, MacrodocHudTelemetry, MacrodocPixelFormat, VF_H,
+    VF_W, catch_ffi_i32, catch_ffi_ptr, catch_ffi_unit, engine_registry,
 };
 
 /// # Safety
@@ -197,7 +197,12 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
 
         let ring = lock_unpoisoned(&eng.imu_ring);
         let (omega, jerk, tilt) = match ring.as_slice() {
-            [.., prev, last] if last.timestamp_ns > prev.timestamp_ns => {
+            [first, .., last] if last.timestamp_ns > first.timestamp_ns => {
+                let window_start = last.timestamp_ns.saturating_sub(ANGULAR_ACCEL_WINDOW_NS);
+                let prev = ring
+                    .iter()
+                    .rfind(|s| s.timestamp_ns <= window_start)
+                    .unwrap_or(first);
                 let dt = ((last.timestamp_ns - prev.timestamp_ns) as f32) * 1e-9;
                 let dx = (last.gyro_xy[0] - prev.gyro_xy[0]) / dt.max(1e-5);
                 let dy = (last.gyro_xy[1] - prev.gyro_xy[1]) / dt.max(1e-5);
@@ -222,7 +227,11 @@ pub unsafe extern "C" fn macrodoc_frame_plane_analyze_viewfinder(
             && doc_confidence >= 0.45
             && glare_clipped_ratio < 0.25
             && !thumb_touches_ink_moat;
-        if !gate_open {
+        let left_page = omega >= AUTO_SHUTTER_REARM_OMEGA_RAD_S
+            || tilt > 22.0
+            || doc_confidence < 0.45
+            || thumb_touches_ink_moat;
+        if left_page {
             eng.auto_shutter_armed.store(true, Ordering::Relaxed);
         }
         hud.auto_shutter_green = gate_open && eng.auto_shutter_armed.load(Ordering::Relaxed);

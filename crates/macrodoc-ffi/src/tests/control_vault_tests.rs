@@ -82,6 +82,20 @@ fn exercise_paperless_mock_flush(
         }])
         .to_string();
 
+        let no_server_res = macrodoc_control_flush_outbox(
+            vault_root_str.to_owned(),
+            outbox_root_str.to_owned(),
+            "[]".to_owned(),
+            true,
+            true,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            no_server_res.attempted_count, 0,
+            "jobs must keep waiting until a server is set up"
+        );
+
         let offline_res = macrodoc_control_flush_outbox(
             vault_root_str.to_owned(),
             outbox_root_str.to_owned(),

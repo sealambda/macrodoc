@@ -435,6 +435,18 @@ pub(super) fn apply_docseg_to_telemetry(
     *thumb_touches_ink_moat = interior_overlap_hits >= 12;
 }
 
+/// Reorders a `[tl, tr, bl, br]` sensor quad so the page comes out upright. Phone sensors are
+/// mounted landscape, so a portrait-held phone sees the page turned 90 degrees counter-clockwise;
+/// this is the same 90-degree CW convention as `rotate_rgb8_90_cw` on the `UVDoc` path.
+pub(super) fn upright_quad(quad_uv: [[f32; 2]; 4], src_w: u32, src_h: u32) -> [[f32; 2]; 4] {
+    let [tl, tr, bl, br] = quad_uv;
+    if src_w > src_h {
+        [bl, tl, br, tr]
+    } else {
+        quad_uv
+    }
+}
+
 pub(super) fn uvdoc_output_to_arap_mesh(
     uv: &UvDocOutput,
     src_w: u32,

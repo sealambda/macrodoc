@@ -379,10 +379,17 @@ pub(super) fn compute_preview_telemetry(rgb8: &[u8], w: u32, h: u32) -> PreviewT
 
     let area_frac =
         (grad.quad_uv[1][0] - grad.quad_uv[0][0]) * (grad.quad_uv[2][1] - grad.quad_uv[0][1]);
-    let doc_confidence = (0.45 * area_frac.clamp(0.0, 1.0)
-        + 0.35 * shadow_range_ratio
-        + 0.20 * (1.0 - glare_clipped_ratio))
-        .clamp(0.0, 1.0);
+    // Sensor noise in a dark frame (phone lying on the desk) has gradients everywhere and would
+    // otherwise score like a page.
+    let lit = hist[90..].iter().sum::<u32>() as f32 / total as f32;
+    let doc_confidence = if lit < 0.10 {
+        0.0
+    } else {
+        (0.45 * area_frac.clamp(0.0, 1.0)
+            + 0.35 * shadow_range_ratio
+            + 0.20 * (1.0 - glare_clipped_ratio))
+            .clamp(0.0, 1.0)
+    };
 
     let mut two_page = false;
     if wu > hu && (wu as f32 / hu as f32) > 1.25 {

@@ -277,9 +277,8 @@ class StrongBoxKeystoreBridge(private val context: Context) {
 
         promptBiometricWithCrypto(
             activity = activity,
-            title =
-                if (existingBlob != null) "Unlock Macrodoc Vault" else "Provision Macrodoc Vault",
-            subtitle = "Authenticate with Titan StrongBox biometric or device credential",
+            title = if (existingBlob != null) "Unlock your documents" else "Create your vault",
+            subtitle = "Use your fingerprint, face or screen lock",
             cryptoObject = BiometricPrompt.CryptoObject(cipher),
             onAuthenticated = { authCipher ->
                 val mainExecutor = activity.mainExecutor
@@ -404,7 +403,7 @@ class StrongBoxKeystoreBridge(private val context: Context) {
     fun promptBiometricUnlock(
         activity: ComponentActivity,
         title: String = "Unlock Macrodoc Vault",
-        subtitle: String = "Authenticate with Titan StrongBox biometric or device credential",
+        subtitle: String = "Use your fingerprint, face or screen lock",
         onAuthenticated: () -> Unit,
         onError: (String) -> Unit,
     ) {

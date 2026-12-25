@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -23,7 +24,9 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,10 +36,12 @@ import com.sealambda.macrodoc.camera.PixelCameraController
 import com.sealambda.macrodoc.security.StrongBoxKeystoreBridge
 import com.sealambda.macrodoc.sync.MacrodocSyncWorker
 import com.sealambda.macrodoc.ui.ModelPackActions
+import com.sealambda.macrodoc.ui.NO_SERVER_MESSAGE
 import com.sealambda.macrodoc.ui.ScannerCaptureActions
 import com.sealambda.macrodoc.ui.ScannerScreen
 import com.sealambda.macrodoc.ui.ScannerUiState
 import com.sealambda.macrodoc.ui.VaultSyncActions
+import com.sealambda.macrodoc.ui.countOf
 import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +74,7 @@ class MainActivity : ComponentActivity() {
                 cameraController.openCameraIfReady()
             } else {
                 setStatus(
-                    "Camera permission denied; grant camera access to capture documents.",
+                    "Allow the camera in app settings to scan documents.",
                     isError = true,
                 )
             }
@@ -77,6 +82,15 @@ class MainActivity : ComponentActivity() {
 
     private val notificationsPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
+    private var pendingLocalNetworkAction: ((Boolean) -> Unit)? = null
+
+    private val localNetworkPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val action = pendingLocalNetworkAction
+            pendingLocalNetworkAction = null
+            action?.invoke(granted)
+        }
 
     private val createBackupDocumentLauncher =
         registerForActivityResult(
@@ -138,6 +152,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The Compose theme is always light, so keep dark system bar icons in dark mode too.
+        val lightBars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = lightBars, navigationBarStyle = lightBars)
 
         // Unconditionally mask task-switcher thumbnail.
         setRecentsScreenshotEnabled(false)
@@ -326,13 +343,7 @@ class MainActivity : ComponentActivity() {
         ScannerCaptureActions(
             onSurfaceReady = { surface -> cameraController.attachPreviewSurface(surface) },
             onSurfaceDestroyed = { cameraController.detachPreviewSurface() },
-            onToggleAutoShutter = { enabled ->
-                uiState = uiState.copy(autoShutterEnabled = enabled)
-                cameraController.setAutoShutterConfig(
-                    enabled = enabled,
-                    batchSessionId = batchSessionCounter.get(),
-                )
-            },
+            onToggleAutoShutter = ::setAutoShutter,
             onManualShutter = {
                 val sessionId = batchSessionCounter.get()
                 cameraController.captureStill(sessionId) { res ->
@@ -344,6 +355,8 @@ class MainActivity : ComponentActivity() {
                 redewarpActiveBatch(profile)
             },
             onSaveBatch = {
+                // Off until the user turns it on: putting the phone down would take another photo.
+                setAutoShutter(false)
                 vaultCoordinator.saveActiveBatchToVaultAndOutbox(enginePtr) {
                     synchronized(activeBatchPageHandles) { activeBatchPageHandles.clear() }
                     val nextSession = batchSessionCounter.incrementAndGet()
@@ -354,6 +367,14 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+
+    private fun setAutoShutter(enabled: Boolean) {
+        uiState = uiState.copy(autoShutterEnabled = enabled)
+        cameraController.setAutoShutterConfig(
+            enabled = enabled,
+            batchSessionId = batchSessionCounter.get(),
+        )
+    }
 
     private fun buildVaultSyncActions(): VaultSyncActions =
         VaultSyncActions(
@@ -380,7 +401,7 @@ class MainActivity : ComponentActivity() {
             onCopySensitiveValue = { value ->
                 copySensitiveWith60sWipe("Macrodoc sensitive value", value)
                 setStatus(
-                    "Copied sensitive value to clipboard (60s auto-wipe).",
+                    "Copied. The clipboard is cleared after 60 seconds.",
                     isError = false,
                 )
             },
@@ -388,15 +409,21 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(batchTitle = title, batchDateIso = dateIso)
             },
             onUpdateTargetDraft = { draft -> uiState = uiState.copy(targetDraft = draft) },
-            onSaveTargetConfig = { draft -> vaultCoordinator.saveTargetConfig(draft) },
+            onSaveTargetConfig = { draft ->
+                requestLocalNetworkThen { vaultCoordinator.saveTargetConfig(draft) }
+            },
             onNewTagNameChange = { tag -> uiState = uiState.copy(newTagName = tag) },
-            onConfirmCreateServerTag = { tag -> vaultCoordinator.createApprovedPaperlessTag(tag) },
+            onConfirmCreateServerTag = { tag ->
+                requestLocalNetworkThen { vaultCoordinator.createApprovedPaperlessTag(tag) }
+            },
             onSearchQueryChange = { q -> uiState = uiState.copy(searchQuery = q) },
             onExecuteVaultSearch = { q -> vaultCoordinator.executeVaultSearch(q) },
             onExportVaultPdf = { hit -> startSafPdfExport(hit) },
             onRefreshOutbox = { vaultCoordinator.refreshOutboxJobs() },
-            onFlushOutboxNow = { vaultCoordinator.flushOutboxImmediately() },
-            onTriggerSyncNow = { triggerUserInitiatedSyncNow() },
+            onFlushOutboxNow = {
+                requestLocalNetworkThen { vaultCoordinator.flushOutboxImmediately() }
+            },
+            onTriggerSyncNow = { requestLocalNetworkThen { triggerUserInitiatedSyncNow() } },
         )
 
     private fun buildModelPackActions(): ModelPackActions =
@@ -405,13 +432,40 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(packPairingUriInput = uriText)
             },
             onParsePackPairingUri = { uriText -> packCoordinator.parseAndSavePairingUri(uriText) },
-            onFetchLanPackCatalog = { packCoordinator.fetchLanPackCatalog() },
-            onInstallPackFromLan = { packId -> packCoordinator.installPackFromLan(packId) },
+            onFetchLanPackCatalog = { withLocalNetwork { packCoordinator.fetchLanPackCatalog() } },
+            onInstallPackFromLan = { packId ->
+                withLocalNetwork { packCoordinator.installPackFromLan(packId) }
+            },
             onReverifyPack = { packId -> packCoordinator.reverifyModelPack(packId) },
             onRemoveModelPack = { packId -> packCoordinator.removeModelPack(packId) },
             onImportPackSafUris = { uris -> packCoordinator.installPackFromSafUris(uris) },
             onRefreshPacks = { packCoordinator.refreshModelPacks() },
         )
+
+    /** Sync targets may be public servers, so [action] runs even when the user declines. */
+    private fun requestLocalNetworkThen(action: (granted: Boolean) -> Unit) {
+        if (
+            checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) ==
+                PackageManager.PERMISSION_GRANTED
+        ) {
+            action(true)
+        } else {
+            pendingLocalNetworkAction = action
+            localNetworkPermissionLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
+
+    /** LAN pack mirrors are always local, so a declined permission stops with an error. */
+    private fun withLocalNetwork(action: () -> Unit) = requestLocalNetworkThen { granted ->
+        if (granted) {
+            action()
+        } else {
+            setStatus(
+                "Local network permission denied; allow Nearby devices in app settings or use SAF Import.",
+                isError = true,
+            )
+        }
+    }
 
     private fun handleIncomingIntent(incoming: Intent?) {
         val intent = incoming ?: return
@@ -444,12 +498,15 @@ class MainActivity : ComponentActivity() {
             payloadBytes = pendingBytes,
             userInitiated = true,
         )
-        setStatus("Scheduled outbox flush via UIDT/WorkManager.", isError = false)
+        setStatus(
+            if (uiState.targetDraft.hasServer) "Upload scheduled." else NO_SERVER_MESSAGE,
+            isError = false,
+        )
     }
 
     private fun startSafPdfExport(hit: FfiSearchHit) {
         if (!uiState.vaultUnlocked) {
-            setStatus("Unlock vault before exporting PDF/A-2b.", isError = true)
+            setStatus("Unlock the vault before exporting.", isError = true)
             return
         }
         pendingExportHit = hit
@@ -474,16 +531,16 @@ class MainActivity : ComponentActivity() {
                         needsReviewCount = uiState.needsReviewCount + if (glareOverride) 1 else 0,
                         statusMessage =
                             if (glareOverride) {
-                                "Captured page #$pageHandle with glare override (tagged NEEDS_REVIEW)."
+                                "Page ${uiState.batchPageCount + 1} captured with glare. Check it before saving."
                             } else {
-                                "Captured page #$pageHandle into encrypted K_spool."
+                                "Page ${uiState.batchPageCount + 1} captured."
                             },
                         isErrorStatus = false,
                     )
             }
             .onFailure { err ->
                 setStatus(
-                    "Capture failed: ${err.message ?: err.javaClass.simpleName}",
+                    "Could not take the photo: ${err.message ?: err.javaClass.simpleName}",
                     isError = true,
                 )
             }
@@ -508,11 +565,11 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.Main) {
                 if (errors == 0) {
                     setStatus(
-                        "Re-dewarped ${handles.size} page(s) for ${profile.name}.",
+                        "${countOf(handles.size, "page")} updated.",
                         isError = false,
                     )
                 } else {
-                    setStatus("Re-dewarp reported $errors error(s).", isError = true)
+                    setStatus("${countOf(errors, "page")} could not be updated.", isError = true)
                 }
             }
         }

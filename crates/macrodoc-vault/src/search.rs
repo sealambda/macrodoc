@@ -41,7 +41,7 @@ pub fn build_safe_fts5_match_query(raw_query: &str) -> Option<String> {
 }
 
 /// Executes hybrid lexical (`fts_documents` + `fts_titles_trigram`) search fused via RRF
-/// `score(d) = 1/(60 + r_fts(d)) + 1/(60 + r_tri(d))`.
+/// `score(d) = 1/(60 + r_fts(d)) + 1/(60 + r_tri(d))`. A blank query lists the newest documents.
 pub fn hybrid_search_rrf(
     conn: &Connection,
     query_text: &str,
@@ -84,6 +84,15 @@ pub fn hybrid_search_rrf(
                 let rowid = rowid_res?;
                 tri_ranks.entry(rowid).or_insert(idx + 1);
             }
+        }
+    }
+
+    if query_text.trim().is_empty() {
+        let mut stmt = conn
+            .prepare_cached("SELECT doc_rowid FROM documents ORDER BY doc_rowid DESC LIMIT ?1")?;
+        let rows = stmt.query_map(params![limit as i64], |r| r.get::<_, i64>(0))?;
+        for (idx, rowid_res) in rows.enumerate() {
+            fts_ranks.insert(rowid_res?, idx + 1);
         }
     }
 
@@ -254,6 +263,13 @@ mod tests {
                 "01JDOCB0000000000000000002", // extracted_kv_text (4.0)
                 "01JDOCA0000000000000000001", // ocr_body (1.0)
             ]
+        );
+
+        let newest = hybrid_search_rrf(&conn, " ", 2).unwrap();
+        let ids: Vec<&str> = newest.iter().map(|h| h.doc_id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec!["01JDOCD0000000000000000004", "01JDOCC0000000000000000003"]
         );
 
         std::fs::remove_dir_all(&dir).ok();

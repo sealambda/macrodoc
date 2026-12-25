@@ -27,6 +27,8 @@ Normal human handheld tremor spans `0.02–0.07 rad/s` (`2–12 Hz`). Modeling t
 ||omega_xy(t)|| < 0.08 rad/s    AND    ||omega_dot_xy(t)|| < 1.5 rad/s^2
 ```
 
+The gate averages `omega_dot` over `100 ms`, about one tremor cycle, so ordinary tremor does not hold the gate shut.
+
 `Macrodoc` explicitly rejects two common sensor myths:
 
 - **Mobile `dToF` `LiDAR` cannot resolve paper creases:** iPhone `LiDAR` projects `576` discrete infrared points (`~14.6 mm` spacing at `35 cm`, `±3–5 mm` Z-noise) and Pixel lacks `LiDAR` entirely. Resolving a `0.3–1.0 mm` tri-fold crease requires `<= 0.25 mm` sampling (`58×` denser linearly). `Macrodoc` uses `LiDAR` / `LDAF` strictly for working-distance calibration (`D` in millimeters) and auto-focus assist, never as a `dewarp` mesh input.

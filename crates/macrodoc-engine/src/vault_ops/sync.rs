@@ -312,6 +312,10 @@ pub fn flush_outbox(
         deferred_count: 0,
         failed_count: 0,
     };
+    // With no server set up, documents wait in the outbox instead of failing for good.
+    if configs.is_empty() {
+        return Ok(summary);
+    }
     let mut seen_jobs = HashSet::new();
 
     loop {

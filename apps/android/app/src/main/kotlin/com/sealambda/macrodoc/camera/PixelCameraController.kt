@@ -66,6 +66,8 @@ class PixelCameraController(
     companion object {
         private const val TAG = "PixelCameraController"
         const val AUTO_SHUTTER_DWELL_MS: Long = 450L
+        /** 200 Hz, matching iOS; faster needs the HIGH_SAMPLING_RATE_SENSORS permission. */
+        private const val GYRO_PERIOD_US: Int = 5_000
         const val ROI_SCALE_NUM: Int = 2
         const val ROI_SCALE_DEN: Int = 3 // 1 / 1.5 = 2/3 of full sensor dimensions
         const val MESH_FLOAT_COUNT: Int = 16 * 12 * 2
@@ -142,6 +144,7 @@ class PixelCameraController(
         val twoPageBookDetected: Boolean = false,
         val thumbTouchesInkMoat: Boolean = false,
         val marginThumbWarning: Boolean = false,
+        val waitingForNextPage: Boolean = false,
         val autoShutterDwellProgress: Float = 0f,
         val meshVerticesUv: FloatArray = FloatArray(0),
         val cameraActive: Boolean = false,
@@ -162,6 +165,7 @@ class PixelCameraController(
                 twoPageBookDetected == other.twoPageBookDetected &&
                 thumbTouchesInkMoat == other.thumbTouchesInkMoat &&
                 marginThumbWarning == other.marginThumbWarning &&
+                waitingForNextPage == other.waitingForNextPage &&
                 autoShutterDwellProgress == other.autoShutterDwellProgress &&
                 cameraActive == other.cameraActive &&
                 cameraError == other.cameraError
@@ -180,6 +184,7 @@ class PixelCameraController(
             result = 31 * result + postOisOmegaRadS.hashCode()
             result = 31 * result + autoShutterGreen.hashCode()
             result = 31 * result + marginThumbWarning.hashCode()
+            result = 31 * result + waitingForNextPage.hashCode()
             result = 31 * result + autoShutterDwellProgress.hashCode()
             result = 31 * result + meshVerticesUv.contentHashCode()
             result = 31 * result + cameraActive.hashCode()
@@ -232,7 +237,7 @@ class PixelCameraController(
 
     fun startImu() {
         sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { gyro ->
-            sensorManager.registerListener(this, gyro, SensorManager.SENSOR_DELAY_FASTEST)
+            sensorManager.registerListener(this, gyro, GYRO_PERIOD_US)
         }
         sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let { grav ->
             sensorManager.registerListener(this, grav, SensorManager.SENSOR_DELAY_GAME)
@@ -440,7 +445,8 @@ class PixelCameraController(
         val vfFocalPx =
             sensorProfile.resolveOutputFocalPx(
                 isMaxResStill = false,
-                cropWidthPx = sensorProfile.sensorActiveArray.width().toFloat(),
+                cropWidthPx =
+                    center15xCropRegion(sensorProfile.sensorActiveArray).width().toFloat(),
                 outputWidthPx = img.width.toFloat(),
                 latestFocalLengthMm = latestFocalLengthMm,
                 latestFocalPx = latestFocalPx,
@@ -524,6 +530,11 @@ class PixelCameraController(
                 camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                     addTarget(previewTarget)
                     addTarget(analysisTarget)
+                    // Frame exactly what the still captures; otherwise page edges are cut off.
+                    set(
+                        CaptureRequest.SCALER_CROP_REGION,
+                        center15xCropRegion(sensorProfile.sensorActiveArray),
+                    )
                     set(
                         CaptureRequest.CONTROL_AF_MODE,
                         CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
@@ -643,16 +654,14 @@ class PixelCameraController(
         builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_OFF)
         builder.set(CaptureRequest.NOISE_REDUCTION_MODE, CameraMetadata.NOISE_REDUCTION_MODE_OFF)
 
-        val roi = computeCenter15xRoi(sensorActiveArray.width(), sensorActiveArray.height())
-        builder.set(
-            CaptureRequest.SCALER_CROP_REGION,
-            Rect(
-                sensorActiveArray.left + roi.x,
-                sensorActiveArray.top + roi.y,
-                sensorActiveArray.left + roi.x + roi.width,
-                sensorActiveArray.top + roi.y + roi.height,
-            ),
-        )
+        builder.set(CaptureRequest.SCALER_CROP_REGION, center15xCropRegion(sensorActiveArray))
+    }
+
+    private fun center15xCropRegion(sensorArray: Rect): Rect {
+        val roi = computeCenter15xRoi(sensorArray.width(), sensorArray.height())
+        val left = sensorArray.left + roi.x
+        val top = sensorArray.top + roi.y
+        return Rect(left, top, left + roi.width, top + roi.height)
     }
 
     fun createStillImageReader(roiWidth: Int, roiHeight: Int, maxImages: Int = 2): ImageReader {
@@ -679,7 +688,7 @@ class PixelCameraController(
                     return false
                 }
         val scalars = FloatArray(8)
-        val flags = BooleanArray(4)
+        val flags = BooleanArray(5)
         val meshUv = FloatArray(MESH_FLOAT_COUNT)
         return try {
             val rc =
@@ -727,6 +736,7 @@ class PixelCameraController(
                     twoPageBookDetected = flags[1],
                     thumbTouchesInkMoat = flags[2],
                     marginThumbWarning = flags[3],
+                    waitingForNextPage = flags[4],
                     autoShutterDwellProgress = progress,
                     meshVerticesUv = meshUv,
                     cameraActive = true,

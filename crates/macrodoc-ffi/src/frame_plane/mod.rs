@@ -69,6 +69,11 @@ pub(crate) use surface::yuv_to_rgb8;
 
 const MACRODOC_ERR_INVALID_ARG: i32 = -2;
 const MACRODOC_ERR_INK_OVERLAP: i32 = -8;
+/// Rotation rate that counts as moving to another page, well above handheld tremor.
+const AUTO_SHUTTER_REARM_OMEGA_RAD_S: f32 = 0.5;
+/// Angular acceleration is averaged over about one cycle of 8-12 Hz hand tremor; between adjacent
+/// 5 ms samples, tremor and gyro noise alone exceed the 1.5 rad/s^2 gate.
+const ANGULAR_ACCEL_WINDOW_NS: u64 = 100_000_000;
 const THUMB_MAX_DIM: u32 = 240;
 const VF_W: u32 = 320;
 const VF_H: u32 = 240;
@@ -193,6 +198,17 @@ struct StoredPage {
     thumb_h: u32,
 }
 
+/// `true` after a photo, until the phone moves on from the captured page.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn waiting_for_next_page(engine_handle: u64) -> bool {
+    lock_unpoisoned(engine_registry())
+        .get(&engine_handle)
+        .is_some_and(|eng| {
+            !eng.auto_shutter_armed
+                .load(std::sync::atomic::Ordering::Relaxed)
+        })
+}
+
 pub(crate) fn resolve_ort_runtime_config() -> OrtRuntimeConfig {
     let mut cfg = OrtRuntimeConfig::from_env();
     if let Some(root) = crate::current_models_root() {
@@ -235,8 +251,8 @@ pub struct MacrodocEngineHandle {
     active_batch_session_id: Mutex<Option<u64>>,
     next_page_id: Mutex<u64>,
     tile_scheduler: Mutex<OutputTilePoolScheduler>,
-    /// Cleared when a page is captured and set again once the viewfinder leaves the green gate,
-    /// so a page that stays in view is not captured over and over.
+    /// Cleared when a page is captured and set again once the camera clearly leaves the page (or a
+    /// hand turns it), so hand tremor does not capture the same page over and over.
     auto_shutter_armed: AtomicBool,
     cv_sessions: Mutex<CachedCvSessions>,
     #[cfg(test)]
