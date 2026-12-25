@@ -26,7 +26,7 @@ Chosen option: **Option 1**. Unifying on `macrodoc_engine::page_pipeline` delete
 ### Consequences
 
 - Good, because `c_abi_and_bench_pipeline_emit_byte_identical_pdf` prevents silent divergence between offline tests and mobile builds.
-- Good, because `ort` arena shrinkage (`memory.enable_memory_arena_shrinkage = "cpu:0"` on `RunOptions`) releases transient inference peaks across all ONNX sessions.
+- Good, because `ort` arena shrinkage (`memory.enable_memory_arena_shrinkage = "cpu:0"` on `RunOptions`) releases transient inference peaks across all ONNX sessions except the text detector, which runs without an arena because the arena raised its peak by about 30 MiB on a Pixel 9a.
 - Bad, because band-streaming pipelines require strict row-order coordination between tile sampling, 256-row barcode/OCR stages, and `StreamingPdfA2bBuilder`.
 
 ### Verification Seam

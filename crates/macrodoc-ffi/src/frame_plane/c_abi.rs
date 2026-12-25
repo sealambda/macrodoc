@@ -596,7 +596,6 @@ pub unsafe extern "C" fn macrodoc_frame_plane_redewarp_page(
             page.profile,
         );
         page.grid = Arc::new(grid);
-        page.illum = Arc::new(illum);
         page.thumbnail_rgba = Some(Arc::new(thumb_rgba));
         page.thumb_w = thumb_w;
         page.thumb_h = thumb_h;
@@ -650,7 +649,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_map_page_thumbnail_rgba8(
                     [page.proxy_w, page.proxy_h],
                     [page.src_w, page.src_h],
                     &page.grid,
-                    &page.illum,
+                    &page.illumination(),
                     page.profile,
                 );
                 let new_arc = Arc::new(thumb_rgba);

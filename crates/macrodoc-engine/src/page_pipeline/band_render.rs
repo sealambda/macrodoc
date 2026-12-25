@@ -10,7 +10,9 @@ use macrodoc_imaging::tile_pipeline::{
     extract_nv12_window_rgb8, process_document_tile_source, process_document_tile_with_origin,
     run_parallel_jobs,
 };
-use macrodoc_imaging::{BackwardDisplacementGrid, PdfTextSpan, StreamingPdfA2bBuilder, TileRect};
+use macrodoc_imaging::{
+    BackwardDisplacementGrid, IlluminationGrid, PdfTextSpan, StreamingPdfA2bBuilder, TileRect,
+};
 use macrodoc_ml::{DecodedBarcode, decode_barcodes_with_consensus};
 use macrodoc_vault::{SpoolError, VolatileSpool};
 
@@ -96,13 +98,14 @@ fn assemble_spooled_rgb_window_for_band(
 pub(super) fn process_chunks_parallel(
     spool: &VolatileSpool,
     job: &PreparedPageJob,
+    illum: &Arc<IlluminationGrid>,
     band_rect: TileRect,
     chunk_rects: Vec<TileRect>,
 ) -> Result<Vec<ProcessedTileOutput>, PipelineError> {
     let src_w = job.src_w;
     let src_h = job.src_h;
     let grid = Arc::clone(&job.grid);
-    let illum = Arc::clone(&job.illum);
+    let illum = Arc::clone(illum);
     let enhancement = job.enhancement;
 
     match &job.source {
@@ -408,6 +411,7 @@ fn copy_chunk_output_into_strip(
 pub(super) fn process_page_direct_band_stream(
     rt: &mut PipelineRuntime<'_>,
     job: &PreparedPageJob,
+    illum: &Arc<IlluminationGrid>,
     tile_count: usize,
     pdf_builder: &mut StreamingPdfA2bBuilder,
 ) -> Result<PageStageResult, PipelineError> {
@@ -435,7 +439,7 @@ pub(super) fn process_page_direct_band_stream(
             height: band_h,
             halo_px: 12,
         };
-        let outputs = process_chunks_parallel(rt.spool, job, band_rect, chunk_rects)?;
+        let outputs = process_chunks_parallel(rt.spool, job, illum, band_rect, chunk_rects)?;
         let bh = band_h as usize;
         for out in &outputs {
             let px_area = (out.rect.width as f64) * (out.rect.height as f64);

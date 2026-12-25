@@ -30,7 +30,7 @@ use macrodoc_vault::{SpoolError, VolatileSpool};
 use crate::memory_governor::{GovernorError, MemoryGovernor};
 
 use band_render::process_page_direct_band_stream;
-use ocr_stage::{OcrLayoutSessions, process_page_with_ocr};
+use ocr_stage::{ocr_models_installed, process_page_with_ocr};
 
 pub use prepare::{
     build_page_illumination, downsample_rgb8_nearest, grid_in_proxy_space, prepare_page_from_rgb8,
@@ -177,7 +177,10 @@ pub struct PreparedPageJob {
     pub doc_h: u32,
     pub source: PageSource,
     pub grid: Arc<BackwardDisplacementGrid>,
-    pub illum: Arc<IlluminationGrid>,
+    /// Downsampled capture that `illumination` is rebuilt from, one page at a time.
+    pub proxy_rgb8: Arc<Vec<u8>>,
+    pub proxy_w: u32,
+    pub proxy_h: u32,
     pub profile: CaptureProfile,
     pub dpi: u32,
     pub enhancement: EnhancementParams,
@@ -189,6 +192,19 @@ pub struct PreparedPageJob {
     pub barcode_hint_bbox_norm: Option<[f32; 4]>,
     pub tag_id: u64,
     pub glare_occluded: bool,
+}
+
+impl PreparedPageJob {
+    fn illumination(&self) -> IlluminationGrid {
+        build_page_illumination(
+            &self.proxy_rgb8,
+            self.proxy_w,
+            self.proxy_h,
+            self.src_w,
+            self.src_h,
+            &self.grid,
+        )
+    }
 }
 
 pub struct PipelineRuntime<'a> {
@@ -258,8 +274,7 @@ pub fn execute_prepared_pipeline(
 
     rt.governor.admit_phase3_ocr()?;
 
-    let mut sessions = OcrLayoutSessions::load(ml_opts)?;
-    let ocr_models_active = sessions.ocr_active();
+    let ocr_models_active = ocr_models_installed(ml_opts)?;
 
     let mut pdf_builder = StreamingPdfA2bBuilder::new(&cfg.title);
     if let Some(ts) = cfg.timestamp_utc_secs {
@@ -284,10 +299,12 @@ pub fn execute_prepared_pipeline(
         all_boundaries_simple &= job.boundary_simple;
         let tile_rects = OutputTilePoolScheduler::compute_page_tiles(job.doc_w, job.doc_h);
 
+        let illum = Arc::new(job.illumination());
+
         let stage = if !ocr_models_active {
-            process_page_direct_band_stream(rt, job, tile_rects.len(), &mut pdf_builder)?
+            process_page_direct_band_stream(rt, job, &illum, tile_rects.len(), &mut pdf_builder)?
         } else {
-            process_page_with_ocr(rt, job, &tile_rects, &mut sessions, &mut pdf_builder)?
+            process_page_with_ocr(rt, job, &illum, &tile_rects, ml_opts, &mut pdf_builder)?
         };
         total_processed_tiles += stage.processed_tiles;
         decoded_barcodes.push(stage.decoded_barcode);

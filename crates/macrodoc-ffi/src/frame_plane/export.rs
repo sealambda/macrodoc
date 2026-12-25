@@ -56,7 +56,9 @@ pub(super) fn export_engine_batch(
                 doc_h: p.doc_h,
                 source: p.source.clone(),
                 grid: Arc::clone(&p.grid),
-                illum: Arc::clone(&p.illum),
+                proxy_rgb8: Arc::clone(&p.proxy_rgb8),
+                proxy_w: p.proxy_w,
+                proxy_h: p.proxy_h,
                 profile: p.profile,
                 dpi: 400,
                 enhancement: EnhancementParams {
@@ -147,7 +149,7 @@ pub(crate) fn export_active_batch_pipeline_output(
                     [p.proxy_w, p.proxy_h],
                     [p.src_w, p.src_h],
                     &p.grid,
-                    &p.illum,
+                    &p.illumination(),
                     p.profile,
                 );
                 p.thumbnail_rgba = Some(Arc::new(thumb_rgba));
