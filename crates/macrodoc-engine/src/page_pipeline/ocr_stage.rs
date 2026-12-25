@@ -4,14 +4,15 @@
 //! downsampling, figure exclusion masking, crop extraction/recognition, and OCR-backed PDF emission.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use macrodoc_imaging::{
-    PdfBuildError, PdfTextSpan, StreamingPdfA2bBuilder, StreamingPdfPageMeta, TILE_VALID_PX,
-    TileRect,
+    IlluminationGrid, PdfBuildError, PdfTextSpan, StreamingPdfA2bBuilder, StreamingPdfPageMeta,
+    TILE_VALID_PX, TileRect,
 };
 use macrodoc_ml::{
-    DOC_LAYOUT_STATIC_HW, DocLayoutSession, OcrDetSession, OcrPipelineError, OcrRecSession,
-    OcrToken, OrtRuntimeError, filter_figure_exclusions_against_ocr,
+    DOC_LAYOUT_STATIC_HW, DocLayoutSession, LayoutDetection, OcrDetSession, OcrPipelineError,
+    OcrRecSession, OcrToken, OrtRuntimeError, filter_figure_exclusions_against_ocr,
 };
 use macrodoc_vault::{AnonRamSlab, VolatileSpool};
 
@@ -179,40 +180,39 @@ impl StreamingChwAccumulator {
     }
 }
 
-pub(super) struct OcrLayoutSessions {
-    det: Option<OcrDetSession>,
-    rec: Option<OcrRecSession>,
-    layout: Option<DocLayoutSession>,
+/// `true` when the text detector and recognizer both load; `false` when they are not installed.
+pub(super) fn ocr_models_installed(ml_opts: &MlPipelineOptions) -> Result<bool, PipelineError> {
+    let loaded = OcrDetSession::load(&ml_opts.ort, None)
+        .map(drop)
+        .and_then(|()| {
+            OcrRecSession::load(&ml_opts.ort, ml_opts.ocr_session.clone(), None, None).map(drop)
+        });
+    match loaded {
+        Ok(()) => Ok(true),
+        Err(OcrPipelineError::ModelPackNotInstalled(_)) => Ok(false),
+        Err(other) => Err(PipelineError::Ocr(other)),
+    }
 }
 
-impl OcrLayoutSessions {
-    pub(super) fn load(ml_opts: &MlPipelineOptions) -> Result<Self, PipelineError> {
-        let det = match OcrDetSession::load(&ml_opts.ort, None) {
-            Ok(s) => Some(s),
-            Err(OcrPipelineError::ModelPackNotInstalled(_)) => None,
-            Err(other) => return Err(PipelineError::Ocr(other)),
-        };
-        let rec = match OcrRecSession::load(&ml_opts.ort, ml_opts.ocr_session.clone(), None, None) {
-            Ok(s) => Some(s),
-            Err(OcrPipelineError::ModelPackNotInstalled(_)) => None,
-            Err(other) => return Err(PipelineError::Ocr(other)),
-        };
-        let layout = match DocLayoutSession::load(&ml_opts.ort, None) {
-            Ok(s) => Some(s),
-            Err(OrtRuntimeError::ModelPackNotInstalled(_)) => None,
-            Err(other) => return Err(PipelineError::Ocr(OcrPipelineError::OrtRuntime(other))),
-        };
-        Ok(Self { det, rec, layout })
+/// Runs the optional layout model, returning no detections when it is not installed.
+fn detect_layout(
+    ml_opts: &MlPipelineOptions,
+    chw: &[f32],
+    doc_w: u32,
+    doc_h: u32,
+) -> Result<Vec<LayoutDetection>, PipelineError> {
+    match DocLayoutSession::load(&ml_opts.ort, None) {
+        Ok(mut layout) => layout.run(chw, doc_w, doc_h, 0.50),
+        Err(OrtRuntimeError::ModelPackNotInstalled(_)) => Ok(Vec::new()),
+        Err(other) => Err(other),
     }
-
-    pub(super) fn ocr_active(&self) -> bool {
-        self.det.is_some() && self.rec.is_some()
-    }
+    .map_err(|e| PipelineError::Ocr(OcrPipelineError::OrtRuntime(e)))
 }
 
 fn spool_page_tiles_for_ocr(
     rt: &mut PipelineRuntime<'_>,
     job: &PreparedPageJob,
+    illum: &Arc<IlluminationGrid>,
     tile_rects: &[TileRect],
     page_tile_guard: &mut SpoolHandlesGuard<'_>,
 ) -> Result<(Vec<SpooledTileEntry>, f32, f32, bool), PipelineError> {
@@ -238,7 +238,7 @@ fn spool_page_tiles_for_ocr(
             halo_px: 12,
         };
         let _slot = rt.tile_scheduler.acquire_slot();
-        let outputs = process_chunks_parallel(rt.spool, job, band_rect, row_tiles)?;
+        let outputs = process_chunks_parallel(rt.spool, job, illum, band_rect, row_tiles)?;
         for cpu_out in outputs {
             let px_area = (cpu_out.rect.width as f64) * (cpu_out.rect.height as f64);
             max_bg_residual = max_bg_residual.max(cpu_out.stats.max_bg_residual);
@@ -394,22 +394,21 @@ fn recognize_ocr_crops(
 pub(super) fn process_page_with_ocr(
     rt: &mut PipelineRuntime<'_>,
     job: &PreparedPageJob,
+    illum: &Arc<IlluminationGrid>,
     tile_rects: &[TileRect],
-    sessions: &mut OcrLayoutSessions,
+    ml_opts: &MlPipelineOptions,
     pdf_builder: &mut StreamingPdfA2bBuilder,
 ) -> Result<PageStageResult, PipelineError> {
     let w_usize = job.doc_w as usize;
     let mut page_tile_guard = SpoolHandlesGuard::new(rt.spool);
     let (spooled_tiles, max_bg_residual, achromatic_fraction, colored_text) =
-        spool_page_tiles_for_ocr(rt, job, tile_rects, &mut page_tile_guard)?;
+        spool_page_tiles_for_ocr(rt, job, illum, tile_rects, &mut page_tile_guard)?;
     let processed_tiles = spooled_tiles.len();
 
     let mut row_cache = TileRowReadCache::new();
-    let mut layout_acc = sessions
-        .layout
-        .as_ref()
-        .map(|_| StreamingChwAccumulator::new(DOC_LAYOUT_STATIC_HW.1, DOC_LAYOUT_STATIC_HW.0));
-    let mut det_acc = Some(StreamingChwAccumulator::new(960, 960));
+    let mut layout_acc =
+        StreamingChwAccumulator::new(DOC_LAYOUT_STATIC_HW.1, DOC_LAYOUT_STATIC_HW.0);
+    let mut det_acc = StreamingChwAccumulator::new(960, 960);
 
     let max_band_px = w_usize * (STREAM_BAND_ROWS.min(job.doc_h) as usize);
     let mut scratch_rgb = vec![0u8; max_band_px * 3];
@@ -435,12 +434,8 @@ pub(super) fn process_page_with_ocr(
             band_rgb,
             band_mask,
         )?;
-        if let Some(acc) = layout_acc.as_mut() {
-            acc.ingest_band(band_rgb, job.doc_w, job.doc_h, y_start, band_h);
-        }
-        if let Some(acc) = det_acc.as_mut() {
-            acc.ingest_band(band_rgb, job.doc_w, job.doc_h, y_start, band_h);
-        }
+        layout_acc.ingest_band(band_rgb, job.doc_w, job.doc_h, y_start, band_h);
+        det_acc.ingest_band(band_rgb, job.doc_w, job.doc_h, y_start, band_h);
         barcode_scanner.ingest_band(band_rgb, w_usize, y_start, band_h);
         y_start += band_h;
     }
@@ -448,33 +443,32 @@ pub(super) fn process_page_with_ocr(
     let found_barcode = barcode_scanner
         .finish_and_decode()
         .or_else(|| job.source_barcode.clone());
-    let mut figure_exclusions: Vec<[u32; 4]> = Vec::new();
     let mut page_tokens: Vec<OcrToken> = Vec::new();
     let mut page_plain_text = String::new();
     let mut page_text_spans = job.extra_text_spans.clone();
 
-    if let (Some(det), Some(rec), Some(det_chw)) =
-        (sessions.det.as_mut(), sessions.rec.as_mut(), det_acc.take())
-    {
-        let ocr_boxes = det.detect_boxes_from_chw_960(&det_chw.chw, job.doc_w, job.doc_h, 0.30)?;
-        if let (Some(layout), Some(layout_chw)) = (sessions.layout.as_mut(), layout_acc.take()) {
-            let dets = layout
-                .run(&layout_chw.chw, job.doc_w, job.doc_h, 0.50)
-                .map_err(|e| PipelineError::Ocr(OcrPipelineError::OrtRuntime(e)))?;
-            figure_exclusions = filter_figure_exclusions_against_ocr(&dets, &ocr_boxes);
-        }
-        if !ocr_boxes.is_empty() {
-            let crops = extract_ocr_crops_from_bands(
-                rt.spool,
-                &spooled_tiles,
-                &mut row_cache,
-                job,
-                &ocr_boxes,
-                (&mut scratch_rgb, &mut scratch_mask),
-            )?;
-            (page_plain_text, page_tokens) =
-                recognize_ocr_crops(rec, job, &ocr_boxes, crops, &mut page_text_spans)?;
-        }
+    // One model is resident at a time, and no decrypted tiles while the detector peaks.
+    row_cache = TileRowReadCache::new();
+    let ocr_boxes = OcrDetSession::load(&ml_opts.ort, None)?.detect_boxes_from_chw_960(
+        det_acc.chw,
+        job.doc_w,
+        job.doc_h,
+        0.30,
+    )?;
+    let layout = detect_layout(ml_opts, &layout_acc.chw, job.doc_w, job.doc_h)?;
+    let figure_exclusions = filter_figure_exclusions_against_ocr(&layout, &ocr_boxes);
+    if !ocr_boxes.is_empty() {
+        let crops = extract_ocr_crops_from_bands(
+            rt.spool,
+            &spooled_tiles,
+            &mut row_cache,
+            job,
+            &ocr_boxes,
+            (&mut scratch_rgb, &mut scratch_mask),
+        )?;
+        let mut rec = OcrRecSession::load(&ml_opts.ort, ml_opts.ocr_session.clone(), None, None)?;
+        (page_plain_text, page_tokens) =
+            recognize_ocr_crops(&mut rec, job, &ocr_boxes, crops, &mut page_text_spans)?;
     }
 
     if let Some(ref bc) = found_barcode {

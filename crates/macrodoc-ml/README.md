@@ -11,7 +11,7 @@ Offline `ONNX Runtime` execution, LM-free `PP-OCRv5` calibrated `CTC` decoding, 
 
 | Module | Responsibility | Key Invariant |
 | :--- | :--- | :--- |
-| `ort_runtime` | Dynamic `ort` (`default-features = false`) loader, `DocSeg`, `UVDoc`, and `PP-DocLayout-S` runners | Sets `memory.enable_memory_arena_shrinkage = "cpu:0"` on every run; geometric fallback when `DocSeg` is absent |
+| `ort_runtime` | Dynamic `ort` (`default-features = false`) loader, `DocSeg`, `UVDoc`, and `PP-DocLayout-S` runners | Sets `memory.enable_memory_arena_shrinkage = "cpu:0"` on every run except the text detector, which has no arena; geometric fallback when `DocSeg` is absent |
 | `ocr_pipeline` | `PP-OCRv5_mobile_det` and `PP-OCRv5_mobile_rec` greedy visual `CTC` decoding | Temperature scaling (`T > 1`), zero language-model auto-correction, lazy two-perturbation consensus |
 | `barcode_gate` | `rxing` (`default-features = false`) multi-scanline decoder across 1D/2D barcode formats | Requires `>= 3` agreeing scan lines on checksum-free 1D barcodes |
 | `grounded_validators` | Whole-batch arithmetic, check-digit (`IBAN`, `Luhn`, `GS1`, `ICAO 9303`), and date extraction | Represents every extracted value as an exact `[token_start, token_end]` OCR pointer |

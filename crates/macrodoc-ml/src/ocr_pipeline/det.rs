@@ -4,21 +4,17 @@
 //! reading-order box extraction.
 
 use macrodoc_imaging::Sha256Digest;
-use ort::session::{RunOptions, Session};
+use ort::session::Session;
 use ort::value::Tensor;
 
 use crate::model_registry::OnnxModelKind;
-use crate::ort_runtime::{
-    DEFAULT_ARENA_SHRINKAGE_SPEC, OrtRuntimeConfig, load_verified_onnx_session_from_root,
-    make_arena_shrinkage_run_options,
-};
+use crate::ort_runtime::{OrtRuntimeConfig, load_verified_onnx_session_from_root};
 
 use super::{OCR_DET_INPUT_HW, OcrPipelineError, map_ort_err};
 
 /// Real `ort::Session` runner for `PP-OCRv5_mobile_det` (`[1, 3, 960, 960]` `f32`).
 pub struct OcrDetSession {
     session: Session,
-    run_options: RunOptions,
 }
 
 impl OcrDetSession {
@@ -33,12 +29,7 @@ impl OcrDetSession {
             expected_sha256,
         )
         .map_err(map_ort_err)?;
-        let run_options =
-            make_arena_shrinkage_run_options(DEFAULT_ARENA_SHRINKAGE_SPEC).map_err(map_ort_err)?;
-        Ok(Self {
-            session,
-            run_options,
-        })
+        Ok(Self { session })
     }
 
     /// Runs `PP-OCRv5_mobile_det` on `[1, 3, 960, 960]` `[0, 1]` RGB CHW `f32`, applying
@@ -46,7 +37,7 @@ impl OcrDetSession {
     /// unclipped text bounding boxes in `[0..page_w, 0..page_h]` reading order.
     pub fn detect_boxes_from_chw_960(
         &mut self,
-        rgb_chw_960: &[f32],
+        mut chw_960: Vec<f32>,
         page_w: u32,
         page_h: u32,
         prob_threshold: f32,
@@ -54,33 +45,32 @@ impl OcrDetSession {
         let (h, w) = OCR_DET_INPUT_HW;
         let plane = h * w;
         let expected_len = 3 * plane;
-        if rgb_chw_960.len() != expected_len {
+        if chw_960.len() != expected_len {
             return Err(OcrPipelineError::OrtConfig(format!(
                 "PP-OCRv5_mobile_det expected {expected_len} floats, got {}",
-                rgb_chw_960.len()
+                chw_960.len()
             )));
         }
 
         // Convert [0,1] RGB CHW -> ImageNet-normalized BGR CHW (`PaddleOCR DetResize + NormalizeImage`).
         // `PP-OCRv5_mobile_det` inference.yml defines mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]
         // on BGR channels (b=c0, g=c1, r=c2).
-        let mut det_bgr = vec![0.0f32; expected_len];
         let means = [0.485f32, 0.456f32, 0.406f32];
         let stds = [0.229f32, 0.224f32, 0.225f32];
         for i in 0..plane {
-            let r = rgb_chw_960[i];
-            let g = rgb_chw_960[plane + i];
-            let b = rgb_chw_960[2 * plane + i];
-            det_bgr[i] = (b - means[0]) / stds[0];
-            det_bgr[plane + i] = (g - means[1]) / stds[1];
-            det_bgr[2 * plane + i] = (r - means[2]) / stds[2];
+            let r = chw_960[i];
+            let g = chw_960[plane + i];
+            let b = chw_960[2 * plane + i];
+            chw_960[i] = (b - means[0]) / stds[0];
+            chw_960[plane + i] = (g - means[1]) / stds[1];
+            chw_960[2 * plane + i] = (r - means[2]) / stds[2];
         }
 
-        let input_tensor = Tensor::<f32>::from_array(([1usize, 3, h, w], det_bgr))
+        let input_tensor = Tensor::<f32>::from_array(([1usize, 3, h, w], chw_960))
             .map_err(|e| OcrPipelineError::OrtConfig(format!("{e}")))?;
         let outputs = self
             .session
-            .run_with_options(ort::inputs![input_tensor], &self.run_options)
+            .run(ort::inputs![input_tensor])
             .map_err(|e| OcrPipelineError::OrtConfig(format!("{e}")))?;
         if outputs.len() == 0 {
             return Ok(Vec::new());

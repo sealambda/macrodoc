@@ -45,7 +45,7 @@ fn recognize_page_with_ort(
 ) -> Result<(String, Vec<OcrToken>), String> {
     let det_chw = resize_rgb8_to_chw_f32(rgb8, width_px, height_px, 960, 960);
     let boxes = det
-        .detect_boxes_from_chw_960(&det_chw, width_px, height_px, 0.30)
+        .detect_boxes_from_chw_960(det_chw, width_px, height_px, 0.30)
         .map_err(|e| format!("OCR det failed: {e}"))?;
     let mut ocr_text = String::new();
     let mut ocr_tokens = Vec::new();

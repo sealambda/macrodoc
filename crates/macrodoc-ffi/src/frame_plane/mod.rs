@@ -31,7 +31,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::lock_unpoisoned;
 
 use macrodoc_engine::MemoryGovernor;
-use macrodoc_engine::page_pipeline::PageSource;
+use macrodoc_engine::page_pipeline::{PageSource, build_page_illumination};
 use macrodoc_imaging::arap_solver::{
     ArapConfig, ArapInputMesh, ArapSolveResult, solve_piecewise_arap,
 };
@@ -182,12 +182,11 @@ struct StoredPage {
     source_barcode: Option<DecodedBarcode>,
     barcode_hint_bbox_norm: Option<[f32; 4]>,
     source: PageSource,
-    proxy_rgb8: Vec<u8>,
+    proxy_rgb8: Arc<Vec<u8>>,
     proxy_w: u32,
     proxy_h: u32,
     mesh: ArapInputMesh,
     grid: Arc<BackwardDisplacementGrid>,
-    illum: Arc<IlluminationGrid>,
     min_det_j: f32,
     boundary_simple: bool,
     profile: CaptureProfile,
@@ -196,6 +195,19 @@ struct StoredPage {
     thumbnail_rgba: Option<Arc<Vec<u8>>>,
     thumb_w: u32,
     thumb_h: u32,
+}
+
+impl StoredPage {
+    fn illumination(&self) -> IlluminationGrid {
+        build_page_illumination(
+            &self.proxy_rgb8,
+            self.proxy_w,
+            self.proxy_h,
+            self.src_w,
+            self.src_h,
+            &self.grid,
+        )
+    }
 }
 
 /// `true` after a photo, until the phone moves on from the captured page.

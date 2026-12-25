@@ -200,14 +200,6 @@ pub fn prepare_page_from_rgb8(
     };
     let proxy_rgb8 =
         downsample_rgb8_nearest(page.raw_rgb8, page.width, page.height, proxy_w, proxy_h);
-    let illum = build_page_illumination(
-        &proxy_rgb8,
-        proxy_w,
-        proxy_h,
-        page.width,
-        page.height,
-        &grid,
-    );
 
     Ok(PreparedPageJob {
         src_w: page.width,
@@ -216,7 +208,9 @@ pub fn prepare_page_from_rgb8(
         doc_h,
         source,
         grid: Arc::new(grid),
-        illum: Arc::new(illum),
+        proxy_rgb8: Arc::new(proxy_rgb8),
+        proxy_w,
+        proxy_h,
         profile: cfg.profile,
         dpi: cfg.dpi,
         enhancement: cfg.enhancement,

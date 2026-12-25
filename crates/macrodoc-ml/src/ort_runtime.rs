@@ -256,8 +256,23 @@ pub fn load_verified_onnx_session_from_root(
     // has an unknown dimension. It then runs the kernel with a channel count of -1 and reads past
     // the buffer (issue #14). `ppocrv5_mobile_rec.onnx` is opset 7 with dynamic dimensions, so it
     // runs on the CPU EP until the bundled ONNX Runtime rejects such nodes.
-    let use_xnnpack = !matches!(model, OnnxModelKind::PpOcrV5MobileRec);
-    let mut builder = configure_ort_session_builder(&env, cfg.intra_threads, use_xnnpack)?;
+    // The text detector's activations peak at ~110 MiB. The arena and the XNNPACK EP each add
+    // ~30 MiB to that, or keep it resident after the run, without making it faster on a Pixel 9a.
+    let is_det = matches!(model, OnnxModelKind::PpOcrV5MobileDet);
+    let is_rec = matches!(model, OnnxModelKind::PpOcrV5MobileRec);
+    let use_xnnpack = !is_det && !is_rec;
+    // Text recognition dominates a save: four threads take 1.0 s where two take 1.57 s (Pixel 9a).
+    let intra_threads = if is_rec && cfg!(target_os = "android") {
+        4
+    } else {
+        cfg.intra_threads
+    };
+    let mut builder = configure_ort_session_builder(&env, intra_threads, use_xnnpack)?;
+    if is_det {
+        builder = builder
+            .with_execution_providers([ort::ep::CPU::default().with_arena_allocator(false).build()])
+            .map_err(|e| OrtRuntimeError::Ort(format!("{e}")))?;
+    }
     builder
         .commit_from_file(verified_path)
         .map_err(|e| OrtRuntimeError::Ort(format!("{e}")))
