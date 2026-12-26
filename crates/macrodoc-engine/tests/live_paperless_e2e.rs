@@ -28,7 +28,7 @@ use macrodoc_imaging::{CaptureProfile, DocUlid, EnhancementParams, PixelFormat, 
 use macrodoc_ml::{ExtractionStatus, validate_gs1_mod10};
 use macrodoc_vault::VaultSessionKeyring;
 use macrodoc_vault::{
-    ArtifactKind, CasStore, NewDocumentRecord, NewPageRecord, VolatileSpool,
+    ArtifactKind, CasStore, DocumentOrigin, NewDocumentRecord, NewPageRecord, VolatileSpool,
     encode_webp_preview_lossless, insert_document_aligned, open_vault_db,
 };
 use reqwest::Client;
@@ -432,14 +432,17 @@ fn commit_document_to_vault(
             doc_date: doc_date.to_owned(),
             correspondent_name: None,
             doc_type_name: None,
-            tags_flat: OCR_PENDING_TAG.to_owned(),
+            tags: vec![OCR_PENDING_TAG.to_owned()],
             asn: None,
             pdf_sha256: pdf_commit.sha256.to_hex(),
-            sidecar_sha256: None,
+            origin: DocumentOrigin::Scan,
+            has_embedded_af: true,
+            has_digital_sig: false,
+            sync_filename_stem: Some(format!("{doc_date}_paperless-e2e-scan")),
             extracted_kv_text: String::new(),
             pages: vec![NewPageRecord {
                 page_num: 1,
-                preview_sha256: preview_commit.sha256.to_hex(),
+                preview_sha256: Some(preview_commit.sha256.to_hex()),
                 ocr_json_sha256: ocr_commit.sha256.to_hex(),
                 ocr_plain_text: String::new(),
             }],

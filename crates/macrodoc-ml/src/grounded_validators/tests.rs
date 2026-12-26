@@ -123,7 +123,9 @@ fn adversarial_confusable_digits_and_corrupted_checksums_100pct_precision() {
         );
         assert_eq!(
             res.normalized_value,
-            Some(NormalizedFieldValue::IsoDate(expected_iso.into()))
+            Some(NormalizedFieldValue::IsoDate {
+                value: expected_iso.into(),
+            })
         );
     }
 
@@ -248,7 +250,9 @@ fn batch_multi_witness_arithmetic_european_formats_and_candidate_prefill() {
     assert_eq!(date1.status, ExtractionStatus::CandidatePrefill);
     assert_eq!(
         date1.normalized_value,
-        Some(NormalizedFieldValue::IsoDate("2026-12-25".to_owned()))
+        Some(NormalizedFieldValue::IsoDate {
+            value: "2026-12-25".to_owned(),
+        })
     );
 
     // 2. European base + VAT == total
@@ -471,9 +475,9 @@ fn space_grouped_european_iban_extracts_as_verified_span() {
     assert_eq!(iban.verbatim_ocr_text, "DE89 3704 0044 0532 0130 00");
     assert_eq!(
         iban.normalized_value,
-        Some(NormalizedFieldValue::Identifier(
-            "DE89370400440532013000".to_owned()
-        ))
+        Some(NormalizedFieldValue::Identifier {
+            value: "DE89370400440532013000".to_owned(),
+        })
     );
     assert_eq!(iban.validator_proof, "ISO13616_MOD97_10");
 }

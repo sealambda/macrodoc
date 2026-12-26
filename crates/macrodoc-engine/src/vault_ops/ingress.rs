@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use macrodoc_imaging::DocUlid;
 use macrodoc_vault::{
-    ArtifactKind, CasStore, HpkeKeypair, NewDocumentRecord, NewPageRecord,
+    ArtifactKind, CasStore, DocumentOrigin, HpkeKeypair, NewDocumentRecord, NewPageRecord,
     encode_webp_preview_lossless, insert_document_aligned, open_vault_db,
 };
 use zeroize::Zeroizing;
@@ -132,24 +132,29 @@ fn ingest_single_hpke_pdf(
         .map_err(|e| VaultOpError::Unavailable(format!("CAS ocr: {e}")))?;
     let doc_id = DocUlid::new().to_string();
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let slug = slugify_title(name);
+    let doc_date = utc_date_iso(now_ms / 1000);
     let _ = insert_document_aligned(
         &mut conn,
         &NewDocumentRecord {
             doc_id,
             batch_uuid: None,
             title: format!("Imported {name}"),
-            slug: slugify_title(name),
-            doc_date: utc_date_iso(now_ms / 1000),
+            slug: slug.clone(),
+            doc_date: doc_date.clone(),
             correspondent_name: None,
             doc_type_name: None,
-            tags_flat: OCR_PENDING_TAG.to_owned(),
+            tags: vec![OCR_PENDING_TAG.to_owned()],
             asn: None,
             pdf_sha256: pdf_c.sha256.to_hex(),
-            sidecar_sha256: None,
+            origin: DocumentOrigin::ImportPdf,
+            has_embedded_af: false,
+            has_digital_sig: false,
+            sync_filename_stem: Some(format!("{doc_date}_{slug}")),
             extracted_kv_text: String::new(),
             pages: vec![NewPageRecord {
                 page_num: 1,
-                preview_sha256: prev_c.sha256.to_hex(),
+                preview_sha256: Some(prev_c.sha256.to_hex()),
                 ocr_json_sha256: ocr_c.sha256.to_hex(),
                 ocr_plain_text: String::new(),
             }],

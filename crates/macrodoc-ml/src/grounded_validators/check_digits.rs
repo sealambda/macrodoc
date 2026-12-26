@@ -128,7 +128,7 @@ pub fn validate_date_token(
         verbatim_ocr_text: verbatim.to_owned(),
         min_char_ocr_confidence: min_conf,
         glare_or_crease_hazard: false,
-        normalized_value: Some(NormalizedFieldValue::IsoDate(iso)),
+        normalized_value: Some(NormalizedFieldValue::IsoDate { value: iso }),
         validator_proof: proof.into(),
     };
 
@@ -326,7 +326,9 @@ pub fn extract_barcode_field(barcode: &DecodedBarcode, page_index: usize) -> Gro
             verbatim_ocr_text: payload.to_owned(),
             min_char_ocr_confidence: if barcode.parity_verified { 1.0 } else { 0.0 },
             glare_or_crease_hazard: false,
-            normalized_value: valid.then(|| NormalizedFieldValue::Identifier(payload.to_owned())),
+            normalized_value: valid.then(|| NormalizedFieldValue::Identifier {
+                value: payload.to_owned(),
+            }),
             validator_proof: if valid {
                 format!("GS1_MOD10_{}", barcode.symbology)
             } else {
@@ -350,7 +352,9 @@ pub fn extract_barcode_field(barcode: &DecodedBarcode, page_index: usize) -> Gro
             glare_or_crease_hazard: false,
             normalized_value: barcode
                 .parity_verified
-                .then(|| NormalizedFieldValue::Identifier(payload.to_owned())),
+                .then(|| NormalizedFieldValue::Identifier {
+                    value: payload.to_owned(),
+                }),
             validator_proof: format!(
                 "RXING_{}_CONSENSUS_{}",
                 barcode.symbology, barcode.scanline_agreement_count
@@ -424,7 +428,7 @@ pub(super) fn try_extract_date_field(
                 verbatim_ocr_text: slice.to_owned(),
                 min_char_ocr_confidence: min_conf,
                 glare_or_crease_hazard: false,
-                normalized_value: Some(NormalizedFieldValue::IsoDate(iso)),
+                normalized_value: Some(NormalizedFieldValue::IsoDate { value: iso }),
                 validator_proof: "UNVERIFIED_KEYWORD_PREFILL".to_owned(),
             });
         }
@@ -454,7 +458,7 @@ pub(super) fn try_extract_date_field(
             verbatim_ocr_text: tok.text.clone(),
             min_char_ocr_confidence: tok.min_char_confidence,
             glare_or_crease_hazard: hazard,
-            normalized_value: Some(NormalizedFieldValue::IsoDate(iso)),
+            normalized_value: Some(NormalizedFieldValue::IsoDate { value: iso }),
             validator_proof: "ISO8601_CAL".to_owned(),
         });
     }
@@ -538,7 +542,7 @@ pub(super) fn try_extract_iban_field(
                     verbatim_ocr_text: verbatim.to_owned(),
                     min_char_ocr_confidence: min_conf,
                     glare_or_crease_hazard: span_hazard,
-                    normalized_value: Some(NormalizedFieldValue::Identifier(compact)),
+                    normalized_value: Some(NormalizedFieldValue::Identifier { value: compact }),
                     validator_proof: "ISO13616_MOD97_10".to_owned(),
                 },
                 end_idx,

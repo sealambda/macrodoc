@@ -23,6 +23,7 @@ use crate::hpke_ingress::HpkeKeypair;
 pub const UNLOCKED_APP_SWITCH_GRACE: Duration = Duration::from_secs(15);
 
 const OUTBOX_JOB_WRAP_INFO: &[u8] = b"macrodoc.v2.outbox.job_wrap";
+const OUTBOX_META_SEAL_INFO: &[u8] = b"macrodoc.v1.outbox.meta.seal";
 
 /// Keychain hardware protection tier (`WhenUnlocked` vs. `AfterFirstUnlock`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +147,69 @@ pub fn unwrap_outbox_job_key(
     let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(pt);
     Ok(out)
+}
+
+/// Seals per-job sync metadata under a domain-separated HKDF subkey derived from `k_job`
+/// (`OUTBOX_META_SEAL_INFO`, never reusing raw `k_job` across `MDOCSTR2` and AES-256-GCM).
+pub fn seal_outbox_job_meta(
+    k_job: &[u8; 32],
+    job_id: &str,
+    plaintext: &[u8],
+) -> Result<Vec<u8>, KeystoreError> {
+    let hk = Hkdf::<Sha256>::new(None, k_job);
+    let mut meta_key = Zeroizing::new([0u8; 32]);
+    hk.expand(OUTBOX_META_SEAL_INFO, meta_key.as_mut())
+        .map_err(|_| KeystoreError::CryptoFailed("outbox meta HKDF expand failed".into()))?;
+
+    let mut iv = [0u8; 12];
+    SysRng
+        .try_fill_bytes(&mut iv)
+        .map_err(|_| KeystoreError::RngFailed)?;
+    let unbound = UnboundKey::new(&AES_256_GCM, meta_key.as_ref())
+        .map_err(|_| KeystoreError::CryptoFailed("outbox meta seal key".into()))?;
+    let key = LessSafeKey::new(unbound);
+    let mut out = Vec::with_capacity(12 + plaintext.len() + 16);
+    out.extend_from_slice(&iv);
+    out.extend_from_slice(plaintext);
+    let tag = key
+        .seal_in_place_separate_tag(
+            AwsNonce::assume_unique_for_key(iv),
+            Aad::from(job_id.as_bytes()),
+            &mut out[12..],
+        )
+        .map_err(|_| KeystoreError::CryptoFailed("outbox meta seal failed".into()))?;
+    out.extend_from_slice(tag.as_ref());
+    Ok(out)
+}
+
+/// Unseals per-job sync metadata previously sealed with [`seal_outbox_job_meta`].
+pub fn open_outbox_job_meta(
+    k_job: &[u8; 32],
+    job_id: &str,
+    sealed: &[u8],
+) -> Result<Vec<u8>, KeystoreError> {
+    if sealed.len() < 12 + 16 {
+        return Err(KeystoreError::UnwrapFailed);
+    }
+    let hk = Hkdf::<Sha256>::new(None, k_job);
+    let mut meta_key = Zeroizing::new([0u8; 32]);
+    hk.expand(OUTBOX_META_SEAL_INFO, meta_key.as_mut())
+        .map_err(|_| KeystoreError::UnwrapFailed)?;
+
+    let unbound = UnboundKey::new(&AES_256_GCM, meta_key.as_ref())
+        .map_err(|_| KeystoreError::UnwrapFailed)?;
+    let key = LessSafeKey::new(unbound);
+    let mut iv = [0u8; 12];
+    iv.copy_from_slice(&sealed[..12]);
+    let mut buf = Zeroizing::new(sealed[12..].to_vec());
+    let pt = key
+        .open_in_place(
+            AwsNonce::assume_unique_for_key(iv),
+            Aad::from(job_id.as_bytes()),
+            &mut buf,
+        )
+        .map_err(|_| KeystoreError::UnwrapFailed)?;
+    Ok(pt.to_vec())
 }
 
 /// Encodes a public key or token as unpadded URL-safe Base64.
@@ -705,6 +769,30 @@ mod tests {
         assert_eq!(
             ring2.raw_memory_snapshots(),
             ([0u8; 32], [0u8; 32], [0u8; 32])
+        );
+    }
+
+    #[test]
+    fn outbox_job_meta_hkdf_subkey_seals_opens_and_binds_job_id() {
+        let k_job = [0x42u8; 32];
+        let pt =
+            br#"{"title":"Cafe","doc_date":"2026-12-16","tags":["macrodoc:ocr-review-needed"]}"#;
+        let sealed = seal_outbox_job_meta(&k_job, "job-01", pt).unwrap();
+        assert_eq!(open_outbox_job_meta(&k_job, "job-01", &sealed).unwrap(), pt);
+        assert_eq!(
+            open_outbox_job_meta(&k_job, "job-02", &sealed),
+            Err(KeystoreError::UnwrapFailed)
+        );
+        assert_eq!(
+            open_outbox_job_meta(&[0x43u8; 32], "job-01", &sealed),
+            Err(KeystoreError::UnwrapFailed)
+        );
+        let mut tampered = sealed;
+        let last = tampered.len() - 1;
+        tampered[last] ^= 0x01;
+        assert_eq!(
+            open_outbox_job_meta(&k_job, "job-01", &tampered),
+            Err(KeystoreError::UnwrapFailed)
         );
     }
 

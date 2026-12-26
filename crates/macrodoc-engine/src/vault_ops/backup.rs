@@ -119,8 +119,17 @@ pub fn restore_recovery_backup(
 
     let move_result: Result<(RestoredBackupMeta, VaultSessionKeyring), VaultOpError> = (|| {
         let vault_uuid = parse_uuid_16(&restored.manifest.vault_uuid)?;
+        let mut kv = macrodoc_vault::random_bytes_32()
+            .map_err(|e| VaultOpError::Unavailable(e.to_string()))?;
+        kv.copy_from_slice(restored.k_vault.as_ref());
+        let keyring = VaultSessionKeyring::unlock(vault_uuid, kv);
 
         if let Some(ref staged_db) = restored.staged_vault_db {
+            // A backup that this build cannot open must not replace the current vault.
+            let k_db = keyring.k_db().map_err(|_| VaultOpError::VaultLocked)?;
+            open_vault_db(staged_db, k_db)
+                .map_err(|e| VaultOpError::Unavailable(format!("open restored db: {e}")))?;
+
             let db_dir = vault_root.join("db");
             std::fs::create_dir_all(&db_dir)
                 .map_err(|e| VaultOpError::Unavailable(format!("create db dir: {e}")))?;
@@ -157,11 +166,6 @@ pub fn restore_recovery_backup(
             std::fs::rename(staged_path, &target)
                 .map_err(|e| VaultOpError::Unavailable(format!("install cas blob: {e}")))?;
         }
-
-        let mut kv = macrodoc_vault::random_bytes_32()
-            .map_err(|e| VaultOpError::Unavailable(e.to_string()))?;
-        kv.copy_from_slice(restored.k_vault.as_ref());
-        let keyring = VaultSessionKeyring::unlock(vault_uuid, kv);
 
         let meta = RestoredBackupMeta {
             vault_uuid_hex: format_uuid_hex(&vault_uuid),

@@ -17,7 +17,7 @@ Authenticated streaming encryption (`MDOCSTR2`), `RFC 9180` `HPKE` ingress (`MDO
 | `recovery_backup` | Constant-RAM streaming `MDOCBAK1` (`tar` + `zstd` + `MDOCSTR2`) export and restore | Recovers vault keys and CAS blobs after Keychain loss (`errSecItemNotFound`) |
 | `spool` | `512 MiB`-capped encrypted overflow spool and `16 KiB` page-aligned anonymous RAM slabs | Startup sweeps crash-leftover `spool_*.mdocstr*` files automatically |
 | `cas` | Crash-safe two-phase content-addressed blob store with startup orphan sweep | Atomic rename commits; verifies stored blob SHA-256 on open |
-| `db` / `search` | `SQLCipher` v2 schema (`kdf_iter = 1`), lossless WebP thumbnails, and `FTS5` + trigram `RRF` search | `batch_uuid`-idempotent document writes and sanitized `FTS5` queries |
+| `db` / `search` | `SQLCipher` v3 schema (`kdf_iter = 1`), lossless WebP thumbnails, and `FTS5` + trigram `RRF` search | `batch_uuid`-idempotent document writes and sanitized `FTS5` queries |
 | `sqlcipher_provider` | `aws-lc-rs` crypto provider registration for non-Apple `SQLCipher` targets | Zero `OpenSSL` linkage across Android, Linux, and macOS |
 
 ## Key Contracts and Non-Goals

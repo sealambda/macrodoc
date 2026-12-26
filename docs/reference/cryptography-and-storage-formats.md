@@ -22,9 +22,10 @@ This reference specifies the on-disk encrypted formats, key hierarchy, `SQLCiphe
 | **`MDOCHPK1`** (`hpke_ingress.rs` & `CryptoKit.HPKE`) | `RFC 9180` `DHKEM(X25519, HKDF-SHA256)`, `HKDF-SHA256`, `ChaCha20-Poly1305` | Constant-RAM `64 KiB` chunk framing with truncated-chunk rejection | Share-extension imports and locked-screen sync ACK receipts (`staged_ingress/*.hpke`) |
 | **`MDOCBAK1`** (`recovery_backup.rs`) | Offline 256-bit `KEK_recovery` + `tar` + `zstd` + `MDOCSTR2` | Constant-RAM streaming export and restore | Full vault + key recovery after `errSecItemNotFound (-25300)` or device migration |
 
-## 3. Vault Database (`SQLCipher` Schema v2)
+## 3. Vault Database (`SQLCipher` Schema v3)
 
-- Stored at `vault/db/macrodoc.sqlite` under `K_db` with `WAL` mode and `batch_uuid`-idempotent `save_batch` (`outbox.sqlite` enables `PRAGMA secure_delete = ON` specifically to scrub wrapped `K_job` keys on ACK).
+- Stored at `vault/db/macrodoc.sqlite` under `K_db` with `WAL` mode, `PRAGMA secure_delete = ON`, and `batch_uuid`-idempotent `save_batch`. `outbox.sqlite` sets the same PRAGMA to scrub wrapped `K_job` keys on ACK.
+- **Versions:** A build opens only vaults of its own schema version. There is no migration before the first release, so a test installation with an older vault needs a reinstall.
 - **Search (`macrodoc-vault::search`):** Contentless-delete `FTS5` (`content='', contentless_delete=1`) fused with trigram matching through Reciprocal Rank Fusion (`score(d) = 1/(60 + r_fts(d)) + 1/(60 + r_tri(d))`). The schema omits semantic vector tables (`sqlite-vec`).
 - **Previews:** Lossless `WebP` (`image-webp`) thumbnails stored encrypted inside CAS; decrypted thumbnail slices remain pinned by `Arc<Vec<u8>>` until `macrodoc_frame_plane_release_page_thumbnail`.
 - **Two-phase CAS commit (`cas.rs`):** Atomic rename commits paired with off-UI `sweep_orphans` and SHA-256 verification on open.
