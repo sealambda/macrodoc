@@ -60,8 +60,11 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cmd-format: nix develop .#${{ matrix.scope }} --command {0}
-          # The cached build scripts link to libraries in the Nix store.
-          key: ${{ hashFiles('flake.lock', 'nix/*.nix', 'Cargo.toml') }}
+          # The cached build scripts link to libraries in the Nix store. A changed key
+          # starts from nothing, but a changed `Cargo.lock` still reuses the old cache.
+          # The root `Cargo.toml` stays out: after a change to a profile, Cargo rebuilds
+          # what it affects on every run, until the next change of `Cargo.lock`.
+          key: ${{ hashFiles('flake.lock', 'nix/toolchains.nix', 'nix/packages.nix') }}
           # Pull requests read the cache of `main` and never write one.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: nix develop .#${{ matrix.scope }} --command cargo fetch --locked

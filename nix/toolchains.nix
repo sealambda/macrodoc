@@ -45,8 +45,10 @@ let
     ndkVersions = [ ndkVersion ];
     platformVersions = [ "37" ];
     buildToolsVersions = [ buildToolsVersion ];
+    includeCmake = false;
     includeEmulator = false;
     includeSystemImages = false;
+    toolsVersion = null;
   };
 
   androidSdk = androidComposition.androidsdk;

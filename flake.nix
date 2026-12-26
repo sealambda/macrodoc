@@ -55,14 +55,11 @@
         "android-sdk-ndk"
         "android-sdk-platform-tools"
         "android-sdk-platforms"
-        "android-sdk-tools"
         "build-tools"
-        "cmake"
         "cmdline-tools"
         "ndk"
         "platform-tools"
         "platforms"
-        "tools"
       ];
 
       extraSources = {

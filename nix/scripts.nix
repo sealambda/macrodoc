@@ -37,7 +37,6 @@ let
     pkgs.cmake
     pkgs.ninja
     toolchains.jdk
-    pkgs.gradle_9
     toolchains.diffoscopePkg
     pkgs.verapdf
     pkgs.poppler-utils
