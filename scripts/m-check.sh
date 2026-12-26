@@ -8,18 +8,17 @@ if [ -z "${MACRODOC_COMMON_LOADED:-}" ]; then
   source "$_m_script_dir/m-common.sh"
 fi
 
-usage="Usage: m-check [--static-only | [--rust-only] [--cargo-profile NAME]]"
-STATIC_ONLY=0
-RUST_ONLY=0
+usage="Usage: m-check [--static-only | --apple-only | [--rust-only] [--cargo-profile NAME]]"
+SCOPE=all
 TEST_PROFILE=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --static-only)
-      STATIC_ONLY=1
-      shift
-      ;;
-    --rust-only)
-      RUST_ONLY=1
+    --static-only | --rust-only | --apple-only)
+      if [ "$SCOPE" != all ]; then
+        echo "$usage" >&2
+        exit 2
+      fi
+      SCOPE="${1#--}"
       shift
       ;;
     --cargo-profile)
@@ -32,8 +31,12 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
-if [ "$STATIC_ONLY" -eq 1 ] && { [ "$RUST_ONLY" -eq 1 ] || [ -n "$TEST_PROFILE" ]; }; then
+if [ -n "$TEST_PROFILE" ] && [[ "$SCOPE" == static-only || "$SCOPE" == apple-only ]]; then
   echo "$usage" >&2
+  exit 2
+fi
+if [ "$SCOPE" = apple-only ] && [ "$(uname -s)" != Darwin ]; then
+  echo "FAIL: m-check --apple-only needs a Mac with Xcode" >&2
   exit 2
 fi
 TEST_PROFILE="${TEST_PROFILE:-dev}"
@@ -43,7 +46,7 @@ TEST_PROFILE="${TEST_PROFILE:-dev}"
 mapfile -t git_local_vars < <(git rev-parse --local-env-vars)
 unset "${git_local_vars[@]}"
 
-if [ "$STATIC_ONLY" -eq 1 ]; then
+if [ "$SCOPE" = static-only ]; then
   REPO_ROOT="${MACRODOC_REPO_ROOT:-$(git rev-parse --show-toplevel 2> /dev/null || pwd)}"
   export MACRODOC_REPO_ROOT="$REPO_ROOT"
 else
@@ -154,19 +157,9 @@ run_file_size_check() {
 }
 
 run_rust_checks() {
-  echo "=== [10/12] Rust Clippy (host + Android + Darwin iOS) & rustdoc ==="
+  echo "=== [10/12] Rust Clippy (host + Android) & rustdoc ==="
   cargo clippy --offline --locked --workspace --all-targets -- -D warnings
   cargo clippy --offline --locked -p macrodoc-vault -p macrodoc-engine -p macrodoc-ffi --target aarch64-linux-android -- -D warnings
-  if [ "$(uname -s)" = "Darwin" ]; then
-    macrodoc_run_apple env \
-      IPHONEOS_DEPLOYMENT_TARGET=27.0 \
-      CC_aarch64_apple_ios=/usr/bin/clang \
-      CXX_aarch64_apple_ios=/usr/bin/clang++ \
-      AR_aarch64_apple_ios=/usr/bin/ar \
-      RANLIB_aarch64_apple_ios=/usr/bin/ranlib \
-      CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=/usr/bin/clang \
-      cargo clippy --offline --locked -p macrodoc-vault -p macrodoc-engine -p macrodoc-ffi --target aarch64-apple-ios -- -D warnings
-  fi
   RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps --workspace
 
   echo "=== [11/12] Rust supply chain, unused deps & 4-tier crate DAG ==="
@@ -180,14 +173,42 @@ run_rust_checks() {
   assert_host_runtime_no_openssl
 }
 
-if [ "$RUST_ONLY" -eq 1 ]; then
-  run_rust_checks
-  echo "m-check --rust-only PASSED"
-  exit 0
-fi
+run_apple_checks() {
+  local -a plist_files
+  echo "=== [Mac] Swift format & lint, property lists & Clippy for iOS ==="
+  macrodoc_run_apple /usr/bin/xcrun swift format lint --strict --recursive --configuration .swift-format apps/ios scripts/icon
+  swiftlint lint --strict --quiet --config .swiftlint.yml
+  mapfile -t plist_files < <(find apps/ios -type f \( -name '*.plist' -o -name '*.entitlements' \) ! -path '*/build/*' | sort)
+  if [ "${#plist_files[@]}" -gt 0 ]; then
+    macrodoc_run_apple /usr/bin/plutil -lint -s "${plist_files[@]}"
+  fi
+  macrodoc_run_apple env \
+    IPHONEOS_DEPLOYMENT_TARGET=27.0 \
+    CC_aarch64_apple_ios=/usr/bin/clang \
+    CXX_aarch64_apple_ios=/usr/bin/clang++ \
+    AR_aarch64_apple_ios=/usr/bin/ar \
+    RANLIB_aarch64_apple_ios=/usr/bin/ranlib \
+    CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=/usr/bin/clang \
+    cargo clippy --offline --locked -p macrodoc-vault -p macrodoc-engine -p macrodoc-ffi --target aarch64-apple-ios -- -D warnings
+}
+
+case "$SCOPE" in
+  rust-only)
+    run_rust_checks
+    echo "m-check --rust-only PASSED"
+    exit 0
+    ;;
+  apple-only)
+    run_apple_checks
+    # Apple builds compile another SQLCipher than Linux, and the FFI tests use real IOSurface buffers.
+    cargo nextest run --offline --locked -p macrodoc-vault -p macrodoc-ffi --no-tests=fail
+    echo "m-check --apple-only PASSED"
+    exit 0
+    ;;
+esac
 
 echo "=== [1/12] Formatting (treefmt + justfile) ==="
-if [ "$STATIC_ONLY" -eq 1 ]; then
+if [ "$SCOPE" = static-only ]; then
   treefmt --tree-root "$REPO_ROOT" --fail-on-change --no-cache
 else
   treefmt --tree-root "$REPO_ROOT" --fail-on-change
@@ -261,7 +282,7 @@ vale --no-global --config "${VALE_CONFIG_PATH:-.vale.ini}" --minAlertLevel=error
 
 echo "=== [7/12] Python QA, typing & offline test suites ==="
 ruff check --no-cache .
-if [ "$STATIC_ONLY" -eq 0 ] && [ -x "$REPO_ROOT/.direnv/ml-venv/bin/python" ]; then
+if [ "$SCOPE" != static-only ] && [ -x "$REPO_ROOT/.direnv/ml-venv/bin/python" ]; then
   ty check --python "$REPO_ROOT/.direnv/ml-venv"
 else
   ty check \
@@ -283,16 +304,8 @@ else
 fi
 python3 -B -m pytest
 
-echo "=== [8/12] Mobile static analysis (Detekt; Darwin Swift) ==="
+echo "=== [8/12] Kotlin static analysis (Detekt) ==="
 detekt --config apps/android/detekt.yml --input apps/android/app/src/main/kotlin,apps/android/app/src/test/kotlin
-if [ "$STATIC_ONLY" -eq 0 ] && [ "$(uname -s)" = "Darwin" ]; then
-  macrodoc_run_apple /usr/bin/xcrun swift format lint --strict --recursive --configuration .swift-format apps/ios scripts/icon
-  swiftlint lint --strict --quiet --config .swiftlint.yml
-  mapfile -t plist_files < <(find apps/ios -type f \( -name '*.plist' -o -name '*.entitlements' \) ! -path '*/build/*' | sort)
-  if [ "${#plist_files[@]}" -gt 0 ]; then
-    macrodoc_run_apple /usr/bin/plutil -lint -s "${plist_files[@]}"
-  fi
-fi
 
 echo "=== [9/12] Clean-room ML contracts & platform metadata invariants ==="
 docseg_json="$(macrodoc_py cleanroom docseg --check-contract)"
@@ -317,10 +330,13 @@ if [ -d apps/ios ]; then
   fi
 fi
 
-if [ "$STATIC_ONLY" -eq 1 ]; then
+if [ "$SCOPE" = static-only ]; then
   echo "m-check --static-only PASSED"
   exit 0
 fi
 
+if [ "$(uname -s)" = Darwin ]; then
+  run_apple_checks
+fi
 run_rust_checks
 echo "m-check PASSED"
