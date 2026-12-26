@@ -54,7 +54,7 @@ snapshot_host_state() {
   local p
   for p in "${HOST_PATHS[@]}"; do
     if [ -e "$p" ]; then
-      stat -f '%N|%m|%z' "$p" 2> /dev/null || stat -c '%n|%Y|%s' "$p"
+      stat -c '%n|%Y|%s' "$p" 2> /dev/null || /usr/bin/stat -f '%N|%m|%z' "$p"
     else
       printf '%s|ABSENT\n' "$p"
     fi
@@ -80,8 +80,13 @@ BLENDER_DMG_SHA256="42e93c32d8c7a2eff057139de332fbab029ba21d08163b14269e7c342163
 
 DMG_PATH="$REPO_ROOT/.direnv/cache/blender/${BLENDER_DMG_NAME}"
 BLENDER_APP_DIR="$REPO_ROOT/.direnv/tools/blender/Blender.app"
-BLENDER_BIN="$BLENDER_APP_DIR/Contents/MacOS/Blender"
+BLENDER_BIN="${MACRODOC_BLENDER_BIN:-$BLENDER_APP_DIR/Contents/MacOS/Blender}"
 BLENDER_STAMP="$REPO_ROOT/.direnv/tools/blender/.blender-version.sha256"
+
+if [ -n "${MACRODOC_BLENDER_BIN:-}" ] && { [ ! -f "$BLENDER_BIN" ] || [ ! -x "$BLENDER_BIN" ]; }; then
+  echo "FAIL: MACRODOC_BLENDER_BIN is not an executable file: $BLENDER_BIN" >&2
+  exit 1
+fi
 
 MOUNT_DIR=""
 cleanup() {
@@ -109,10 +114,12 @@ if [ "$OS_NAME" = "Darwin" ]; then
     exit 1
   fi
 
-  if [ "$FORCE" -eq 1 ] || [ ! -x "$BLENDER_BIN" ] || [ ! -f "$BLENDER_STAMP" ] \
+  if [ -n "${MACRODOC_BLENDER_BIN:-}" ]; then
+    echo "Using Blender from MACRODOC_BLENDER_BIN: ${BLENDER_BIN}"
+  elif [ "$FORCE" -eq 1 ] || [ ! -x "$BLENDER_BIN" ] || [ ! -f "$BLENDER_STAMP" ] \
     || [ "$(cat "$BLENDER_STAMP" 2> /dev/null || true)" != "${BLENDER_VERSION}:${BLENDER_DMG_SHA256}" ]; then
     if [ "$FORCE" -eq 1 ] || [ ! -f "$DMG_PATH" ] || [ "$(sha256_file "$DMG_PATH")" != "$BLENDER_DMG_SHA256" ]; then
-      echo "Downloading pinned Blender ${BLENDER_VERSION} macOS arm64 DMG..."
+      echo "Downloading pinned Blender ${BLENDER_VERSION} macOS arm64 DMG (set MACRODOC_BLENDER_BIN to use an installed one)..."
       TMP_DMG="${DMG_PATH}.part.$$"
       rm -f "$TMP_DMG"
       curl -fL --retry 3 --retry-delay 2 -o "$TMP_DMG" "$BLENDER_DMG_URL"
@@ -163,7 +170,7 @@ scene.cycles.device = 'GPU'
 print(f'Blender {bpy.app.version_string} Cycles device={scene.cycles.device}')
 "
 else
-  BLENDER_BIN="$(command -v blender || true)"
+  BLENDER_BIN="${MACRODOC_BLENDER_BIN:-$(command -v blender || true)}"
   if [ -z "$BLENDER_BIN" ]; then
     echo "FAIL: blender not found on Linux PATH" >&2
     exit 1

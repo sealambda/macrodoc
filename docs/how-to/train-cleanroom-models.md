@@ -10,6 +10,13 @@
 m-train setup
 ```
 
+To skip that download, point `MACRODOC_BLENDER_BIN` at a `Blender` that you already have. Keep it exported, because later `m-train` commands read it too. Renders from a version other than the pinned one can differ:
+
+```bash
+export MACRODOC_BLENDER_BIN=/Applications/Blender.app/Contents/MacOS/Blender
+m-train setup
+```
+
 Verify or fetch the SHA-256-pinned `CC0-1.0` lighting, counter, and hand assets (`core` `1k` or `--res 2k --sync-catalog` `113`-asset expanded catalog):
 
 ```bash
