@@ -140,6 +140,19 @@ fn streaming_pipeline_decodes_post_dewarp_ean13_and_populates_grounded_extractio
             .iter()
             .any(|e| e.field == "barcode_gtin" && e.status == ExtractionStatus::Verified)
     );
+    let embedded =
+        crate::extract_associated_file_bytes(&out.pdf_bytes, MACRODOC_RECORD_FILENAME, 262_144)
+            .unwrap()
+            .expect("macrodoc.json must be embedded as /AF");
+    let rec: DocumentRecordV1 = serde_json::from_slice(&embedded).unwrap();
+    assert_eq!(rec.schema, crate::DOCUMENT_RECORD_SCHEMA_V1);
+    assert_eq!(rec.barcodes.len(), 1);
+    assert_eq!(rec.barcodes[0].raw_payload, "4006381333931");
+    assert!(
+        rec.verified_extractions
+            .iter()
+            .any(|e| e.field == "barcode_gtin")
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 

@@ -498,6 +498,7 @@ async fn commit_cas_and_preseal_outbox(
                 canonical_meta_sha256: &canonical_meta_sha256,
                 deterministic_filename,
                 payload_plaintext: pdf_bytes,
+                sync_meta: None,
                 now_ms,
             },
         )

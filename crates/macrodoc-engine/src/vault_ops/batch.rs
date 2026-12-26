@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 
 use crate::page_pipeline::PipelineOutput;
 use crate::sync_git::InboxLayoutConfig;
-use crate::{EnqueueOutboxRequest, OutboxManager, TargetKind};
+use crate::{EnqueueOutboxRequest, OutboxManager, OutboxSyncMeta, TargetKind};
 
 use super::{
     CommitSummary, SweepSummary, VaultOpError, encode_placeholder_preview_webp, now_unix_ms,
@@ -156,6 +156,20 @@ fn recover_existing_batch(
             )
             .into(),
         );
+        let existing_tags: Vec<String> = {
+            let mut stmt = conn
+                .prepare("SELECT tag FROM document_tags WHERE doc_id = ?1 ORDER BY tag ASC")
+                .map_err(|e| VaultOpError::Unavailable(format!("query retry tags: {e}")))?;
+            stmt.query_map(params![&existing.doc_id], |r| r.get::<_, String>(0))
+                .map_err(|e| VaultOpError::Unavailable(format!("map retry tags: {e}")))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| VaultOpError::Unavailable(format!("collect retry tags: {e}")))?
+        };
+        let sync_meta = OutboxSyncMeta {
+            title: existing.title.clone(),
+            doc_date: existing.doc_date.clone(),
+            tags: existing_tags,
+        };
         let job = mgr
             .enqueue_and_preseal(
                 args.kek_outbox,
@@ -166,6 +180,7 @@ fn recover_existing_batch(
                     canonical_meta_sha256: &canonical_meta_sha256,
                     deterministic_filename: &deterministic_filename,
                     payload_plaintext: &pdf_bytes,
+                    sync_meta: Some(&sync_meta),
                     now_ms: now_unix_ms(),
                 },
             )
@@ -297,8 +312,7 @@ fn collect_extracted_fields_and_barcodes(
 fn enqueue_batch_pdf_to_outbox(
     args: &SaveBatchArgs<'_>,
     doc_id: &str,
-    clean_title: &str,
-    clean_date: &str,
+    sync_meta: &OutboxSyncMeta,
     deterministic_filename: &str,
     pdf_bytes: &[u8],
     now_ms: i64,
@@ -314,7 +328,11 @@ fn enqueue_batch_pdf_to_outbox(
 
     let canonical_meta_sha256 = Sha256Digest(
         Sha256::digest(
-            format!("{doc_id}|{clean_title}|{clean_date}|{}", args.target_id).as_bytes(),
+            format!(
+                "{doc_id}|{}|{}|{}",
+                sync_meta.title, sync_meta.doc_date, args.target_id
+            )
+            .as_bytes(),
         )
         .into(),
     );
@@ -328,6 +346,7 @@ fn enqueue_batch_pdf_to_outbox(
                 canonical_meta_sha256: &canonical_meta_sha256,
                 deterministic_filename,
                 payload_plaintext: pdf_bytes,
+                sync_meta: Some(sync_meta),
                 now_ms,
             },
         )
@@ -443,11 +462,15 @@ where
     .map_err(|e| VaultOpError::Unavailable(format!("insert vault document: {e}")))?;
     drop(conn);
 
+    let sync_meta = OutboxSyncMeta {
+        title: clean_title,
+        doc_date: clean_date,
+        tags: out.tags,
+    };
     let job_id = enqueue_batch_pdf_to_outbox(
         &args,
         &doc_id,
-        &clean_title,
-        &clean_date,
+        &sync_meta,
         &deterministic_filename,
         &out.pdf_bytes,
         now_ms,

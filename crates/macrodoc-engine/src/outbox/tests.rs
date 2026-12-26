@@ -20,6 +20,11 @@ async fn locked_vault_afu_outbox_streams_and_shreds_without_hpke_receipts() {
         OutboxManager::open(&spool_dir, &ingress_dir, "kek_outbox", &kek_outbox).unwrap();
     let payload = vec![0x5Au8; 150_000];
     let meta_sha = Sha256Digest([0x22u8; 32]);
+    let meta = OutboxSyncMeta {
+        title: "Acme Receipt".to_owned(),
+        doc_date: "2026-12-11".to_owned(),
+        tags: vec!["macrodoc:ocr-pending".to_owned()],
+    };
     let job = outbox
         .enqueue_and_preseal(
             &kek_outbox,
@@ -30,11 +35,18 @@ async fn locked_vault_afu_outbox_streams_and_shreds_without_hpke_receipts() {
                 canonical_meta_sha256: &meta_sha,
                 deterministic_filename: "2026-12-11_acme_5a5a5a5a.pdf",
                 payload_plaintext: &payload,
+                sync_meta: Some(&meta),
                 now_ms: 1_765_411_200_000,
             },
         )
         .unwrap();
     assert_eq!(job.state, OutboxJobState::ReadyForSync);
+    assert_eq!(
+        outbox
+            .open_sealed_job_meta(&kek_outbox, &job.job_id, 1_765_411_200_500)
+            .unwrap(),
+        Some(meta)
+    );
 
     // 2. Screen locks -> K_vault zeroed (AFU KEK_outbox still works!)
     assert!(vault_ring.on_screen_lock());
@@ -95,6 +107,12 @@ async fn locked_vault_afu_outbox_streams_and_shreds_without_hpke_receipts() {
     let done = outbox.get_job(&job.job_id).unwrap();
     assert_eq!(done.state, OutboxJobState::Succeeded);
     assert_eq!(done.remote_object_ref.as_deref(), Some("doc:418"));
+    assert_eq!(
+        outbox
+            .open_sealed_job_meta(&kek_outbox, &job.job_id, 1_765_411_206_000)
+            .unwrap(),
+        None
+    );
 
     // Retry-After (including 24h upper clamp) & full-jitter backoff checks
     assert_eq!(parse_retry_after_secs("45", 1000), Some(45));
@@ -129,6 +147,7 @@ fn expired_72h_afu_payload_shreds_and_allows_re_enqueue() {
                 deterministic_filename: "macrodoc_ttl.pdf",
                 canonical_meta_sha256: &ttl_meta_sha,
                 payload_plaintext: b"expired-test-pdf",
+                sync_meta: None,
                 now_ms: 1_000_000,
             },
         )
@@ -157,6 +176,7 @@ fn expired_72h_afu_payload_shreds_and_allows_re_enqueue() {
                 deterministic_filename: "macrodoc_ttl.pdf",
                 canonical_meta_sha256: &ttl_meta_sha,
                 payload_plaintext: b"expired-test-pdf",
+                sync_meta: None,
                 now_ms: after_ttl,
             },
         )

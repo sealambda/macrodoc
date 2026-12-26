@@ -494,6 +494,7 @@ async fn commit_cas_and_preseal_outbox(
                 canonical_meta_sha256: &canonical_meta_sha256,
                 deterministic_filename,
                 payload_plaintext: pdf_bytes,
+                sync_meta: None,
                 now_ms,
             },
         )
@@ -665,11 +666,13 @@ async fn pixel_to_verapdf_cas_outbox_and_paperless_wiremock_e2e() {
     assert_eq!(caps.api_version, 10);
     let _mirror = client.mirror_taxonomy().await.unwrap();
     assert!(matches!(
-        client.create_tag_if_allowed(OCR_PENDING_TAG, false).await,
+        client
+            .create_tag_if_allowed("unapproved-ai-tag", false)
+            .await,
         Err(macrodoc_engine::sync_paperless::PaperlessError::TagCreationForbidden(_))
     ));
     let pending_tag = client
-        .create_tag_if_allowed(OCR_PENDING_TAG, true)
+        .create_tag_if_allowed(OCR_PENDING_TAG, false)
         .await
         .unwrap();
     assert_eq!(pending_tag.id, 42);
