@@ -24,7 +24,7 @@ Internal host-only Rust CLI binaries for end-to-end synthetic pipeline verificat
 ## Verification
 
 ```bash
-cargo nextest run --offline --locked --release -p macrodoc-tools
+cargo nextest run --offline --locked -p macrodoc-tools
 RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps -p macrodoc-tools
 m-pdfa
 ```

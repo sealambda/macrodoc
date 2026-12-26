@@ -31,7 +31,7 @@ Core application orchestration: the single shipped page pipeline, OS-pressure me
 ## Verification
 
 ```bash
-cargo nextest run --offline --locked --release -p macrodoc-engine
+cargo nextest run --offline --locked -p macrodoc-engine
 RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps -p macrodoc-engine
 m-services e2e
 ```

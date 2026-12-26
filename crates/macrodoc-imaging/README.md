@@ -29,7 +29,7 @@ Pure-Rust domain types, deterministic backward projective+residual geometry, CPU
 ## Verification
 
 ```bash
-cargo nextest run --offline --locked --release -p macrodoc-imaging
+cargo nextest run --offline --locked -p macrodoc-imaging
 RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps -p macrodoc-imaging
 m-pdfa
 ```

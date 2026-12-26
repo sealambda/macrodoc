@@ -26,6 +26,6 @@ Offline `ONNX Runtime` execution, LM-free `PP-OCRv5` calibrated `CTC` decoding, 
 ## Verification
 
 ```bash
-cargo nextest run --offline --locked --release -p macrodoc-ml
+cargo nextest run --offline --locked -p macrodoc-ml
 RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps -p macrodoc-ml
 ```

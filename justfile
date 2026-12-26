@@ -16,7 +16,7 @@ lint:
     cargo clippy --offline --locked --workspace --all-targets -- -D warnings
 
 test:
-    cargo nextest run --offline --workspace --locked --release --no-tests=fail
+    cargo nextest run --offline --workspace --locked --no-tests=fail
 
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps --workspace
@@ -36,14 +36,14 @@ verify-ios-ffi:
 verify-pdfa:
     m-pdfa
 
-verify-all: check verify-pdfa verify-android-elf
+verify-all: (check "--cargo-profile" "release") verify-pdfa verify-android-elf
     if [ "$(uname -s)" = "Darwin" ]; then source scripts/m-common.sh && macrodoc_verify_ios_ffi "$PWD"; fi
 
 env-doctor:
     m-env-doctor
 
-check:
-    m-check
+check *args:
+    m-check {{ args }}
 
 ios *args:
     m-ios {{ args }}
