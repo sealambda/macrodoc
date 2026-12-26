@@ -28,6 +28,6 @@ Authenticated streaming encryption (`MDOCSTR2`), `RFC 9180` `HPKE` ingress (`MDO
 ## Verification
 
 ```bash
-cargo nextest run --offline --locked --release -p macrodoc-vault
+cargo nextest run --offline --locked -p macrodoc-vault
 RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps -p macrodoc-vault
 ```

@@ -16,6 +16,11 @@ license = "MPL-2.0"
 repository = "https://github.com/sealambda/macrodoc"
 publish = false
 
+# The tests run with this profile. Light optimization pays for itself in a shorter test run.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

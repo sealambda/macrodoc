@@ -25,7 +25,7 @@ Two-plane mobile foreign-function boundary exposing a thin `UniFFI` (`0.33.0`) c
 ## Verification
 
 ```bash
-cargo nextest run --offline --locked --release -p macrodoc-ffi
+cargo nextest run --offline --locked -p macrodoc-ffi
 RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps -p macrodoc-ffi
 just bindgen-uniffi
 ```

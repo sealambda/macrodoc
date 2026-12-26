@@ -7,7 +7,7 @@
 | Command | Platform | Purpose |
 | :--- | :--- | :--- |
 | `m-env-doctor [--strict-host]` | macOS, Linux | Verifies `/nix/store` toolchains, `.direnv/` cache paths, and stray repo-root cache absence (`--strict-host` also requires absent host tool directories) |
-| `m-check [--static-only]` | macOS, Linux | Runs the 12-stage formatting, SAST, lint, typing, licensing, DAG, and `nextest` suite |
+| `m-check [--static-only \| --cargo-profile NAME]` | macOS, Linux | Runs the 12-stage formatting, SAST, lint, typing, licensing, DAG, and `nextest` suite. The tests use the quick `dev` profile. Pass `--cargo-profile release` before a release: only that tests the exact build that ships |
 | `m-pdfa` | macOS, Linux | Runs `macrodoc-pipeline-bench`, strict `verapdf --flavour 3u`, and `pdftoppm` checks |
 | `m-ios [--bundle-core-cv]` | macOS | Cross-compiles iOS FFI, generates Xcode project, builds `Full`/`Sideload`, audits symbols/plists |
 | `m-ios-deploy <build\|install\|stage-packs\|archive>` | macOS | Builds/installs signed apps, stages packs over USB-C, or archives for App Store Connect |
@@ -48,7 +48,7 @@ Invoked by `macrodoc-dev <group> <subcommand> [args...]` or `python3 -m macrodoc
 `justfile` contains zero load-bearing build logic; shared Android/iOS/UniFFI helpers live in `scripts/m-common.sh`.
 
 - `just` / `just check` -> `m-check`
-- `just verify-all` -> `m-check`, `m-pdfa`, Android `0x4000` ELF check, and Darwin iOS FFI check
+- `just verify-all` -> `m-check --cargo-profile release`, `m-pdfa`, Android `0x4000` ELF check, and Darwin iOS FFI check
 - `just fmt` -> `treefmt --fail-on-change` + `just --fmt --unstable --check` (`just fmt-fix` applies fixes)
 - `just bindgen-uniffi` -> regenerates Swift and Kotlin `UniFFI` bindings through `scripts/m-common.sh`
 - `just ios`, `just ios-deploy`, `just icon`, `just android`, `just verify-pdfa`, `just verify-android-elf`, `just verify-ios-ffi`, `just services-up`, `just services-down`, `just services-e2e`, `just packs-up`, `just packs-down`, `just packs-status`, `just hw-ios`, `just hw-android`, `just train`, `just train-cloud-auth`, `just train-cloud`, `just bench`, `just models-hydrate`, `just models-pack`, `just models-verify`, `just models-clean`, `just env-doctor`, `just clean`

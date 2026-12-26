@@ -2,6 +2,8 @@
 
 `Macrodoc` separates public build definitions from local signing credentials. Keep all keys and signing environment files inside gitignored `.direnv/secrets/` (`chmod 700` directory, `chmod 600` files). Never commit `.p8`, `.p12`, `.jks`, `.pem`, or `signing.env` files (`lefthook` and `gitleaks` block them).
 
+Run `just verify-all` on the release commit before you sign it. `m-check` alone does not test the exact build that ships.
+
 ## Canonical Identifiers
 
 | Surface | Identifier | Capabilities or Notes |

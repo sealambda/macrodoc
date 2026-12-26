@@ -8,19 +8,30 @@ if [ -z "${MACRODOC_COMMON_LOADED:-}" ]; then
   source "$_m_script_dir/m-common.sh"
 fi
 
+usage="Usage: m-check [--static-only | --cargo-profile NAME]"
 STATIC_ONLY=0
+TEST_PROFILE=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --static-only)
       STATIC_ONLY=1
       shift
       ;;
+    --cargo-profile)
+      TEST_PROFILE="${2:?$usage}"
+      shift 2
+      ;;
     *)
-      echo "Usage: m-check [--static-only]" >&2
+      echo "$usage" >&2
       exit 2
       ;;
   esac
 done
+if [ "$STATIC_ONLY" -eq 1 ] && [ -n "$TEST_PROFILE" ]; then
+  echo "$usage" >&2
+  exit 2
+fi
+TEST_PROFILE="${TEST_PROFILE:-dev}"
 
 # In a linked worktree, Git exports GIT_DIR to the pre-push hook. The tests that run Git on their own
 # repositories would then change this one.
@@ -294,7 +305,7 @@ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${MACRODO
 cargo shear
 run_crate_dag_check
 
-echo "=== [12/12] Rust release test suite & host runtime hygiene ==="
-cargo nextest run --offline --workspace --locked --release --no-tests=fail --status-level=pass --failure-output=immediate
+echo "=== [12/12] Rust test suite ($TEST_PROFILE profile) & host runtime hygiene ==="
+cargo nextest run --offline --workspace --locked --cargo-profile "$TEST_PROFILE" --no-tests=fail --status-level=pass --failure-output=immediate
 assert_host_runtime_no_openssl
 echo "m-check PASSED"
