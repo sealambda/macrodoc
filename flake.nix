@@ -99,7 +99,8 @@
           export MACRODOC_REPO_ROOT="$REPO_ROOT"
           export SOURCE_DATE_EPOCH="1765411200"
 
-          export CARGO_HOME="$REPO_ROOT/.direnv/cache/cargo"
+          CARGO_HOME="$(source ${./scripts/m-common.sh} && macrodoc_default_cargo_home "$REPO_ROOT")"
+          export CARGO_HOME
           export CARGO_NET_OFFLINE="true"
           export GRADLE_USER_HOME="$REPO_ROOT/.direnv/cache/gradle"
           export ANDROID_USER_HOME="$REPO_ROOT/.direnv/cache/android"
