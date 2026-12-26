@@ -439,7 +439,6 @@ fn commit_document_to_vault(
             has_embedded_af: true,
             has_digital_sig: false,
             sync_filename_stem: Some(format!("{doc_date}_paperless-e2e-scan")),
-            extracted_kv_text: String::new(),
             pages: vec![NewPageRecord {
                 page_num: 1,
                 preview_sha256: Some(preview_commit.sha256.to_hex()),

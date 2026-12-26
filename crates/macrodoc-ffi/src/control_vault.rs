@@ -243,7 +243,7 @@ pub(crate) fn search_vault(
             .query_row(
                 "SELECT EXISTS(
                     SELECT 1 FROM extracted_fields
-                    WHERE doc_id = ?1 AND validator_passed IN ('NEEDS_REVIEW', 'NeedsReview')
+                    WHERE doc_id = ?1 AND status = 'NEEDS_REVIEW' AND review_state = 'machine'
                 )",
                 params![hit.doc_id],
                 |r| r.get(0),

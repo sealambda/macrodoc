@@ -275,6 +275,7 @@ fn sample_ean13_barcode(payload: &str, parity_verified: bool) -> DecodedBarcode 
     DecodedBarcode {
         symbology: "EAN_13".to_owned(),
         raw_payload: payload.to_owned(),
+        raw_bytes: None,
         scanline_agreement_count: 5,
         has_mandatory_checksum: true,
         parity_verified,

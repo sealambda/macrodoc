@@ -458,6 +458,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_set_page_barcode_hint(
             page.source_barcode = Some(DecodedBarcode {
                 symbology: symbology.to_owned(),
                 raw_payload: payload.to_owned(),
+                raw_bytes: None,
                 has_mandatory_checksum,
                 parity_verified: has_mandatory_checksum,
                 scanline_agreement_count: u32::from(has_mandatory_checksum),
