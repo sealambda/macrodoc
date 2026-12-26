@@ -92,6 +92,11 @@
           f system pkgs
         );
 
+      cargoHomeHook = ''
+        CARGO_HOME="$(source ${./scripts/m-common.sh} && macrodoc_default_cargo_home "$PWD")"
+        export CARGO_HOME
+      '';
+
       shellIsolationHook =
         pkgs: toolchains:
         ''
@@ -99,8 +104,7 @@
           export MACRODOC_REPO_ROOT="$REPO_ROOT"
           export SOURCE_DATE_EPOCH="1765411200"
 
-          CARGO_HOME="$(source ${./scripts/m-common.sh} && macrodoc_default_cargo_home "$REPO_ROOT")"
-          export CARGO_HOME
+          ${cargoHomeHook}
           export CARGO_NET_OFFLINE="true"
           export GRADLE_USER_HOME="$REPO_ROOT/.direnv/cache/gradle"
           export ANDROID_USER_HOME="$REPO_ROOT/.direnv/cache/android"
@@ -168,7 +172,12 @@
             (cd "$REPO_ROOT" && lefthook install >/dev/null 2>&1) || true
           fi
         ''
-        + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+        + hostToolsHook pkgs;
+
+      # Builds on a Mac use the Xcode toolchain of the host.
+      hostToolsHook =
+        pkgs:
+        pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
           unset CC CXX LD AR NM RANLIB STRIP SDKROOT NIX_CFLAGS_COMPILE NIX_LDFLAGS DEVELOPER_DIR
           case ":$PATH:" in
             *:/usr/bin:*) ;;
@@ -193,6 +202,16 @@
               name = "macrodoc-dev";
               packages = pkgSets.allPackages ++ scripts.allScripts;
               shellHook = hook;
+            }
+          );
+
+          # Small enough for CI: only what `scripts/m-check.sh --rust-only` needs.
+          rust = pkgs.mkShellNoCC (
+            toolchains.rustEnv
+            // {
+              name = "macrodoc-rust";
+              packages = pkgSets.rustShellPackages;
+              shellHook = cargoHomeHook + hostToolsHook pkgs;
             }
           );
         }
