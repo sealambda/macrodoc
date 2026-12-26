@@ -165,6 +165,24 @@ macrodoc_run_apple() {
     "$@"
 }
 
+# Prints the lines that a command writes and that match a pattern, and fails if there are any.
+# `if tool | grep -q` cannot do this safely: a broken tool counts as no match, and with pipefail a
+# match in long output can count as none, because grep stops reading and the tool gets SIGPIPE.
+# Usage: assert_output_lacks PATTERN MESSAGE COMMAND [ARG...]
+assert_output_lacks() {
+  local pattern="$1" message="$2" output status=0
+  shift 2
+  if ! output="$("$@")"; then
+    echo "FAIL: this command failed, so its check did not run: $*" >&2
+    exit 1
+  fi
+  grep -iE "$pattern" <<< "$output" >&2 || status=$?
+  if [ "$status" -ne 1 ]; then
+    echo "FAIL: $message" >&2
+    exit 1
+  fi
+}
+
 assert_host_runtime_no_openssl() {
   local rt="${ORT_DYLIB_PATH:-}"
   if [ -z "$rt" ] || [ ! -f "$rt" ]; then
@@ -172,15 +190,10 @@ assert_host_runtime_no_openssl() {
     exit 1
   fi
   if [ "$(uname -s)" = "Darwin" ]; then
-    if /usr/bin/otool -L "$rt" | grep -qiE "libssl|libcrypto" || /usr/bin/nm -u "$rt" | grep -qE "SSL_CTX|OPENSSL_"; then
-      echo "FAIL: OpenSSL contamination in $rt" >&2
-      exit 1
-    fi
+    assert_output_lacks "libssl|libcrypto" "OpenSSL contamination in $rt" /usr/bin/otool -L "$rt"
+    assert_output_lacks "SSL_CTX|OPENSSL_" "OpenSSL contamination in $rt" /usr/bin/nm -u "$rt"
   else
-    if llvm-readelf -d "$rt" | grep -qiE "libssl|libcrypto"; then
-      echo "FAIL: OpenSSL contamination in $rt" >&2
-      exit 1
-    fi
+    assert_output_lacks "libssl|libcrypto" "OpenSSL contamination in $rt" llvm-readelf -d "$rt"
   fi
 }
 
@@ -265,10 +278,7 @@ assert_android_so_aligned_and_clean() {
     "$readelf_bin" -l "$so" >&2
     exit 1
   fi
-  if "$readelf_bin" -d "$so" | grep -qE "libcrypto|libssl"; then
-    echo "FAIL: forbidden OpenSSL dependency in $label" >&2
-    exit 1
-  fi
+  assert_output_lacks "libcrypto|libssl" "forbidden OpenSSL dependency in $label" "$readelf_bin" -d "$so"
   echo "$label: $align_cnt/$load_cnt LOAD segments aligned 0x4000"
 }
 

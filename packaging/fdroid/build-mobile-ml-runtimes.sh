@@ -6,6 +6,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+# shellcheck source=scripts/m-common.sh
+source "${ROOT_DIR}/scripts/m-common.sh"
 
 TARGET=""
 while [[ $# -gt 0 ]]; do
@@ -177,10 +179,7 @@ build_android() {
       "${READELF_BIN}" -l "${so}" >&2
       exit 5
     fi
-    if "${READELF_BIN}" -d "${so}" | grep -qE "libssl|libcrypto"; then
-      echo "FAIL: forbidden OpenSSL NEEDED entry in ${so}" >&2
-      exit 6
-    fi
+    assert_output_lacks "libssl|libcrypto" "forbidden OpenSSL NEEDED entry in ${so}" "${READELF_BIN}" -d "${so}"
     echo "Android runtime OK: $(basename "${so}") (${acnt}/${lcnt} LOAD 0x4000, 0 OpenSSL)"
   done
 }
@@ -252,14 +251,10 @@ build_ios() {
 
   for dylib in "${OUT_BASE}"/*.dylib; do
     test -f "${dylib}"
-    if run_apple /usr/bin/otool -L "${dylib}" | grep -qiE "libssl|libcrypto|CoreSpotlight|PHPhotoLibrary|libsqlite3"; then
-      echo "FAIL: forbidden dynamic library in ${dylib}" >&2
-      exit 6
-    fi
-    if run_apple /usr/bin/nm -u "${dylib}" | grep -qE "SSL_CTX|OPENSSL_|CSSearchableIndex|PHPhotoLibrary"; then
-      echo "FAIL: forbidden symbol in ${dylib}" >&2
-      exit 6
-    fi
+    assert_output_lacks "libssl|libcrypto|CoreSpotlight|PHPhotoLibrary|libsqlite3" \
+      "forbidden dynamic library in ${dylib}" run_apple /usr/bin/otool -L "${dylib}"
+    assert_output_lacks "SSL_CTX|OPENSSL_|CSSearchableIndex|PHPhotoLibrary" \
+      "forbidden symbol in ${dylib}" run_apple /usr/bin/nm -u "${dylib}"
     echo "iOS runtime OK: $(basename "${dylib}") (0 OpenSSL/CoreSpotlight/PhotoLibrary/sqlite3)"
   done
 

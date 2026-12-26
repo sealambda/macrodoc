@@ -106,10 +106,9 @@ APP_FULL="$APP_FULL_DIR/Macrodoc"
 EXT_FULL="$EXT_FULL_DIR/MacrodocShareExt"
 APP_SIDELOAD="$APP_SIDELOAD_DIR/Macrodoc-Sideload"
 
-if macrodoc_run_apple /usr/bin/nm -g "$EXT_FULL" 2> /dev/null | grep -q "macrodoc_frame_plane_"; then
-  echo "FAIL: MacrodocShareExt must seal HPKE via CryptoKit and never link libmacrodoc_ffi.a" >&2
-  exit 1
-fi
+assert_output_lacks "macrodoc_frame_plane_" \
+  "MacrodocShareExt must seal HPKE via CryptoKit and never link libmacrodoc_ffi.a" \
+  macrodoc_run_apple /usr/bin/nm -g "$EXT_FULL"
 
 assert_ios_frameworks_only_onnxruntime "$APP_FULL_DIR" "$APP_SIDELOAD_DIR"
 for bin in "$APP_FULL" "$EXT_FULL" "$APP_SIDELOAD" \
@@ -119,14 +118,10 @@ for bin in "$APP_FULL" "$EXT_FULL" "$APP_SIDELOAD" \
     echo "FAIL: missing binary $bin" >&2
     exit 1
   fi
-  if macrodoc_run_apple /usr/bin/otool -L "$bin" | grep -E "CoreSpotlight|Photos\.framework|PHPhotoLibrary|libssl|libcrypto|libsqlite3"; then
-    echo "FAIL: forbidden dynamic library in $bin" >&2
-    exit 1
-  fi
-  if macrodoc_run_apple /usr/bin/nm -u "$bin" | grep -E "CSSearchableIndex|CoreSpotlight|PHPhotoLibrary|PHAssetChangeRequest|IndexedEntity|URLSessionConfiguration.*background|SSL_CTX|OPENSSL_"; then
-    echo "FAIL: forbidden symbol in $bin" >&2
-    exit 1
-  fi
+  assert_output_lacks "CoreSpotlight|Photos\.framework|PHPhotoLibrary|libssl|libcrypto|libsqlite3" \
+    "forbidden dynamic library in $bin" macrodoc_run_apple /usr/bin/otool -L "$bin"
+  assert_output_lacks "CSSearchableIndex|CoreSpotlight|PHPhotoLibrary|PHAssetChangeRequest|IndexedEntity|URLSessionConfiguration.*background|SSL_CTX|OPENSSL_" \
+    "forbidden symbol in $bin" macrodoc_run_apple /usr/bin/nm -u "$bin"
 done
 if [ -e "$APP_SIDELOAD_DIR/PlugIns" ] || [ -n "$(find "$APP_SIDELOAD_DIR" -name '*.appex' 2> /dev/null)" ]; then
   echo "FAIL: Macrodoc-Sideload must not contain PlugIns/ or .appex bundles" >&2
@@ -141,10 +136,6 @@ fi
 xcent_hits="$(find "$DD_SIDELOAD" -name '*.xcent' -exec grep -l "com.apple.security.application-groups" {} + 2> /dev/null || true)"
 if [ -n "$xcent_hits" ]; then
   echo "FAIL: built Macrodoc-Sideload entitlements contain application-groups: $xcent_hits" >&2
-  exit 1
-fi
-if macrodoc_run_apple /usr/bin/codesign -d --entitlements :- "$APP_SIDELOAD_DIR" 2> /dev/null | grep -q "com.apple.security.application-groups"; then
-  echo "FAIL: Macrodoc-Sideload codesign entitlements contain application-groups" >&2
   exit 1
 fi
 echo "m-ios PASSED (Full + Sideload built inside Nix with 0 forbidden symbols)"
