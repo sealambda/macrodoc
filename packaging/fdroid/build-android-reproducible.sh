@@ -27,8 +27,9 @@ export LC_ALL=C
 
 # Resolve NDK toolchain paths (F-Droid NDK r30 LTS or Nix devShell NDK)
 NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-if [[ -z "${NDK_DIR}" && -n "${ANDROID_HOME:-}" && -d "${ANDROID_HOME}/ndk/30.0.16248370" ]]; then
-  NDK_DIR="${ANDROID_HOME}/ndk/30.0.16248370"
+if [[ -z "${NDK_DIR}" && -n "${ANDROID_HOME:-}" ]]; then
+  NDK_VERSION="$(sed -nE 's/^ *ndkVersion = "([0-9.]+)"$/\1/p' "${ROOT_DIR}/apps/android/app/build.gradle.kts")"
+  NDK_DIR="${ANDROID_HOME}/ndk/${NDK_VERSION}"
 fi
 if [[ -z "${NDK_DIR}" || ! -d "${NDK_DIR}" ]]; then
   echo "ERROR: ANDROID_NDK_HOME / NDK r30 not found" >&2

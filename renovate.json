@@ -1,0 +1,134 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency updates for sealambda/macrodoc. The shared policy is in github>sealambda/.github, and sealambda/infra runs Renovate. A manifest declares the compatible range, a lock file fixes the exact version, and Renovate moves both to the latest stable release.",
+  "extends": ["github>sealambda/.github", ":gitSignOff", ":disableRateLimiting"],
+  "enabledManagers": [
+    "cargo",
+    "rust-toolchain",
+    "pep621",
+    "gradle",
+    "gradle-wrapper",
+    "github-actions",
+    "nix",
+    "custom.regex"
+  ],
+  "platformCommit": "enabled",
+  "rebaseWhen": "conflicted",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-9 * * 1"]
+  },
+  "customDatasources": {
+    "endoflife-lts": {
+      "description": "Long-term support lines only, from https://endoflife.date. A line offers its name (25) and its latest release (5.2.6), and the versioning of the pin picks the one with the same number of parts.",
+      "defaultRegistryUrlTemplate": "https://endoflife.date/api/{{packageName}}.json",
+      "transformTemplates": [
+        "{\"releases\": [$[lts = true].{\"version\": cycle, \"releaseTimestamp\": releaseDate}, $[lts = true].{\"version\": latest, \"releaseTimestamp\": latestReleaseDate}]}"
+      ]
+    },
+    "android-ndk-lts": {
+      "description": "Long-term support releases of the Android NDK, from the page that Google keeps as the list of supported releases.",
+      "defaultRegistryUrlTemplate": "https://raw.githubusercontent.com/wiki/android/ndk/Home.md",
+      "format": "plain",
+      "transformTemplates": [
+        "{\"releases\": [$split($join(releases.version, \"\\n\"), \"### \")[$contains($, /^NDK r\\d+[a-z]? \\(.*LTS\\)/)].{\"version\": $match($, /ndkVersion \"([\\d.]+)\"/).groups[0]}], \"sourceUrl\": \"https://github.com/android/ndk\"}"
+      ]
+    },
+    "android-build-tools": {
+      "description": "Stable Android SDK Build Tools, from the repository manifest that sdkmanager reads. Previews have a suffix such as -rc1, which the pattern does not match.",
+      "defaultRegistryUrlTemplate": "https://dl.google.com/android/repository/repository2-3.xml",
+      "format": "plain",
+      "transformTemplates": [
+        "{\"releases\": [$match($join(releases.version, \"\\n\"), /path=\"build-tools;(\\d+\\.\\d+\\.\\d+)\"/).{\"version\": groups[0]}]}"
+      ]
+    }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "A version in quotes on the line after a `renovate:` comment. A container image keeps its name and digest in the same string.",
+      "managerFilePatterns": ["/\\.(sh|py|nix|kts)$/"],
+      "matchStrings": [
+        "(?:#|//) renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\n[^\"\\n]*\"(?:[a-z][a-z0-9./-]*:)?(?<currentValue>v?\\d[^\"@]*)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?\""
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "The rustup release that F-Droid builds with.",
+      "managerFilePatterns": ["/^packaging/fdroid/.+\\.fdroid\\.yml$/"],
+      "matchStrings": ["- rustup@(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "depNameTemplate": "rust-lang/rustup",
+      "datasourceTemplate": "github-tags"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "A new major version opens a pull request like every other update. The shared preset waits for approval on the Dependency Dashboard.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": false
+    },
+    {
+      "description": "Nix locks get their own pull request, so that a new ONNX Runtime in nixpkgs, which fails a check until a person updates its sources, does not hold back the Rust and Python locks.",
+      "matchManagers": ["nix"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "additionalBranchPrefix": "nix-",
+      "commitMessageExtra": "for Nix"
+    },
+    {
+      "description": "Rust crates: one pull request for the updates that stay compatible.",
+      "matchManagers": ["cargo"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchJsonata": ["$not(isBreaking = true)"],
+      "groupName": "Rust crates"
+    },
+    {
+      "description": "Python packages: one pull request for the minor and patch versions.",
+      "matchManagers": ["pep621"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Python packages"
+    },
+    {
+      "description": "Android: Renovate cannot refresh the checksums in verification-metadata.xml, because that needs the Android SDK. The pull request stays a draft until a person does it.",
+      "matchManagers": ["gradle", "gradle-wrapper"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Android dependencies"
+    },
+    {
+      "matchManagers": ["gradle", "gradle-wrapper"],
+      "draftPR": true,
+      "prBodyNotes": [
+        "Before review, refresh `apps/android/gradle/verification-metadata.xml` as `CONTRIBUTING.md` describes, then run `m-android`."
+      ]
+    },
+    {
+      "description": "A download with a SHA-256 checksum beside its version. Renovate changes the version only, so a person updates the checksum.",
+      "matchDepNames": ["blender", "typst/typst"],
+      "draftPR": true,
+      "prBodyNotes": ["Update the SHA-256 checksum next to each version before review."]
+    },
+    {
+      "description": "The Android NDK: two texts name its release, and Renovate does not change them.",
+      "matchDatasources": ["custom.android-ndk-lts"],
+      "draftPR": true,
+      "prBodyNotes": [
+        "Before review, update the NDK release in `packaging/fdroid/com.sealambda.macrodoc.fdroid.yml` and in rule 9 of `AGENTS.md`."
+      ]
+    },
+    {
+      "description": "These sources publish no release date, so the age of a release cannot be checked.",
+      "matchDatasources": ["custom.android-ndk-lts", "custom.android-build-tools"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "A container registry gives no release date for every image. An image without one counts as old enough.",
+      "matchDatasources": ["docker"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "groupName": "Test service images"
+    },
+    {
+      "description": "A person merges every update, because CI does not compile the code or run its tests. This rule comes last, so that no other rule can turn the merge on.",
+      "matchPackageNames": ["*"],
+      "automerge": false
+    }
+  ]
+}

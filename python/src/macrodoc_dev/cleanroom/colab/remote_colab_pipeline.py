@@ -5,7 +5,7 @@
 Executes inside a Linux x86_64 Colab GPU container after receiving the clean-room source
 tarball (`macrodoc_dev/cleanroom/` package only). Enforces:
   1. NVIDIA GPU (`OPTIX` / `CUDA`) presence for Cycles and PyTorch BF16 (never silent CPU render).
-  2. Pinned Blender 5.2.5 Linux x64 & Typst 0.15.1 SHA-256 verification.
+  2. Pinned Blender Linux x64 & Typst SHA-256 verification.
   3. Clean-room SIL OFL-1.1 Noto Sans CJK fonts + 2k Poly Haven CC0-1.0 assets.
   4. Auto-tuned parallel Blender worker pool -> indexed tar chunks -> O(1) resume verification.
   5. Modern PyTorch BF16 teacher distillation + QAT + dynamo ONNX export + ORT quant_pre_process.
@@ -42,10 +42,21 @@ from macrodoc_dev.cleanroom.core.ml_pipeline_common import (
 )
 from macrodoc_dev.paths import python_src_root
 
-BLENDER_URL = "https://download.blender.org/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz"
+# renovate: datasource=custom.endoflife-lts depName=blender versioning=semver
+BLENDER_VERSION = "5.2.5"
+BLENDER_ARCHIVE = f"blender-{BLENDER_VERSION}-linux-x64.tar.xz"
+BLENDER_URL = (
+    "https://download.blender.org/release/"
+    f"Blender{BLENDER_VERSION.rpartition('.')[0]}/{BLENDER_ARCHIVE}"
+)
 BLENDER_SHA256 = "6a93f1316ea794dec3027129fbc05f48b368184be25a8f993dd0301a6020a204"
 
-TYPST_URL = "https://github.com/typst/typst/releases/download/v0.15.1/typst-x86_64-unknown-linux-musl.tar.xz"
+# renovate: datasource=github-releases depName=typst/typst
+TYPST_VERSION = "v0.15.1"
+TYPST_URL = (
+    "https://github.com/typst/typst/releases/download/"
+    f"{TYPST_VERSION}/typst-x86_64-unknown-linux-musl.tar.xz"
+)
 TYPST_SHA256 = "a6d077d0a95eed5a2eba715b2dae06be954f624ccbf85758a03f389ded33118c"
 
 BLENDER_GPU_PROBE = """import bpy
@@ -187,12 +198,10 @@ def ensure_typst_and_cjk_fonts(tools_dir: Path) -> tuple[Path, str]:
 
 
 def ensure_blender_5_2_gpu(tools_dir: Path) -> Path:
-    blender_bin = tools_dir / "blender-5.2.5" / "blender"
+    blender_bin = tools_dir / f"blender-{BLENDER_VERSION}" / "blender"
     if not (blender_bin.is_file() and os.access(blender_bin, os.X_OK)):
-        archive = download_verified(
-            BLENDER_URL, BLENDER_SHA256, tools_dir / "blender-5.2.5-linux-x64.tar.xz"
-        )
-        target = tools_dir / "blender-5.2.5"
+        archive = download_verified(BLENDER_URL, BLENDER_SHA256, tools_dir / BLENDER_ARCHIVE)
+        target = tools_dir / f"blender-{BLENDER_VERSION}"
         tmp_dir = tools_dir / "blender-unpack"
         shutil.rmtree(tmp_dir, ignore_errors=True)
         tmp_dir.mkdir(parents=True, exist_ok=True)
