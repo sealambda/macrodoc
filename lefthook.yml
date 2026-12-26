@@ -105,10 +105,11 @@ pre-commit:
       glob: "*.{rs,py,sh,kt,md,yml}"
       run: ast-grep test --skip-snapshot-tests && ast-grep scan
 
+# CI compiles and tests the code on every pull request.
 pre-push:
   commands:
     m-check:
-      run: m-check
+      run: m-check --static-only
 
 commit-msg:
   commands:

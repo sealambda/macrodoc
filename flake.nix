@@ -215,6 +215,14 @@
             }
           );
         }
+        // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+          # The same for `scripts/m-check.sh --apple-only`.
+          apple = pkgs.mkShellNoCC {
+            name = "macrodoc-apple";
+            packages = pkgSets.appleShellPackages;
+            shellHook = cargoHomeHook + hostToolsHook pkgs;
+          };
+        }
       );
 
       packages = forAllSystems (

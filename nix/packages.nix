@@ -91,5 +91,11 @@ let
 in
 {
   rustShellPackages = [ toolchains.rustToolchain ] ++ rustPackages;
+  appleShellPackages = [
+    toolchains.rustToolchain
+    pkgs.cargo-nextest
+    pkgs.git
+    pkgs.swiftlint
+  ];
   allPackages = corePackages ++ rustPackages ++ darwinPackages;
 }
