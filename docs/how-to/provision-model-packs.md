@@ -19,7 +19,7 @@ Build deterministic signed `.tar.zst` archives and `catalog.json` (preferring lo
 m-models pack
 ```
 
-Verify installed packs end-to-end against `live_models_e2e` (checking SHA-256 digests, `DocSegSession <= 8.0 ms`, `UvDocSession <= 25.0 ms`, and `PDF/A-2b` output):
+Verify installed packs end-to-end against `live_models_e2e` (checking SHA-256 digests, `DocSegSession <= 8.0 ms`, `UvDocSession <= 25.0 ms`, and `PDF/A-3u` output):
 
 ```bash
 m-models verify

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Phase 0 Golden-Corpus Benchmark & PDF/A-2b / Poppler / Anti-Hallucination Gate Runner."""
+"""Golden-Corpus Benchmark & PDF/A-3u / Poppler / Anti-Hallucination Gate Runner."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def verify_verapdf_and_poppler(pdf_paths: list[Path]) -> None:
     if not pdf_paths:
         raise RuntimeError("No PDF outputs found to validate")
 
-    verapdf_cmd = ["verapdf", "--flavour", "2b", *[str(p) for p in pdf_paths]]
+    verapdf_cmd = ["verapdf", "--flavour", "3u", *[str(p) for p in pdf_paths]]
     vp = subprocess.run(verapdf_cmd, capture_output=True, text=True, check=False)
     if vp.returncode != 0:
         raise RuntimeError(f"verapdf failed (rc={vp.returncode}): {vp.stderr}\n{vp.stdout}")
@@ -35,7 +35,7 @@ def verify_verapdf_and_poppler(pdf_paths: list[Path]) -> None:
     for rep in reports:
         if rep.attrib.get("isCompliant") != "true":
             raise RuntimeError(
-                f"Non-compliant PDF/A-2b document: {ET.tostring(rep, encoding='unicode')}"
+                f"Non-compliant PDF/A-3u document: {ET.tostring(rep, encoding='unicode')}"
             )
         details = rep.find("details")
         if (
@@ -43,7 +43,7 @@ def verify_verapdf_and_poppler(pdf_paths: list[Path]) -> None:
             or details.attrib.get("failedRules") != "0"
             or details.attrib.get("failedChecks") != "0"
         ):
-            raise RuntimeError(f"PDF/A-2b rule failure: {ET.tostring(rep, encoding='unicode')}")
+            raise RuntimeError(f"PDF/A-3u rule failure: {ET.tostring(rep, encoding='unicode')}")
 
     with tempfile.TemporaryDirectory() as tmpdir:
         for idx, pdf in enumerate(pdf_paths):
@@ -114,7 +114,7 @@ def run_synthetic(report_path: Path) -> int:
 
     verify_verapdf_and_poppler(pdf_paths)
     print(
-        f"Synthetic pipeline gate PASSED: {len(pdf_paths)}/8 C1-C8 PDFs veraPDF 2b + Poppler clean, "
+        f"Synthetic pipeline gate PASSED: {len(pdf_paths)}/8 C1-C8 PDFs veraPDF 3u + Poppler clean, "
         f"digit_precision={data['critical_digit_precision_pct']:.2f}%, "
         f"barcodes={data['barcode_parity_ok_count']}, "
         f"max_rss={data['max_dirty_rss_bytes'] // (1024 * 1024)} MiB"
@@ -138,7 +138,7 @@ def run_physical(corpus_dir: Path | None) -> int:
         )
         return 2
     verify_verapdf_and_poppler(pdfs)
-    print(f"Physical corpus PDF/A-2b + Poppler check PASSED for {len(pdfs)} captures.")
+    print(f"Physical corpus PDF/A-3u + Poppler check PASSED for {len(pdfs)} captures.")
     return 0
 
 

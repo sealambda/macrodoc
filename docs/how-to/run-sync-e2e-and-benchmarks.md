@@ -28,7 +28,7 @@ m-services down
 
 ## 2. Run the Offline Synthetic Benchmark Gate (`m-bench self-test`)
 
-`m-bench self-test` compiles synthetic `C1–C8` `Typst` sheets, runs the Rust pipeline and `macrodoc-bench-eval` neutral evaluator (`300 DPI` `pdftoppm`, `rxing`, `PP-OCRv5`, `GroundedExtraction`), verifies `veraPDF 2b` compliance, and checks exact metric calculations offline:
+`m-bench self-test` compiles synthetic `C1–C8` `Typst` sheets, runs the Rust pipeline and `macrodoc-bench-eval` neutral evaluator (`300 DPI` `pdftoppm`, `rxing`, `PP-OCRv5`, `GroundedExtraction`), verifies `veraPDF` compliance with the declared `PDF/A` flavour, and checks exact metric calculations offline:
 
 ```bash
 m-bench self-test
@@ -46,7 +46,7 @@ m-bench self-test
 
 2. **Capture on a physical handset** across `macrodoc/`, `genius_scan/`, `vflat_scan/`, and optional `apple_notes/` subdirectories under `.direnv/benchmarks/run-01/` (never synthesize competitor PDFs).
 
-3. **Score all contenders identically** (`veraPDF 2b`, `Poppler` exit status, `KB/page`, `pdftotext` and unified `300 DPI` `CER`/`WER`, critical-digit precision separating hallucination from abstention, barcode decode rate, baseline RMS, aspect error, and `MTF50`):
+3. **Score all contenders identically** (`veraPDF` against the `PDF/A` flavour that each file declares, `Poppler` exit status, `KB/page`, `pdftotext` and unified `300 DPI` `CER`/`WER`, critical-digit precision separating hallucination from abstention, barcode decode rate, baseline RMS, aspect error, and `MTF50`):
 
    ```bash
    m-bench score --run-dir .direnv/benchmarks/run-01 --min-docs 24

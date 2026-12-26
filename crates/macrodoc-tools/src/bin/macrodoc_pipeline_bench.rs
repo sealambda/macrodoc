@@ -5,7 +5,7 @@
 //! Generates genuinely warped, shadowed, barcode-bearing multi-tile documents across categories
 //! `C1`–`C8`, executes them through `run_rgb8_pages_pipeline` (`1088x1088` 4-slot tile pool,
 //! `512x384` morphological closing + box illumination envelope, `VolatileSpool` 256-row bands,
-//! `Segment Type 39` `PDF/A-2b`, post-dewarp `rxing` barcode consensus, and dynamic `ort` OCR /
+//! `Segment Type 39` `PDF/A-3u`, post-dewarp `rxing` barcode consensus, and dynamic `ort` OCR /
 //! explicit `macrodoc:ocr-pending` fallback), and writes `<out>/pdfs/*.pdf` + `<out>/report.json`.
 
 #![forbid(unsafe_code)]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Core application orchestration across nine modules:
-//! - [`page_pipeline`]: single shipped capture-to-`PDF/A-2b` band-streaming pipeline.
+//! - [`page_pipeline`]: single shipped capture-to-`PDF/A-3u` band-streaming pipeline.
 //! - [`memory_governor`]: OS-pressure memory and thermal backpressure state machine.
 //! - [`model_packs`]: signed out-of-Git model-pack verification, LAN mirror fetch, and atomic install.
 //! - [`outbox`]: persistent after-first-unlock (`AFU`) upload queue with forward-secure payload shredding.

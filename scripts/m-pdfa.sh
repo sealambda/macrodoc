@@ -13,7 +13,7 @@ cd "$REPO_ROOT"
 rm -rf target/test-artifacts/pdfa target/test-artifacts/pdfa-engine
 echo "=== [1/4] Run macrodoc-imaging unit/roundtrip tests ==="
 cargo nextest run --offline --locked -p macrodoc-imaging --release
-echo "=== [2/4] Run macrodoc-tools multi-tile PDF/A-2b pipeline ==="
+echo "=== [2/4] Run macrodoc-tools multi-tile PDF/A-3u pipeline ==="
 cargo run --offline --locked --release -p macrodoc-tools --bin macrodoc-pipeline-bench -- --out target/test-artifacts/pdfa-engine
 
 shopt -s nullglob
@@ -23,10 +23,10 @@ if [ ${#pdfs[@]} -eq 0 ]; then
   exit 1
 fi
 
-echo "=== [3/4] Strict veraPDF ISO 19005-2 (PDF/A-2b) validation (${#pdfs[@]} PDFs) ==="
+echo "=== [3/4] Strict veraPDF ISO 19005-3 (PDF/A-3u) validation (${#pdfs[@]} PDFs) ==="
 verapdf_xml="$(mktemp)"
 trap 'rm -f "$verapdf_xml"' EXIT
-verapdf --flavour 2b "${pdfs[@]}" > "$verapdf_xml"
+verapdf --flavour 3u "${pdfs[@]}" > "$verapdf_xml"
 macrodoc_nix_py qa verapdf "$verapdf_xml" --expected-count "${#pdfs[@]}"
 
 echo "=== [4/4] Poppler pdftoppm render + optional gs/jbig2dec + synthetic pipeline gate ==="

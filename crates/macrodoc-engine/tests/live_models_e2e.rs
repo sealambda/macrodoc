@@ -369,7 +369,7 @@ fn live_models_ort_docseg_and_uvdoc_execute_without_fallback() {
 
 #[test]
 #[ignore = "requires signed .tar.zst packs & ORT via `m-models verify`"]
-fn live_models_warped_receipt_to_pdfa2b_and_grounded_extraction() {
+fn live_models_warped_receipt_to_pdfa3u_and_grounded_extraction() {
     let installed_root = install_verified_packs_into_temp_root();
     let ppm_path = PathBuf::from(required_env("MACRODOC_RECEIPT_FIXTURE_PPM"));
     let (w, h, mut rectified) = load_ppm_p6_rgb8(&ppm_path);
@@ -478,7 +478,7 @@ fn live_models_warped_receipt_to_pdfa2b_and_grounded_extraction() {
     if let Ok(pdf_out_path) = std::env::var("MACRODOC_LIVE_MODELS_PDF_OUT")
         && !pdf_out_path.is_empty()
     {
-        fs::write(&pdf_out_path, &out.pdf_bytes).expect("write live receipt PDF/A-2b");
+        fs::write(&pdf_out_path, &out.pdf_bytes).expect("write live receipt PDF/A-3u");
     }
 
     remove_dir_if_exists(&spool_dir);

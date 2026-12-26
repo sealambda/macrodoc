@@ -50,8 +50,18 @@ def _is_verapdf_report_compliant(rep: ET.Element) -> bool:
     )
 
 
+def _is_declared_pdfa_compliant(job: ET.Element) -> bool:
+    """Ignores reports on other standards, such as PDF/UA, which veraPDF also checks if declared."""
+    reports = [
+        rep
+        for rep in job.findall("validationReport")
+        if rep.attrib.get("profileName", "").startswith("PDF/A")
+    ]
+    return bool(reports) and all(_is_verapdf_report_compliant(rep) for rep in reports)
+
+
 def run_verapdf_batch(pdf_paths: list[Path]) -> dict[str, bool]:
-    """Runs veraPDF --flavour 2b on a list of PDFs and returns {str(path): is_compliant}."""
+    """Checks each PDF against the PDF/A flavour it declares; a file that declares none fails."""
     if not pdf_paths:
         return {}
     verapdf_bin = shutil.which("verapdf")
@@ -63,25 +73,25 @@ def run_verapdf_batch(pdf_paths: list[Path]) -> dict[str, bool]:
     for start in range(0, len(pdf_paths), 32):
         batch = pdf_paths[start : start + 32]
         proc = subprocess.run(
-            [verapdf_bin, "--flavour", "2b", *[str(p) for p in batch]],
+            [verapdf_bin, *[str(p) for p in batch]],
             capture_output=True,
             text=True,
             check=False,
         )
         try:
             root = _parse_verapdf_xml(proc.stdout)
-            reports = root.findall(".//validationReport")
+            jobs = root.findall(".//job")
         except (ET.ParseError, ValueError):
-            reports = []
+            jobs = []
 
-        if len(reports) == len(batch):
-            for pdf_p, rep in zip(batch, reports, strict=True):
-                results[str(pdf_p)] = _is_verapdf_report_compliant(rep)
+        if len(jobs) == len(batch):
+            for pdf_p, job in zip(batch, jobs, strict=True):
+                results[str(pdf_p)] = _is_declared_pdfa_compliant(job)
         else:
             # Fall back to per-file veraPDF so one malformed competitor PDF never masks others
             for pdf_p in batch:
                 one = subprocess.run(
-                    [verapdf_bin, "--flavour", "2b", str(pdf_p)],
+                    [verapdf_bin, str(pdf_p)],
                     capture_output=True,
                     text=True,
                     check=False,
@@ -89,8 +99,8 @@ def run_verapdf_batch(pdf_paths: list[Path]) -> dict[str, bool]:
                 ok = False
                 try:
                     r_one = _parse_verapdf_xml(one.stdout)
-                    rep = r_one.find(".//validationReport")
-                    ok = rep is not None and _is_verapdf_report_compliant(rep)
+                    job = r_one.find(".//job")
+                    ok = job is not None and _is_declared_pdfa_compliant(job)
                 except (ET.ParseError, ValueError):
                     ok = False
                 results[str(pdf_p)] = ok
@@ -279,7 +289,7 @@ def _score_single_document(
         "pdf_bytes": pdf_path.stat().st_size,
         "pages": page_count,
         "kb_per_page": round(kb_page, 3),
-        "verapdf_2b_pass": verapdf_ok,
+        "verapdf_pass": verapdf_ok,
         "poppler_clean": poppler_ok,
         "pdftotext_cer": round(pt_cer, 6),
         "pdftotext_wer": round(pt_wer, 6),
@@ -355,7 +365,7 @@ def score_contender(
         "status": "scored",
         "doc_count": len(doc_pdf_pairs),
         "missing_docs": missing_docs,
-        "verapdf_2b_pass_rate_pct": round(stats.verapdf_passes / len(doc_pdf_pairs) * 100.0, 2),
+        "verapdf_pass_rate_pct": round(stats.verapdf_passes / len(doc_pdf_pairs) * 100.0, 2),
         "poppler_error_count": stats.poppler_errors,
         "kb_per_page_median": round(kb_med, 2),
         "kb_per_page_p95": round(kb_p95, 2),
@@ -403,7 +413,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"- **Ground-Truth Documents:** `{report['ground_truth_count']}` (minimum required: `{report['min_docs']}`)",
         f"- **Mode:** `{report['mode']}`",
         "",
-        "| Contender | Status | Docs | veraPDF 2b | Poppler Errs | KB/pg (med / p95) | pdftotext CER / WER | Visual CER / WER | Crit Digit Prec | rxing Rate | Baseline RMS (px) | Aspect Err | C8 MTF50 (ctr / cor) |",
+        "| Contender | Status | Docs | veraPDF | Poppler Errs | KB/pg (med / p95) | pdftotext CER / WER | Visual CER / WER | Crit Digit Prec | rxing Rate | Baseline RMS (px) | Aspect Err | C8 MTF50 (ctr / cor) |",
         "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for name, c in report["contenders"].items():
@@ -431,7 +441,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             f"{c['baseline_rms_px_mean']:.3f}" if c["baseline_rms_px_mean"] is not None else "n/a"
         )
         lines.append(
-            f"| `{name}` | `scored` | {c['doc_count']} | {c['verapdf_2b_pass_rate_pct']:.1f}% | "
+            f"| `{name}` | `scored` | {c['doc_count']} | {c['verapdf_pass_rate_pct']:.1f}% | "
             f"{c['poppler_error_count']} | {c['kb_per_page_median']:.1f} / {c['kb_per_page_p95']:.1f} | "
             f"{c['pdftotext_cer_mean']:.4f} / {c['pdftotext_wer_mean']:.4f} | {vis} | "
             f"{c['critical_digit_precision_pct']:.2f}% | {rx} | {rms_str} | "
@@ -534,8 +544,8 @@ def run_synthetic_self_test(
     mc = report["contenders"]["macrodoc"]
     _require(mc["doc_count"] == 24, f"Expected 24 docs, got {mc['doc_count']}")
     _require(
-        mc["verapdf_2b_pass_rate_pct"] == 100.0,
-        f"veraPDF 2b failed: {mc['verapdf_2b_pass_rate_pct']}",
+        mc["verapdf_pass_rate_pct"] == 100.0,
+        f"veraPDF failed: {mc['verapdf_pass_rate_pct']}",
     )
     _require(mc["poppler_error_count"] == 0, f"Poppler errors: {mc['poppler_error_count']}")
     _require(
@@ -609,7 +619,7 @@ def main() -> int:
         mc = report["contenders"]["macrodoc"]
         print(
             f"Synthetic self-test PASSED: {mc['doc_count']} docs, "
-            f"veraPDF={mc['verapdf_2b_pass_rate_pct']:.1f}%, "
+            f"veraPDF={mc['verapdf_pass_rate_pct']:.1f}%, "
             f"KB/pg={mc['kb_per_page_median']:.1f} (p95={mc['kb_per_page_p95']:.1f}), "
             f"CER={mc['pdftotext_cer_mean']:.4f}, "
             f"RMS={mc['baseline_rms_px_mean']:.3f}px, "

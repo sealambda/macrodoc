@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Batch PDF/A-2b pipeline export, preview WebP generation, and active-batch cleanup.
+//! Batch PDF/A-3u pipeline export, preview WebP generation, and active-batch cleanup.
 
 use std::sync::Arc;
 

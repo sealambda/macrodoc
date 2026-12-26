@@ -3,7 +3,7 @@
 //! Pixel-to-server Git Smart HTTP + Git LFS Batch v1 E2E tests.
 //!
 //! Exercises the complete Macrodoc pipeline from a warped, shadowed, barcode-bearing multi-tile
-//! document (`2048x2560 @ 400 DPI`, `2x3` tiles) through `run_rgb8_pages_pipeline`, `verapdf --flavour 2b`,
+//! document (`2048x2560 @ 400 DPI`, `2x3` tiles) through `run_rgb8_pages_pipeline`, `verapdf --flavour 3u`,
 //! `CasStore`, `open_vault_db`, `OutboxManager::enqueue_and_preseal`, `open_sealed_chunk_stream`,
 //! Smart HTTP `Packfile v2` (`inbox/YYYY/MM/`), `upload_object_lfs_batch_v1`,
 //! `build_rebased_inbox_commit`, `git fsck --full --strict`,
@@ -276,12 +276,12 @@ fn remove_dir_if_exists(dir: &Path) {
 }
 
 #[cfg(test)]
-fn assert_verapdf_2b_compliant(work_dir: &Path, pdf_bytes: &[u8]) {
+fn assert_verapdf_3u_compliant(work_dir: &Path, pdf_bytes: &[u8]) {
     let pdf_path = work_dir.join("pipeline_out.pdf");
-    std::fs::write(&pdf_path, pdf_bytes).expect("write pipeline PDF/A-2b for veraPDF");
+    std::fs::write(&pdf_path, pdf_bytes).expect("write pipeline PDF/A-3u for veraPDF");
 
     let out = Command::new("verapdf")
-        .args(["--flavour", "2b"])
+        .args(["--flavour", "3u"])
         .arg(&pdf_path)
         .output()
         .expect("verapdf binary must be available on PATH inside nix develop");
@@ -289,7 +289,7 @@ fn assert_verapdf_2b_compliant(work_dir: &Path, pdf_bytes: &[u8]) {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         out.status.success(),
-        "verapdf --flavour 2b exited non-zero ({}):\nstdout:\n{stdout}\nstderr:\n{stderr}",
+        "verapdf --flavour 3u exited non-zero ({}):\nstdout:\n{stdout}\nstderr:\n{stderr}",
         out.status
     );
     assert!(
@@ -305,7 +305,7 @@ fn assert_verapdf_2b_compliant(work_dir: &Path, pdf_bytes: &[u8]) {
 }
 
 #[cfg(test)]
-fn run_pixel_to_verified_pdfa_2b(work_dir: &Path, title: &str, span_label: &str) -> Vec<u8> {
+fn run_pixel_to_verified_pdfa_3u(work_dir: &Path, title: &str, span_label: &str) -> Vec<u8> {
     let spool_dir = work_dir.join("imaging_spool");
     remove_dir_if_exists(&spool_dir);
     let spool = VolatileSpool::new(&spool_dir, 128 * 1024 * 1024).expect("create VolatileSpool");
@@ -368,7 +368,7 @@ fn run_pixel_to_verified_pdfa_2b(work_dir: &Path, title: &str, span_label: &str)
         "expected Verified barcode_gtin extraction"
     );
 
-    assert_verapdf_2b_compliant(work_dir, &out.pdf_bytes);
+    assert_verapdf_3u_compliant(work_dir, &out.pdf_bytes);
     remove_dir_if_exists(&spool_dir);
     out.pdf_bytes
 }
@@ -698,7 +698,7 @@ async fn pixel_to_verapdf_cas_outbox_and_bare_git_lfs_e2e() {
     std::fs::create_dir_all(&work_dir).unwrap();
 
     let title = "Macrodoc Pixel-to-Git Bare E2E";
-    let pdf_bytes = run_pixel_to_verified_pdfa_2b(&work_dir, title, "Macrodoc Git Pixel #1");
+    let pdf_bytes = run_pixel_to_verified_pdfa_3u(&work_dir, title, "Macrodoc Git Pixel #1");
     let digest = Sha256Digest(Sha256::digest(&pdf_bytes).into());
     let layout = InboxLayoutConfig::default();
     let rel_pdf = layout
@@ -845,7 +845,7 @@ async fn live_git_smart_http_and_lfs_roundtrip() {
         .unwrap()
         .as_secs();
     let title = format!("Macrodoc Live Git Pixel E2E {uniq}");
-    let pdf_bytes = run_pixel_to_verified_pdfa_2b(
+    let pdf_bytes = run_pixel_to_verified_pdfa_3u(
         &work_dir,
         &title,
         &format!("Macrodoc Live Git Pixel #{uniq}"),

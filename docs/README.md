@@ -4,7 +4,7 @@
 
 ## Tutorials (Learn by Doing)
 
-- [First Local Build and Synthetic Scan](tutorials/first-local-build-and-scan.md): Enter the hermetic Nix environment, run `m-env-doctor`, verify all static and test gates, and build a `PDF/A-2b` document locally.
+- [First Local Build and Synthetic Scan](tutorials/first-local-build-and-scan.md): Enter the hermetic Nix environment, run `m-env-doctor`, verify all static and test gates, and build a `PDF/A-3u` document locally.
 
 ## How-To Guides (Task-Oriented Procedures)
 

@@ -45,4 +45,4 @@ This reference documents `Macrodoc` license allowlists, banned items, neural ten
 | Active capture + `MRC` + `OCR` dirty RSS (`4096×5120`) | `<= 418 MiB` | `226.2 MiB` avg / `207.7 MiB` steady on iPhone 16 Pro Max (PASS) |
 | `MacrodocShareExt.appex` RSS | `<= 28 MiB` | `132.8 KiB` pure-Swift `CryptoKit.HPKE` binary (PASS on build; `Macrodoc-Full` live `xctrace` requires paid ADP) |
 | `AFU` background sync / `Git Packfile v2` streaming | `~52 MiB` / `128 KiB` constant RAM | Verified in Rust unit and container E2E suites |
-| `PDF/A-2b` (`ISO 19005-2`) & lossless `JBIG2` `Seg 39` | `0` `veraPDF 2b` failures, `XOR == 0`, `0` `ColorSync` warnings | `13/13` `veraPDF 2b`, `hayro-jbig2` bit-exact, `0` iOS `PDFKit` warnings (PASS) |
+| `PDF/A-3u` (`ISO 19005-3`) & lossless `JBIG2` `Seg 39` | `0` `veraPDF 3u` failures, `XOR == 0`, `0` `ColorSync` warnings | `m-pdfa` passes `veraPDF 3u` on every generated PDF, `hayro-jbig2` bit-exact (PASS); the iOS `PDFKit` check last ran on `PDF/A-2b` output |

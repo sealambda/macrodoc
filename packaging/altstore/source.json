@@ -13,7 +13,7 @@
       "bundleIdentifier": "com.sealambda.macrodoc",
       "developerName": "sealambda",
       "subtitle": "Planned Full Edition (Archival Scanner, Vault & Share Extension; pre-release)",
-      "localizedDescription": "Zero-hallucination 3D dewarping, lossless Segment Type 39 JBIG2 PDF/A-2b archival, SQLCipher + FTS5 encrypted vault, Paperless-ngx & stateless Git inbox sync, and <=28 MiB HPKE Share Extension.",
+      "localizedDescription": "Zero-hallucination 3D dewarping, lossless Segment Type 39 JBIG2 PDF/A-3u archival, SQLCipher + FTS5 encrypted vault, Paperless-ngx & stateless Git inbox sync, and <=28 MiB HPKE Share Extension.",
       "category": "utilities",
       "tintColor": "#1B5E20",
       "versions": [],

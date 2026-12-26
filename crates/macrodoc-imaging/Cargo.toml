@@ -1,6 +1,6 @@
 [package]
 name = "macrodoc-imaging"
-description = "Deterministic projective+residual imaging kernels, lossless JBIG2 Segment Type 39, and streaming PDF/A-2b MRC writer"
+description = "Deterministic projective+residual imaging kernels, lossless JBIG2 Segment Type 39, and streaming PDF/A-3u MRC writer"
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

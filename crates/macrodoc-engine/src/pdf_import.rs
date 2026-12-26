@@ -566,7 +566,7 @@ mod tests {
         assert!(res.is_err());
         assert!(t0.elapsed() < std::time::Duration::from_millis(50));
 
-        // 5. Valid clean Macrodoc PDF/A-2b (including sparse 240x320 JBIG2 mask) imports cleanly
+        // 5. Valid clean Macrodoc PDF/A-3u (including sparse 240x320 JBIG2 mask) imports cleanly
         let clean = build_pdfa_3u_document(
             "Clean Import",
             &[PdfPageInput {

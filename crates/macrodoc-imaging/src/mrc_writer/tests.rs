@@ -6,7 +6,8 @@ use crate::CaptureProfile;
 
 use super::pdf_stream::{resolve_pdf_timestamp_secs, unix_seconds_to_utc_ymdhms};
 use super::{
-    PdfPageInput, PdfTextSpan, StreamingPdfA3uBuilder, StreamingPdfPageMeta, build_pdfa_3u_document,
+    PdfAttachment, PdfAttachmentRelationship, PdfPageInput, PdfTextSpan, StreamingPdfA3uBuilder,
+    StreamingPdfPageMeta, build_pdfa_3u_document, build_pdfa_3u_document_with_attachments,
 };
 
 fn write_artifact(name: &str, bytes: &[u8]) {
@@ -251,8 +252,10 @@ fn streaming_builder_256_row_bands_pull_push_and_source_date_epoch() {
         pdf_str.contains(&expected_xmp),
         "missing XMP timestamp {expected_xmp}"
     );
+    assert!(pdf_str.contains("<pdfaid:part>3</pdfaid:part>"));
+    assert!(pdf_str.contains("<pdfaid:conformance>U</pdfaid:conformance>"));
 
-    // Render via hayro to confirm valid PDF/A-2b structure
+    // Render via hayro to confirm valid PDF/A-3u structure
     let parsed = hayro_syntax::Pdf::new(std::sync::Arc::new(pdf_bytes)).unwrap();
     let pixmaps = hayro::render_pdf(
         &parsed,
@@ -333,6 +336,100 @@ fn pdfa3u_zero_span_omits_font_and_hashes_images_into_id() {
         .unwrap();
     }
     assert_ne!(b1.finish().unwrap(), b2.finish().unwrap());
+}
+
+#[test]
+fn pdfa3u_adversarial_tounicode_and_af_roundtrip() {
+    let w = 128u32;
+    let h = 128u32;
+    let rgb = vec![248u8; (w * h * 3) as usize];
+    let mut mask = vec![0u8; (w * h) as usize];
+    for y in 20..50 {
+        for x in 20..100 {
+            if (x % 4) < 2 {
+                mask[(y * w + x) as usize] = 1;
+            }
+        }
+    }
+
+    // 3. Adversarial /ToUnicode characters + XML control title + /AF macrodoc.json attachment
+    let payload =
+        br#"{"schema":"macrodoc.record.v1","capture":{"ocr_status":"completed"}}"#.to_vec();
+    let att = PdfAttachment {
+        filename: "macrodoc.json".to_owned(),
+        mime_type: "application/json".to_owned(),
+        description: "Macrodoc grounded capture metadata v1".to_owned(),
+        relationship: PdfAttachmentRelationship::Supplement,
+        bytes: payload,
+    };
+    let p_adv = PdfPageInput {
+        width: w,
+        height: h,
+        dpi: 300,
+        profile: CaptureProfile::ProfileAMrc,
+        rgb8: rgb,
+        mrc_mask: mask,
+        max_bg_residual: 0.01,
+        achromatic_fraction: 1.0,
+        colored_text_present: false,
+        text_spans: vec![PdfTextSpan {
+            text: "A\u{0000}B\u{FEFF}C\u{FFFE}D\u{FFFF}E\u{0007}\t請求書 📄".to_owned(),
+            bbox_norm: [0.1, 0.1, 0.9, 0.2],
+        }],
+        fault_flip_jbig2_byte: None,
+    };
+    let title = "Receipt <1> & \"Test\"\u{0007}";
+    let pdf_af_1 = build_pdfa_3u_document_with_attachments(
+        title,
+        std::slice::from_ref(&p_adv),
+        std::slice::from_ref(&att),
+    )
+    .unwrap();
+    write_artifact("profile_a_adversarial_tounicode_af.pdf", &pdf_af_1);
+    let af_str = String::from_utf8_lossy(&pdf_af_1);
+    assert!(
+        af_str.contains("/Subtype /application#2Fjson"),
+        "pdf-writer must single-escape MIME slash to /application#2Fjson"
+    );
+    assert!(
+        !af_str.contains("#232F"),
+        "MIME type must not double-escape #"
+    );
+    assert!(af_str.contains("/AFRelationship /Supplement"));
+    assert!(af_str.contains("/EmbeddedFiles"));
+    assert!(af_str.contains("/AF ["));
+    assert!(af_str.contains("Receipt &lt;1&gt; &amp; &quot;Test&quot;"));
+
+    // 4. Deterministic two-run byte-for-byte equality under fixed timestamp
+    let build_fixed = || {
+        let mut b = StreamingPdfA3uBuilder::new(title).with_timestamp_utc_secs(1_765_411_200);
+        b.add_attachment(att.clone()).unwrap();
+        b.add_page_from_bands(
+            StreamingPdfPageMeta {
+                width: w,
+                height: h,
+                dpi: 300,
+                profile: CaptureProfile::ProfileAMrc,
+                max_bg_residual: 0.01,
+                achromatic_fraction: 1.0,
+                colored_text_present: false,
+                text_spans: p_adv.text_spans.clone(),
+                fault_flip_jbig2_byte: None,
+            },
+            |y_start, band_h, out_rgb, out_mask| {
+                let s = (y_start as usize) * (w as usize);
+                let n = (band_h as usize) * (w as usize);
+                out_rgb.copy_from_slice(&p_adv.rgb8[s * 3..(s + n) * 3]);
+                out_mask.copy_from_slice(&p_adv.mrc_mask[s..s + n]);
+                Ok(())
+            },
+        )
+        .unwrap();
+        b.finish().unwrap()
+    };
+    let run_a = build_fixed();
+    let run_b = build_fixed();
+    assert_eq!(run_a, run_b, "PDF/A-3u with /AF must be byte-deterministic");
 }
 
 #[test]

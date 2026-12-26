@@ -367,7 +367,7 @@ impl ExtractionStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u32)]
 pub enum CaptureProfile {
-    /// Default 3-layer MRC (`PDF/A-2b`, Seg-39 lossless JBIG2 + clean BG/FG).
+    /// Default 3-layer MRC (`PDF/A-3u`, Seg-39 lossless JBIG2 + clean BG/FG).
     ProfileAMrc = 0,
     /// Forensic continuous-tone `4:4:4` Q=90 JPEG, auto finger-fill disabled.
     ProfileBForensic = 1,

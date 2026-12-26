@@ -742,7 +742,7 @@ pub unsafe extern "C" fn macrodoc_frame_plane_seal_import_fd_hpke(
     })
 }
 
-// Zero-copy POSIX FD PDF/A-2b streaming export.
+// Zero-copy POSIX FD PDF/A-3u streaming export.
 /// # Safety
 /// `engine` must be valid, `doc_ulid_cstr` NUL-terminated UTF-8, and `dest_fd` a valid writable file descriptor.
 #[expect(

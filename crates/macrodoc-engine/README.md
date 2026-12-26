@@ -11,7 +11,7 @@ Core application orchestration: the single shipped page pipeline, OS-pressure me
 
 | Module | Responsibility | Key Invariant |
 | :--- | :--- | :--- |
-| `page_pipeline` | Single shipped capture-to-`PDF/A-2b` band-streaming pipeline shared by C ABI and benchmarks | Direct resident `NV12` sampling into reusable band buffers; zero full-frame `RGBA` buffers |
+| `page_pipeline` | Single shipped capture-to-`PDF/A-3u` band-streaming pipeline shared by C ABI and benchmarks | Direct resident `NV12` sampling into reusable band buffers; zero full-frame `RGBA` buffers |
 | `memory_governor` | OS memory and thermal backpressure state machine | Driven by real `task_vm_info` / `VmRSS` signals and `notifySystemPressure` |
 | `model_packs` | `Ed25519`/`minisign` verification, LAN `macrodoc-packs://` catalog fetch, atomic `tar.zst` install | Leaves zero partial files or staging directories on any failure |
 | `outbox` | Persistent 10-state `AFU` `outbox.sqlite` queue (`<= 5 MiB` cellular, `> 5 MiB` `unmetered` Wi-Fi) | Forward-secure payload shredding on remote ACK while `K_vault` stays zeroed |
