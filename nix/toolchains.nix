@@ -6,19 +6,27 @@
 }:
 
 let
-  rustToolchain = (pkgs.rust-bin.fromRustupToolchainFile ../rust-toolchain.toml).override {
-    extensions = [
-      "rust-src"
-      "rust-analyzer"
-    ];
-    targets = [
-      "aarch64-apple-darwin"
-      "aarch64-apple-ios"
-      "aarch64-apple-ios-sim"
-      "aarch64-linux-android"
-    ]
-    ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.stdenv.hostPlatform.rust.rustcTarget ];
-  };
+  rustupToolchain = (lib.importTOML ../rust-toolchain.toml).toolchain;
+  rustToolchainWith =
+    extraComponents:
+    pkgs.rust-bin.fromRustupToolchain (
+      rustupToolchain
+      // {
+        components = rustupToolchain.components ++ extraComponents;
+        # Only a Mac can compile for Apple platforms.
+        targets = [
+          pkgs.stdenv.hostPlatform.rust.rustcTarget
+        ]
+        ++ lib.filter (
+          target: pkgs.stdenv.hostPlatform.isDarwin || !lib.hasInfix "apple" target
+        ) rustupToolchain.targets;
+      }
+    );
+  rustToolchain = rustToolchainWith [ ];
+  rustDevToolchain = rustToolchainWith [
+    "rust-src"
+    "rust-analyzer"
+  ];
 
   # `build.gradle.kts` owns the Android versions, because F-Droid builds without Nix.
   androidVersion =
@@ -44,7 +52,8 @@ let
   androidSdk = androidComposition.androidsdk;
   androidHome = "${androidSdk}/libexec/android-sdk";
   ndkRoot = "${androidHome}/ndk/${ndkVersion}";
-  ndkToolchainBin = "${ndkRoot}/toolchains/llvm/prebuilt/${prebuiltTag}/bin";
+  # Not from `ndkRoot`, so that the `rust` shell needs the NDK but not the whole SDK.
+  ndkToolchainBin = "${androidComposition.ndk-bundle}/libexec/android-sdk/ndk/${ndkVersion}/toolchains/llvm/prebuilt/${prebuiltTag}/bin";
   diffoscopePkg = pkgs.diffoscopeMinimal.overridePythonAttrs (_: {
     doCheck = false;
   });
@@ -144,10 +153,26 @@ let
   );
 
   notoFontsCjk = pkgs.noto-fonts-cjk-sans;
+
+  # What Cargo needs to build and test the workspace.
+  rustEnv = {
+    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "${ndkToolchainBin}/aarch64-linux-android37-clang";
+    CC_aarch64_linux_android = "${ndkToolchainBin}/aarch64-linux-android37-clang";
+    AR_aarch64_linux_android = "${ndkToolchainBin}/llvm-ar";
+    ORT_DYLIB_PATH = "${onnxruntimePkg}/lib/libonnxruntime${shlibExt}";
+    MACRODOC_ADVISORY_DB_SRC = "${advisoryDb}";
+  }
+  // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+    SQLCIPHER_STATIC = "1";
+    SQLCIPHER_LIB_DIR = "${hostSqlcipher}";
+    SQLCIPHER_INCLUDE_DIR = "${hostSqlcipher}/include";
+  };
 in
 {
   inherit
     rustToolchain
+    rustDevToolchain
+    rustEnv
     androidComposition
     androidSdk
     androidHome
@@ -164,7 +189,7 @@ in
     advisoryDb
     ;
 
-  env = {
+  env = rustEnv // {
     TYPST_FONT_PATHS = "${notoFontsCjk}/share/fonts";
     ANDROID_HOME = androidHome;
     ANDROID_SDK_ROOT = androidHome;
@@ -172,10 +197,6 @@ in
     ANDROID_NDK_ROOT = ndkRoot;
     MACRODOC_ANDROID_BUILD_TOOLS = "${androidHome}/build-tools/${buildToolsVersion}";
     JAVA_HOME = "${jdk}";
-    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = "${ndkToolchainBin}/aarch64-linux-android37-clang";
-    CC_aarch64_linux_android = "${ndkToolchainBin}/aarch64-linux-android37-clang";
-    AR_aarch64_linux_android = "${ndkToolchainBin}/llvm-ar";
-    ORT_DYLIB_PATH = "${onnxruntimePkg}/lib/libonnxruntime${shlibExt}";
     MACRODOC_ORT_SRC = "${onnxruntimePkg.src}";
     MACRODOC_ORT_SRC_ONNX = "${ortOnnxSrc}";
     MACRODOC_ORT_SRC_DLPACK = "${ortDlpackSrc}";
@@ -184,11 +205,5 @@ in
     MACRODOC_ORT_SRC_MP11 = "${ortMp11Src}";
     VALE_STYLES_PATH = "${valeStylesBundle}";
     VALE_CONFIG_PATH = "${valeConfigFile}";
-    MACRODOC_ADVISORY_DB_SRC = "${advisoryDb}";
-  }
-  // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-    SQLCIPHER_STATIC = "1";
-    SQLCIPHER_LIB_DIR = "${hostSqlcipher}";
-    SQLCIPHER_INCLUDE_DIR = "${hostSqlcipher}/include";
   };
 }

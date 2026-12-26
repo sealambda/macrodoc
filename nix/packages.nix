@@ -6,8 +6,25 @@
 }:
 
 let
+  # What `m-check.sh --rust-only` runs, beside the Rust toolchain.
+  rustPackages =
+    with pkgs;
+    [
+      cargo-nextest
+      cargo-deny
+      cargo-shear
+      llvmPackages.bintools-unwrapped
+      git
+      jq
+      verapdf
+    ]
+    ++ lib.optionals stdenv.hostPlatform.isLinux [
+      clang
+      pkg-config
+    ];
+
   corePackages = with pkgs; [
-    toolchains.rustToolchain
+    toolchains.rustDevToolchain
     toolchains.androidSdk
     toolchains.onnxruntimePkg
     toolchains.pythonMl
@@ -22,9 +39,6 @@ let
     deadnix
     treefmt
     lefthook
-    cargo-nextest
-    cargo-deny
-    cargo-shear
     ruff
     ty
     ktfmt
@@ -40,20 +54,16 @@ let
     gitleaks
     reuse
     ast-grep
-    llvmPackages.bintools-unwrapped
     cmake
     ninja
     toolchains.jdk
     gradle_9
     toolchains.diffoscopePkg
-    verapdf
     poppler-utils
     vale
     just
-    jq
     zstd
     minisign
-    git
     git-lfs
     curl
     libxml2
@@ -78,15 +88,8 @@ let
     ]
   );
 
-  linuxPackages = lib.optionals pkgs.stdenv.hostPlatform.isLinux (
-    with pkgs;
-    [
-      clang
-      pkg-config
-    ]
-  );
 in
 {
-  inherit corePackages darwinPackages linuxPackages;
-  allPackages = corePackages ++ darwinPackages ++ linuxPackages;
+  rustShellPackages = [ toolchains.rustToolchain ] ++ rustPackages;
+  allPackages = corePackages ++ rustPackages ++ darwinPackages;
 }

@@ -21,6 +21,12 @@ publish = false
 opt-level = 1
 debug = "line-tables-only"
 
+# CI tests the code as a release compiles it, without the slow optimization across crates.
+[profile.ci]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

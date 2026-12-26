@@ -7,7 +7,7 @@
 | Command | Platform | Purpose |
 | :--- | :--- | :--- |
 | `m-env-doctor [--strict-host]` | macOS, Linux | Verifies `/nix/store` toolchains, `.direnv/` cache paths, and stray repo-root cache absence (`--strict-host` also requires absent host tool directories) |
-| `m-check [--static-only \| --cargo-profile NAME]` | macOS, Linux | Runs the 12-stage formatting, SAST, lint, typing, licensing, DAG, and `nextest` suite. The tests use the quick `dev` profile. Pass `--cargo-profile release` before a release: only that tests the exact build that ships |
+| `m-check [--static-only \| [--rust-only] [--cargo-profile NAME]]` | macOS, Linux | Runs the 12-stage formatting, SAST, lint, typing, licensing, DAG, and `nextest` suite. `--static-only` skips the steps that compile Rust, and `--rust-only` runs nothing else. The tests use the quick `dev` profile. Pass `--cargo-profile release` before a release: only that tests the exact build that ships |
 | `m-pdfa` | macOS, Linux | Runs `macrodoc-pipeline-bench`, strict `verapdf --flavour 3u`, and `pdftoppm` checks |
 | `m-ios [--bundle-core-cv]` | macOS | Cross-compiles iOS FFI, generates Xcode project, builds `Full`/`Sideload`, audits symbols/plists |
 | `m-ios-deploy <build\|install\|stage-packs\|archive>` | macOS | Builds/installs signed apps, stages packs over USB-C, or archives for App Store Connect |

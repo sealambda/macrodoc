@@ -8,13 +8,18 @@ if [ -z "${MACRODOC_COMMON_LOADED:-}" ]; then
   source "$_m_script_dir/m-common.sh"
 fi
 
-usage="Usage: m-check [--static-only | --cargo-profile NAME]"
+usage="Usage: m-check [--static-only | [--rust-only] [--cargo-profile NAME]]"
 STATIC_ONLY=0
+RUST_ONLY=0
 TEST_PROFILE=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --static-only)
       STATIC_ONLY=1
+      shift
+      ;;
+    --rust-only)
+      RUST_ONLY=1
       shift
       ;;
     --cargo-profile)
@@ -27,7 +32,7 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
-if [ "$STATIC_ONLY" -eq 1 ] && [ -n "$TEST_PROFILE" ]; then
+if [ "$STATIC_ONLY" -eq 1 ] && { [ "$RUST_ONLY" -eq 1 ] || [ -n "$TEST_PROFILE" ]; }; then
   echo "$usage" >&2
   exit 2
 fi
@@ -147,6 +152,39 @@ run_file_size_check() {
     exit 1
   fi
 }
+
+run_rust_checks() {
+  echo "=== [10/12] Rust Clippy (host + Android + Darwin iOS) & rustdoc ==="
+  cargo clippy --offline --locked --workspace --all-targets -- -D warnings
+  cargo clippy --offline --locked -p macrodoc-vault -p macrodoc-engine -p macrodoc-ffi --target aarch64-linux-android -- -D warnings
+  if [ "$(uname -s)" = "Darwin" ]; then
+    macrodoc_run_apple env \
+      IPHONEOS_DEPLOYMENT_TARGET=27.0 \
+      CC_aarch64_apple_ios=/usr/bin/clang \
+      CXX_aarch64_apple_ios=/usr/bin/clang++ \
+      AR_aarch64_apple_ios=/usr/bin/ar \
+      RANLIB_aarch64_apple_ios=/usr/bin/ranlib \
+      CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=/usr/bin/clang \
+      cargo clippy --offline --locked -p macrodoc-vault -p macrodoc-engine -p macrodoc-ffi --target aarch64-apple-ios -- -D warnings
+  fi
+  RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps --workspace
+
+  echo "=== [11/12] Rust supply chain, unused deps & 4-tier crate DAG ==="
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${MACRODOC_ADVISORY_DB_SRC:-}" \
+    cargo deny --offline --locked check all
+  cargo shear
+  run_crate_dag_check
+
+  echo "=== [12/12] Rust test suite ($TEST_PROFILE profile) & host runtime hygiene ==="
+  cargo nextest run --offline --workspace --locked --cargo-profile "$TEST_PROFILE" --no-tests=fail --status-level=pass --failure-output=immediate
+  assert_host_runtime_no_openssl
+}
+
+if [ "$RUST_ONLY" -eq 1 ]; then
+  run_rust_checks
+  echo "m-check --rust-only PASSED"
+  exit 0
+fi
 
 echo "=== [1/12] Formatting (treefmt + justfile) ==="
 if [ "$STATIC_ONLY" -eq 1 ]; then
@@ -284,28 +322,5 @@ if [ "$STATIC_ONLY" -eq 1 ]; then
   exit 0
 fi
 
-echo "=== [10/12] Rust Clippy (host + Android + Darwin iOS) & rustdoc ==="
-cargo clippy --offline --locked --workspace --all-targets -- -D warnings
-cargo clippy --offline --locked -p macrodoc-vault -p macrodoc-engine -p macrodoc-ffi --target aarch64-linux-android -- -D warnings
-if [ "$(uname -s)" = "Darwin" ]; then
-  macrodoc_run_apple env \
-    IPHONEOS_DEPLOYMENT_TARGET=27.0 \
-    CC_aarch64_apple_ios=/usr/bin/clang \
-    CXX_aarch64_apple_ios=/usr/bin/clang++ \
-    AR_aarch64_apple_ios=/usr/bin/ar \
-    RANLIB_aarch64_apple_ios=/usr/bin/ranlib \
-    CARGO_TARGET_AARCH64_APPLE_IOS_LINKER=/usr/bin/clang \
-    cargo clippy --offline --locked -p macrodoc-vault -p macrodoc-engine -p macrodoc-ffi --target aarch64-apple-ios -- -D warnings
-fi
-RUSTDOCFLAGS="-D warnings" cargo doc --offline --locked --no-deps --workspace
-
-echo "=== [11/12] Rust supply chain, unused deps & 4-tier crate DAG ==="
-GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="${MACRODOC_ADVISORY_DB_SRC:-}" \
-  cargo deny --offline --locked check all
-cargo shear
-run_crate_dag_check
-
-echo "=== [12/12] Rust test suite ($TEST_PROFILE profile) & host runtime hygiene ==="
-cargo nextest run --offline --workspace --locked --cargo-profile "$TEST_PROFILE" --no-tests=fail --status-level=pass --failure-output=immediate
-assert_host_runtime_no_openssl
+run_rust_checks
 echo "m-check PASSED"
