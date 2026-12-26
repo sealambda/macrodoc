@@ -71,18 +71,19 @@ fi
 assert_under_direnv() {
   local var_name="$1"
   local var_val="$2"
+  local direnv_dir="${3:-$REPO_ROOT/.direnv}"
   case "$var_val" in
-    "$REPO_ROOT/.direnv"/* | "$REPO_ROOT/.direnv")
+    "$direnv_dir"/* | "$direnv_dir")
       echo "CACHE OK  $var_name=$var_val"
       ;;
     *)
-      echo "FAIL: $var_name=$var_val escapes $REPO_ROOT/.direnv/" >&2
+      echo "FAIL: $var_name=$var_val escapes $direnv_dir/" >&2
       exit 1
       ;;
   esac
 }
 
-assert_under_direnv "CARGO_HOME" "$CARGO_HOME"
+assert_under_direnv "CARGO_HOME" "$CARGO_HOME" "$(macrodoc_default_cargo_home "$REPO_ROOT")"
 assert_under_direnv "GRADLE_USER_HOME" "$GRADLE_USER_HOME"
 assert_under_direnv "ANDROID_USER_HOME" "$ANDROID_USER_HOME"
 assert_under_direnv "XDG_CACHE_HOME" "$XDG_CACHE_HOME"

@@ -3,11 +3,20 @@
 
 export MACRODOC_COMMON_LOADED=1
 
+# Linked worktrees use the crates of the main checkout, so a new worktree needs no download.
+macrodoc_default_cargo_home() {
+  local root="$1" git_dir
+  git_dir="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2> /dev/null)" \
+    || git_dir="$root/.git"
+  printf '%s\n' "$(dirname "$git_dir")/.direnv/cache/cargo"
+}
+
 macrodoc_init_env() {
   REPO_ROOT="${MACRODOC_REPO_ROOT:-$(git rev-parse --show-toplevel 2> /dev/null || pwd)}"
   export MACRODOC_REPO_ROOT="$REPO_ROOT"
   export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1765411200}"
-  export CARGO_HOME="${CARGO_HOME:-$REPO_ROOT/.direnv/cache/cargo}"
+  CARGO_HOME="${CARGO_HOME:-$(macrodoc_default_cargo_home "$REPO_ROOT")}"
+  export CARGO_HOME
   export CARGO_NET_OFFLINE="true"
   export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$REPO_ROOT/.direnv/cache/gradle}"
   export ANDROID_USER_HOME="${ANDROID_USER_HOME:-$REPO_ROOT/.direnv/cache/android}"

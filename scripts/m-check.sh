@@ -22,6 +22,11 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# In a linked worktree, Git exports GIT_DIR to the pre-push hook. The tests that run Git on their own
+# repositories would then change this one.
+mapfile -t git_local_vars < <(git rev-parse --local-env-vars)
+unset "${git_local_vars[@]}"
+
 if [ "$STATIC_ONLY" -eq 1 ]; then
   REPO_ROOT="${MACRODOC_REPO_ROOT:-$(git rev-parse --show-toplevel 2> /dev/null || pwd)}"
   export MACRODOC_REPO_ROOT="$REPO_ROOT"
@@ -32,7 +37,7 @@ fi
 cd "$REPO_ROOT"
 
 run_gitleaks_check() {
-  if [ -d "$REPO_ROOT/.git" ]; then
+  if [ -e "$REPO_ROOT/.git" ]; then
     local scan_dir rc=0 f
     scan_dir="$(mktemp -d "${TMPDIR:-/tmp}/macrodoc-gitleaks.XXXXXX")"
     while IFS= read -r -d '' f; do
@@ -53,7 +58,7 @@ run_gitleaks_check() {
 run_banned_blob_check() {
   local bad
   local pattern='(\.(onnx|gguf|spv|wasm|tflite|metallib|apk|aab|ipa|jks|keystore|p8|p12|pfx|pkcs12|cer|pem|key|der|mobileprovision)$|(^|/)(google-services\.json|signing\.env|ExportOptions\.plist|.*play-service-account.*\.json)$)'
-  if [ -d "$REPO_ROOT/.git" ]; then
+  if [ -e "$REPO_ROOT/.git" ]; then
     bad="$(git -c core.quotePath=false ls-files --cached --others --exclude-standard | grep -Ei "$pattern" || true)"
   else
     bad="$(find . -type f | grep -Ei "$pattern" || true)"
@@ -111,7 +116,7 @@ run_file_size_check() {
   local max_lines=1000
   local fail=0 f lines
   local -a files=()
-  if [ -d "$REPO_ROOT/.git" ]; then
+  if [ -e "$REPO_ROOT/.git" ]; then
     mapfile -t files < <(git -c core.quotePath=false ls-files --cached --others --exclude-standard | grep -E '\.(rs|py|sh)$' | sort)
   else
     mapfile -t files < <(

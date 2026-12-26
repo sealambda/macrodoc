@@ -183,12 +183,13 @@ fn bare_git_sha1_and_sha256_unborn_bootstrap_v1_v2_and_strict_fsck() {
             .unwrap();
         assert!(init.status.success());
 
-        let _ = Command::new("git")
+        let config = Command::new("git")
             .arg("-C")
             .arg(&repo)
             .args(["config", "uploadpack.allowFilter", "true"])
             .output()
             .unwrap();
+        assert!(config.status.success());
 
         let layout = InboxLayoutConfig::default();
         let sha = Sha256Digest([0xABu8; 32]);

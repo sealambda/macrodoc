@@ -55,7 +55,7 @@ Invoked by `macrodoc-dev <group> <subcommand> [args...]` or `python3 -m macrodoc
 
 ## 5. Isolated `.direnv/` Directory Layout
 
-All caches, tools, datasets, models, and local service volumes stay under `$REPO_ROOT/.direnv/` (enforced by `m-env-doctor`):
+All caches, tools, datasets, models, and local service volumes stay under `$REPO_ROOT/.direnv/` (enforced by `m-env-doctor`). A linked Git worktree shares the `cargo` cache of its main checkout:
 
 | Path | Contents |
 | :--- | :--- |
