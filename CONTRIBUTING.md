@@ -34,7 +34,7 @@ Before adding any crate, Gradle dependency, Python package, or training asset, v
 
 - **Allowed code licenses (`deny.toml`):** `MPL-2.0`, `Apache-2.0`, `Apache-2.0 WITH LLVM-exception`, `MIT`, `MIT-0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, `Unicode-3.0` (plus `CC0-1.0` / `blessing` for non-code assets and `SQLite`).
 - **Strictly banned:** `OpenSSL`, `IJG` (`mozjpeg`, `libjpeg-turbo`, `jpeg-encoder`), `AGPL-3.0`, `GPL-*`, `LGPL-*`, `libgit2`, `PDFium`, and Google proprietary mobile SDKs (`com.google.android.gms:*`, `com.google.mlkit:*`, `androidx.appsearch:*`, `play-services`). Also banned: non-clean-room datasets (`Doc3D`, `WarpDoc`, `DIR300`, `Project Gutenberg`, `MakeHuman`/`MPFB`), pre-trained model hub imports, and binary artifacts (`.onnx`, `.gguf`, `.spv`, `.apk`, `.ipa`) in Git.
-- **Android lockfile:** Any Gradle dependency change must update `apps/android/gradle/verification-metadata.xml` with SHA-256 digests and keep `dependenciesInfo.includeInApk = false`.
+- **Android lockfile:** Any Gradle dependency change must update `apps/android/gradle/verification-metadata.xml` with SHA-256 digests and keep `dependenciesInfo.includeInApk = false`. Remove every `<component>` from the file, delete `.direnv/cache/gradle`, and run `m-android --online --skip-diffoscope --write-verification-metadata sha256 bundleRelease`. Then copy the Linux `aapt2` entry back, with the checksum of the new version if it changed, because Gradle records only the platform it runs on.
 
 ## 4. Coding Standards and Architecture Decisions
 
