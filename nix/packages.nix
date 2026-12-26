@@ -57,7 +57,6 @@ let
     cmake
     ninja
     toolchains.jdk
-    gradle_9
     toolchains.diffoscopePkg
     poppler-utils
     vale
@@ -94,7 +93,7 @@ in
   appleShellPackages = [
     toolchains.rustToolchain
     pkgs.cargo-nextest
-    pkgs.git
+    pkgs.gitMinimal
     pkgs.swiftlint
   ];
   allPackages = corePackages ++ rustPackages ++ darwinPackages;
