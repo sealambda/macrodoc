@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::*;
+use macrodoc_imaging::Sha256Digest;
 use sha2::Digest;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;

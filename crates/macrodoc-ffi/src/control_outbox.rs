@@ -209,11 +209,7 @@ pub(crate) fn preview_git_inbox_relpath(
 ) -> Result<String, FfiControlError> {
     let digest = Sha256Digest::from_hex(&pdf_sha256_hex)
         .map_err(|e| FfiControlError::InvalidIdentifier(e.to_string()))?;
-    let layout = InboxLayoutConfig {
-        flat_inbox,
-        emit_json_sidecar: false,
-        emit_markdown_sidecar: false,
-    };
+    let layout = InboxLayoutConfig { flat_inbox };
     layout
         .deterministic_pdf_relpath(&doc_date_iso, &slug, &digest)
         .map_err(|e| FfiControlError::InvalidIdentifier(e.to_string()))

@@ -33,7 +33,6 @@ pub enum ArtifactKind {
     ArchivalPdf,
     PagePreviewWebp,
     OcrTokensJson,
-    SidecarDoc,
 }
 
 impl ArtifactKind {
@@ -42,7 +41,6 @@ impl ArtifactKind {
             Self::ArchivalPdf => "archival_pdf",
             Self::PagePreviewWebp => "page_preview_webp",
             Self::OcrTokensJson => "ocr_tokens_json",
-            Self::SidecarDoc => "sidecar_doc",
         }
     }
 }

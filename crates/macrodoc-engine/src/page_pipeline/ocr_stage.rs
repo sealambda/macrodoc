@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use macrodoc_imaging::{
-    PdfBuildError, PdfTextSpan, StreamingPdfA2bBuilder, StreamingPdfPageMeta, TILE_VALID_PX,
+    PdfBuildError, PdfTextSpan, StreamingPdfA3uBuilder, StreamingPdfPageMeta, TILE_VALID_PX,
     TileRect,
 };
 use macrodoc_ml::{
@@ -396,7 +396,7 @@ pub(super) fn process_page_with_ocr(
     job: &PreparedPageJob,
     tile_rects: &[TileRect],
     sessions: &mut OcrLayoutSessions,
-    pdf_builder: &mut StreamingPdfA2bBuilder,
+    pdf_builder: &mut StreamingPdfA3uBuilder,
 ) -> Result<PageStageResult, PipelineError> {
     let w_usize = job.doc_w as usize;
     let mut page_tile_guard = SpoolHandlesGuard::new(rt.spool);

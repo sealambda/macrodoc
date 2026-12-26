@@ -26,8 +26,9 @@ pub use jbig2_seg39::{
     decode_flate_1bit_fallback, encode_lossless_mask_verified_packed,
 };
 pub use mrc_writer::{
-    PdfBuildError, PdfPageInput, PdfTextSpan, StreamingPageAccumulator, StreamingPdfA2bBuilder,
-    StreamingPdfPageMeta, build_pdfa_2b_document,
+    PdfBuildError, PdfPageInput, PdfTextSpan, StreamingPageAccumulator, StreamingPdfA3uBuilder,
+    StreamingPdfPageMeta, build_pdfa_3u_document, format_utc_iso8601, resolve_pdf_timestamp_secs,
+    unix_seconds_to_utc_ymdhms,
 };
 pub use tile_pipeline::{
     ProcessedTileOutput, RawImageView, SourceImageView, build_illumination_grid,

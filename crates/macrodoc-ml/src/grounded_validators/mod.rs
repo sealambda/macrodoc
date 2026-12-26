@@ -31,13 +31,7 @@ use arithmetic::{
 };
 use check_digits::{try_extract_date_field, try_extract_iban_field};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ExtractionStatus {
-    Verified,
-    CandidatePrefill,
-    NeedsReview,
-}
+pub use macrodoc_imaging::ExtractionStatus;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]

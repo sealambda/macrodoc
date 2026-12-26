@@ -27,6 +27,7 @@ use layers::{
     flush_masked_downsample_carry, pack_band_mask_rows,
 };
 use pdf_stream::write_mask_xobject;
+pub use pdf_stream::{format_utc_iso8601, resolve_pdf_timestamp_secs, unix_seconds_to_utc_ymdhms};
 
 pub const SRGB_ICC_BYTES: &[u8] = include_bytes!("../../assets/sRGB-v4.icc");
 pub const PDF_TTF_BYTES: &[u8] = include_bytes!("../../assets/pdf.ttf");
@@ -54,7 +55,7 @@ pub struct PdfTextSpan {
     pub bbox_norm: [f32; 4],
 }
 
-/// Complete page raster planes and metadata consumed by `build_pdfa_2b_document`.
+/// Complete page raster planes and metadata consumed by `build_pdfa_3u_document`.
 #[derive(Debug, Clone)]
 pub struct PdfPageInput {
     pub width: u32,
@@ -74,7 +75,7 @@ pub struct PdfPageInput {
     pub fault_flip_jbig2_byte: Option<usize>,
 }
 
-/// Page metadata passed to [`StreamingPdfA2bBuilder::add_page_from_bands`].
+/// Page metadata passed to [`StreamingPdfA3uBuilder::add_page_from_bands`].
 #[derive(Debug, Clone)]
 pub struct StreamingPdfPageMeta {
     pub width: u32,
@@ -89,30 +90,25 @@ pub struct StreamingPdfPageMeta {
 }
 
 /// Band-streaming `PDF/A-2b` (`ISO 19005-2`) builder avoiding full-frame `bg_full`/`fg_full` clones.
-pub struct StreamingPdfA2bBuilder {
+pub struct StreamingPdfA3uBuilder {
     pub(super) title: String,
     pub(super) pdf: Pdf,
-    next_id: i32,
+    pub(super) next_id: i32,
     pub(super) catalog_id: Ref,
     pub(super) pages_id: Ref,
     pub(super) info_id: Ref,
     pub(super) xmp_id: Ref,
     pub(super) icc_id: Ref,
-    pub(super) font_type0_id: Ref,
-    pub(super) cid_font_id: Ref,
-    pub(super) font_desc_id: Ref,
-    pub(super) font_file_id: Ref,
-    pub(super) cid_to_gid_id: Ref,
-    pub(super) to_unicode_id: Ref,
+    pub(super) font_type0_id: Option<Ref>,
     pub(super) char_to_cid: BTreeMap<char, u16>,
     next_cid: u16,
     pub(super) page_refs: Vec<Ref>,
-    pub(super) timestamp_utc_secs: Option<i64>,
+    pub(super) timestamp_utc_secs: i64,
     all_jbig2_xor_zero: bool,
     pub(super) id_hasher: Sha256,
 }
 
-impl StreamingPdfA2bBuilder {
+impl StreamingPdfA3uBuilder {
     pub fn new(title: impl Into<String>) -> Self {
         let mut next_id = 1i32;
         let mut alloc = || {
@@ -126,12 +122,6 @@ impl StreamingPdfA2bBuilder {
         let info_id = alloc();
         let xmp_id = alloc();
         let icc_id = alloc();
-        let font_type0_id = alloc();
-        let cid_font_id = alloc();
-        let font_desc_id = alloc();
-        let font_file_id = alloc();
-        let cid_to_gid_id = alloc();
-        let to_unicode_id = alloc();
 
         let title_str = title.into();
         let mut id_hasher = Sha256::new();
@@ -145,24 +135,24 @@ impl StreamingPdfA2bBuilder {
             info_id,
             xmp_id,
             icc_id,
-            font_type0_id,
-            cid_font_id,
-            font_desc_id,
-            font_file_id,
-            cid_to_gid_id,
-            to_unicode_id,
+            font_type0_id: None,
             char_to_cid: BTreeMap::new(),
             next_cid: 1,
             page_refs: Vec::new(),
-            timestamp_utc_secs: None,
+            timestamp_utc_secs: resolve_pdf_timestamp_secs(),
             all_jbig2_xor_zero: true,
             id_hasher,
         }
     }
 
     pub fn with_timestamp_utc_secs(mut self, secs: i64) -> Self {
-        self.timestamp_utc_secs = Some(secs.max(0));
+        self.timestamp_utc_secs = secs.max(0);
         self
+    }
+
+    /// Returns the exact UTC Unix timestamp (seconds) that will be written to `/Info` and XMP.
+    pub fn timestamp_utc_secs(&self) -> i64 {
+        self.timestamp_utc_secs
     }
 
     /// Returns `true` only if every Profile A page added so far encoded cleanly via `Segment Type 39`
@@ -171,9 +161,18 @@ impl StreamingPdfA2bBuilder {
         self.all_jbig2_xor_zero
     }
 
-    fn alloc_ref(&mut self) -> Ref {
+    pub(super) fn alloc_ref(&mut self) -> Ref {
         let r = Ref::new(self.next_id);
         self.next_id += 1;
+        r
+    }
+
+    pub(super) fn ensure_font_type0_ref(&mut self) -> Ref {
+        if let Some(r) = self.font_type0_id {
+            return r;
+        }
+        let r = self.alloc_ref();
+        self.font_type0_id = Some(r);
         r
     }
 
@@ -181,18 +180,22 @@ impl StreamingPdfA2bBuilder {
         if let Some(&cid) = self.char_to_cid.get(&ch) {
             return cid;
         }
-        if self.next_cid < u16::MAX {
+        const OVERFLOW_FALLBACK_CID: u16 = 65_534;
+        if self.next_cid < OVERFLOW_FALLBACK_CID {
             let cid = self.next_cid;
             self.char_to_cid.insert(ch, cid);
             self.next_cid += 1;
             cid
         } else {
-            1
+            *self
+                .char_to_cid
+                .entry('\u{FFFD}')
+                .or_insert(OVERFLOW_FALLBACK_CID)
         }
     }
 }
 
-/// Incremental single-pass page band accumulator for `StreamingPdfA2bBuilder` (`AGENTS.md §3`, `§7`).
+/// Incremental single-pass page band accumulator for `StreamingPdfA3uBuilder` (`AGENTS.md §3`, `§7`).
 /// Receives dewarped 256-row bands directly as tiles finish computing — zero intermediate tile flash spooling.
 pub struct StreamingPageAccumulator {
     width: u32,
@@ -205,6 +208,7 @@ pub struct StreamingPageAccumulator {
     page_id: Ref,
     content_id: Ref,
     pub(super) content: Content,
+    pub(super) has_text: bool,
     xobjects: Vec<(Vec<u8>, Ref)>,
     forensic_strip_idx: u32,
     packed_mask: Vec<u8>,
@@ -222,7 +226,7 @@ pub struct StreamingPageAccumulator {
     fg_carry: Option<(u32, Vec<[u32; 4]>)>,
 }
 
-impl StreamingPdfA2bBuilder {
+impl StreamingPdfA3uBuilder {
     /// Begins single-pass band accumulation for a page before tile quality stats or OCR/barcode text are finalized.
     pub fn begin_page_stream(
         &mut self,
@@ -311,6 +315,7 @@ impl StreamingPdfA2bBuilder {
             page_id,
             content_id,
             content: Content::new(),
+            has_text: false,
             xobjects: Vec::new(),
             forensic_strip_idx: 0,
             packed_mask,
@@ -349,6 +354,7 @@ impl StreamingPdfA2bBuilder {
                     90,
                     ChromaSubsampling::Ycbcr444,
                 )?;
+                self.id_hasher.update(&jpeg_bytes);
                 let img_id = self.alloc_ref();
                 let mut img = self.pdf.image_xobject(img_id, &jpeg_bytes);
                 img.width(acc.width as i32)
@@ -449,7 +455,11 @@ impl StreamingPdfA2bBuilder {
             .media_box(Rect::new(0.0, 0.0, acc.pt_w, acc.pt_h))
             .contents(acc.content_id);
         let mut res = page.resources();
-        res.fonts().pair(Name(b"F0"), self.font_type0_id);
+        if acc.has_text
+            && let Some(font_ref) = self.font_type0_id
+        {
+            res.fonts().pair(Name(b"F0"), font_ref);
+        }
         let mut xo_dict = res.x_objects();
         for (name, r) in &acc.xobjects {
             xo_dict.pair(Name(name), *r);
@@ -479,6 +489,11 @@ impl StreamingPdfA2bBuilder {
             fault_flip_jbig2_byte,
         )?;
         self.all_jbig2_xor_zero &= matches!(mask_stream, MaskEncodedStream::Jbig2Seg39(_));
+        match &mask_stream {
+            MaskEncodedStream::Jbig2Seg39(b) | MaskEncodedStream::Flate1BitFallback(b) => {
+                self.id_hasher.update(b);
+            }
+        }
         acc.packed_mask = Vec::new();
 
         let mask_id = self.alloc_ref();
@@ -554,6 +569,13 @@ impl StreamingPdfA2bBuilder {
             fault_flip_jbig2_byte,
         })?;
         self.all_jbig2_xor_zero &= matches!(mask_stream, MaskEncodedStream::Jbig2Seg39(_));
+        match &mask_stream {
+            MaskEncodedStream::Jbig2Seg39(b) | MaskEncodedStream::Flate1BitFallback(b) => {
+                self.id_hasher.update(b);
+            }
+        }
+        self.id_hasher.update(&bg_jpeg);
+        self.id_hasher.update(&fg_jpeg);
 
         let bg_id = self.alloc_ref();
         let mut bg_obj = self.pdf.image_xobject(bg_id, &bg_jpeg);
@@ -645,8 +667,8 @@ impl StreamingPdfA2bBuilder {
 }
 
 /// Builds a compliant `PDF/A-2b` (`ISO 19005-2`) document containing Profile A MRC or Profile B Forensic pages
-/// by streaming each page in `256`-row bands through [`StreamingPdfA2bBuilder`].
-pub fn build_pdfa_2b_document(
+/// by streaming each page in `256`-row bands through [`StreamingPdfA3uBuilder`].
+pub fn build_pdfa_3u_document(
     title: &str,
     pages: &[PdfPageInput],
 ) -> Result<Vec<u8>, PdfBuildError> {
@@ -654,7 +676,7 @@ pub fn build_pdfa_2b_document(
         return Err(PdfBuildError::EmptyPages);
     }
 
-    let mut builder = StreamingPdfA2bBuilder::new(title);
+    let mut builder = StreamingPdfA3uBuilder::new(title);
     for page_in in pages {
         if page_in.width == 0 || page_in.height == 0 {
             return Err(PdfBuildError::InvalidDimensions(

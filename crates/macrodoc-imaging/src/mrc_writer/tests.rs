@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use crate::CaptureProfile;
 
-use super::pdf_stream::{resolve_pdf_timestamp, unix_seconds_to_utc_ymdhms};
+use super::pdf_stream::{resolve_pdf_timestamp_secs, unix_seconds_to_utc_ymdhms};
 use super::{
-    PdfPageInput, PdfTextSpan, StreamingPdfA2bBuilder, StreamingPdfPageMeta, build_pdfa_2b_document,
+    PdfPageInput, PdfTextSpan, StreamingPdfA3uBuilder, StreamingPdfPageMeta, build_pdfa_3u_document,
 };
 
 fn write_artifact(name: &str, bytes: &[u8]) {
@@ -22,7 +22,7 @@ fn write_artifact(name: &str, bytes: &[u8]) {
 
 fn assert_streaming_jbig2_xor_flag(p_mono: &PdfPageInput) {
     let run = |title: &str, fault: Option<usize>| -> bool {
-        let mut builder = StreamingPdfA2bBuilder::new(title);
+        let mut builder = StreamingPdfA3uBuilder::new(title);
         let meta = StreamingPdfPageMeta {
             width: p_mono.width,
             height: p_mono.height,
@@ -98,7 +98,7 @@ fn generates_profile_a_multiscript_mono_colored_and_profile_b_rendered_by_hayro(
         text_spans: multiscript_spans.clone(),
         fault_flip_jbig2_byte: None,
     };
-    let pdf_color = build_pdfa_2b_document("Macrodoc Profile A Color", &[p_color]).unwrap();
+    let pdf_color = build_pdfa_3u_document("Macrodoc Profile A Color", &[p_color]).unwrap();
     write_artifact("profile_a_color_multiscript.pdf", &pdf_color);
 
     let mut mask_mono = vec![0u8; (w * h) as usize];
@@ -126,12 +126,12 @@ fn generates_profile_a_multiscript_mono_colored_and_profile_b_rendered_by_hayro(
         fault_flip_jbig2_byte: None,
     };
     let pdf_mono =
-        build_pdfa_2b_document("Macrodoc Profile A Mono", std::slice::from_ref(&p_mono)).unwrap();
+        build_pdfa_3u_document("Macrodoc Profile A Mono", std::slice::from_ref(&p_mono)).unwrap();
     write_artifact("profile_a_mono_short_circuit.pdf", &pdf_mono);
 
     let mut p_fb = p_mono.clone();
     p_fb.fault_flip_jbig2_byte = Some(40);
-    let pdf_fb = build_pdfa_2b_document("Macrodoc Flate 1-Bit Fallback", &[p_fb]).unwrap();
+    let pdf_fb = build_pdfa_3u_document("Macrodoc Flate 1-Bit Fallback", &[p_fb]).unwrap();
     write_artifact("profile_a_flate_1bit_fallback.pdf", &pdf_fb);
     assert_streaming_jbig2_xor_flag(&p_mono);
 
@@ -149,7 +149,7 @@ fn generates_profile_a_multiscript_mono_colored_and_profile_b_rendered_by_hayro(
         fault_flip_jbig2_byte: None,
     };
     let pdf_forensic =
-        build_pdfa_2b_document("Macrodoc Profile B Forensic", &[p_forensic]).unwrap();
+        build_pdfa_3u_document("Macrodoc Profile B Forensic", &[p_forensic]).unwrap();
     write_artifact("profile_b_forensic.pdf", &pdf_forensic);
 
     let color_px = render_hayro_first_page("color", pdf_color);
@@ -207,7 +207,7 @@ fn fill_streaming_test_band(
 fn streaming_builder_256_row_bands_pull_push_and_source_date_epoch() {
     let w = 512u32;
     let h = 640u32;
-    let mut builder = StreamingPdfA2bBuilder::new("Macrodoc Streaming Test");
+    let mut builder = StreamingPdfA3uBuilder::new("Macrodoc Streaming Test");
     let meta = StreamingPdfPageMeta {
         width: w,
         height: h,
@@ -242,7 +242,7 @@ fn streaming_builder_256_row_bands_pull_push_and_source_date_epoch() {
         unix_seconds_to_utc_ymdhms(1_765_411_200),
         (2025, 12, 11, 0, 0, 0)
     );
-    let (yr, mo, dy, hr, mn, sc) = resolve_pdf_timestamp();
+    let (yr, mo, dy, hr, mn, sc) = unix_seconds_to_utc_ymdhms(resolve_pdf_timestamp_secs());
     let expected_xmp = format!(
         "<xmp:CreateDate>{yr:04}-{mo:02}-{dy:02}T{hr:02}:{mn:02}:{sc:02}Z</xmp:CreateDate>"
     );
@@ -266,10 +266,80 @@ fn streaming_builder_256_row_bands_pull_push_and_source_date_epoch() {
 }
 
 #[test]
+fn pdfa3u_zero_span_omits_font_and_hashes_images_into_id() {
+    let w = 128u32;
+    let h = 128u32;
+    let rgb = vec![248u8; (w * h * 3) as usize];
+    let mut mask = vec![0u8; (w * h) as usize];
+    for y in 20..50 {
+        for x in 20..100 {
+            if (x % 4) < 2 {
+                mask[(y * w + x) as usize] = 1;
+            }
+        }
+    }
+
+    let p_zero = PdfPageInput {
+        width: w,
+        height: h,
+        dpi: 300,
+        profile: CaptureProfile::ProfileAMrc,
+        rgb8: rgb.clone(),
+        mrc_mask: mask.clone(),
+        max_bg_residual: 0.01,
+        achromatic_fraction: 1.0,
+        colored_text_present: false,
+        text_spans: vec![],
+        fault_flip_jbig2_byte: None,
+    };
+    let pdf_zero =
+        build_pdfa_3u_document("Zero Span OCR Pending", std::slice::from_ref(&p_zero)).unwrap();
+    write_artifact("profile_a_zero_span_ocr_pending.pdf", &pdf_zero);
+    let zero_str = String::from_utf8_lossy(&pdf_zero);
+    assert!(
+        !zero_str.contains("GlyphLessFont"),
+        "0-span PDF must omit GlyphLessFont"
+    );
+    assert!(
+        !zero_str.contains("/F0 "),
+        "0-span PDF must omit /F0 resource"
+    );
+
+    let mut mask2 = mask.clone();
+    mask2[(30 * w + 30) as usize] ^= 1;
+    let mut b1 = StreamingPdfA3uBuilder::new("Same Title").with_timestamp_utc_secs(1_765_411_200);
+    let mut b2 = StreamingPdfA3uBuilder::new("Same Title").with_timestamp_utc_secs(1_765_411_200);
+    for (b, m) in [(&mut b1, &mask), (&mut b2, &mask2)] {
+        b.add_page_from_bands(
+            StreamingPdfPageMeta {
+                width: w,
+                height: h,
+                dpi: 300,
+                profile: CaptureProfile::ProfileAMrc,
+                max_bg_residual: 0.01,
+                achromatic_fraction: 1.0,
+                colored_text_present: false,
+                text_spans: vec![],
+                fault_flip_jbig2_byte: None,
+            },
+            |y_start, band_h, out_rgb, out_mask| {
+                let s = (y_start as usize) * (w as usize);
+                let n = (band_h as usize) * (w as usize);
+                out_rgb.copy_from_slice(&rgb[s * 3..(s + n) * 3]);
+                out_mask.copy_from_slice(&m[s..s + n]);
+                Ok(())
+            },
+        )
+        .unwrap();
+    }
+    assert_ne!(b1.finish().unwrap(), b2.finish().unwrap());
+}
+
+#[test]
 fn profile_b_forensic_streams_multi_band_strips_without_full_frame_alloc() {
     let w = 512u32;
     let h = 640u32;
-    let mut builder = StreamingPdfA2bBuilder::new("Macrodoc Forensic Banded");
+    let mut builder = StreamingPdfA3uBuilder::new("Macrodoc Forensic Banded");
     let meta = StreamingPdfPageMeta {
         width: w,
         height: h,

@@ -18,8 +18,8 @@ use thiserror::Error;
 use macrodoc_imaging::arap_solver::{ArapError, ArapInputMesh};
 use macrodoc_imaging::tile_pool::OutputTilePoolScheduler;
 use macrodoc_imaging::{
-    BackwardDisplacementGrid, CaptureProfile, DocUlid, EnhancementParams, IlluminationGrid,
-    PdfBuildError, PdfTextSpan, PixelFormat, StreamingPdfA2bBuilder,
+    BackwardDisplacementGrid, CaptureProfile, EnhancementParams, IlluminationGrid, PdfBuildError,
+    PdfTextSpan, PixelFormat, StreamingPdfA3uBuilder,
 };
 use macrodoc_ml::{
     DecodedBarcode, ExtractionStatus, GroundedExtraction, OcrPipelineError, OcrSessionConfig,
@@ -199,7 +199,6 @@ pub struct PipelineRuntime<'a> {
 
 #[derive(Debug, Clone)]
 pub struct PipelineOutput {
-    pub doc_ulid: DocUlid,
     pub pdf_bytes: Vec<u8>,
     pub spool_handles: Vec<u64>,
     pub processed_tiles: usize,
@@ -261,7 +260,7 @@ pub fn execute_prepared_pipeline(
     let mut sessions = OcrLayoutSessions::load(ml_opts)?;
     let ocr_models_active = sessions.ocr_active();
 
-    let mut pdf_builder = StreamingPdfA2bBuilder::new(&cfg.title);
+    let mut pdf_builder = StreamingPdfA3uBuilder::new(&cfg.title);
     if let Some(ts) = cfg.timestamp_utc_secs {
         pdf_builder = pdf_builder.with_timestamp_utc_secs(ts);
     }
@@ -352,7 +351,6 @@ pub fn execute_prepared_pipeline(
     }
 
     Ok(PipelineOutput {
-        doc_ulid: DocUlid::new(),
         pdf_bytes,
         spool_handles,
         processed_tiles: total_processed_tiles,
