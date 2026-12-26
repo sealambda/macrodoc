@@ -255,7 +255,44 @@ fn read_full_or_eof(src: &mut File, buf: &mut [u8]) -> Result<usize, std::io::Er
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use std::io::Seek;
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
+
+        #[test]
+        fn prop_open_stream_hpke_rejects_random_bytes(
+            body in proptest::collection::vec(any::<u8>(), 0..=512),
+            magic in any::<bool>(),
+        ) {
+            let mut sealed = if magic { HPKE_MAGIC.to_vec() } else { Vec::new() };
+            sealed.extend_from_slice(&body);
+            let kp = HpkeKeypair::from_seed_ikm(&[0x42u8; 32]);
+            prop_assert!(
+                kp.open_stream_hpke(&mut sealed.as_slice(), &mut Vec::new(), u64::MAX).is_err()
+            );
+        }
+
+        // Correct magic, sender key, lengths, and end marker, so only the tag can reject it.
+        #[test]
+        fn prop_open_stream_hpke_rejects_forged_chunk(
+            chunk in proptest::collection::vec(any::<u8>(), 16..=512),
+        ) {
+            let kp = HpkeKeypair::from_seed_ikm(&[0x42u8; 32]);
+            let mut sealed = HPKE_MAGIC.to_vec();
+            sealed.extend_from_slice(&HpkeKeypair::generate().public_key_bytes());
+            sealed.extend_from_slice(&(chunk.len() as u32).to_be_bytes());
+            sealed.extend_from_slice(&chunk);
+            sealed.extend_from_slice(&0u32.to_be_bytes());
+            let mut out = Vec::new();
+            prop_assert!(matches!(
+                kp.open_stream_hpke(&mut sealed.as_slice(), &mut out, u64::MAX),
+                Err(HpkeSealError::HpkeFailed)
+            ));
+            prop_assert!(out.is_empty());
+        }
+    }
 
     #[test]
     fn streaming_hpke_roundtrip() {
